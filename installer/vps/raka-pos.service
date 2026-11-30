@@ -1,0 +1,16 @@
+# Service systemd server RAKA POS. Salin ke /etc/systemd/system/raka-pos.service
+[Unit]
+Description=RAKA POS Server
+After=network.target mysqld.service mysql.service
+
+[Service]
+User=www
+WorkingDirectory=/www/wwwroot/rakapos/run
+ExecStart=/www/wwwroot/rakapos/run/raka-server
+# Laporan "hari ini" dan jam transaksi memakai jam server: wajib WIB, sama dengan MySQL.
+Environment=TZ=Asia/Jakarta
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
