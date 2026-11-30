@@ -13,43 +13,65 @@ import '../widgets/dialogs.dart';
 import 'ui.dart';
 
 /// Kolom template import (urutan dipakai kalau file tidak punya baris judul yang dikenali).
-const _kolom = ['Nama Produk', 'Mobil', 'Merk', 'Sales', 'Harga Modal', 'Jumlah', 'Rak', 'Harga Pasaran'];
+/// Semua boleh kosong kecuali Nama Produk.
+const _kolom = [
+  'Nama Produk', 'Mobil', 'Tahun Mobil', 'Merk', 'Jumlah Stok', 'Sales', 'Modal', //
+  'Harga Pasaran', 'Stok Ideal', 'Kode Barcode', 'SKU', 'No Rak', 'Note',
+];
+
+/// Judul kolom lain yang juga dikenali (template versi lama / ketikan bebas).
+const _alias = {
+  'nama': 'Nama Produk', 'produk': 'Nama Produk', 'tahun': 'Tahun Mobil', 'jumlah': 'Jumlah Stok', 'stok': 'Jumlah Stok',
+  'harga modal': 'Modal', 'rak': 'No Rak', 'barcode': 'Kode Barcode', 'catatan': 'Note', 'keterangan': 'Note',
+};
 
 /// Download template Excel import katalog ke folder Downloads.
 Future<String> unduhTemplateImport() => exportExcel(
       nama: 'Template Import Katalog',
       header: _kolom,
       rows: const [
-        ['Kampas Rem', 'Sigra 10-15, Avanza', 'RCA', 'Andika', 45000, 7, 'A1', 80000],
-        ['Lampu', 'Inova', 'YB', 'KTB', 30000, 5, 'EW', ''],
+        ['Kampas Rem', 'Sigra, Avanza', '10-15, 12', 'RCA', 7, 'Andika', 45000, 80000, 10, '', '323235', 'A1', 'Depan'],
+        ['Lampu', 'Inova', '', 'YB', 5, 'KTB', 30000, '', '', '', '', 'EW', ''],
+        ['Filter Oli', 'Avanza', '2012-2018', '', '', '', '', '', '', '', '', '', 'Belum ada stok'],
       ],
     );
 
 class _Baris {
-  final String namaProduk, mobil, merk, sales, rak;
+  final String namaProduk, mobil, tahunMobil, merk, sales, rak, kodeBarcode, sku, note;
   final int hargaModal, jumlah, hargaPasaran;
+  final int? stokIdeal;
   final TextEditingController cetak;
 
   _Baris({
     required this.namaProduk,
     required this.mobil,
+    required this.tahunMobil,
     required this.merk,
     required this.sales,
     required this.rak,
+    required this.kodeBarcode,
+    required this.sku,
+    required this.note,
     required this.hargaModal,
     required this.jumlah,
     required this.hargaPasaran,
-  }) : cetak = TextEditingController(text: '$jumlah');
+    required this.stokIdeal,
+  }) : cetak = TextEditingController(text: jumlah > 0 ? '$jumlah' : '');
 
   Map<String, dynamic> get json => {
         'nama_produk': namaProduk,
         'mobil': mobil,
+        'tahun_mobil': tahunMobil,
         'merk': merk,
         'sales': sales,
         'harga_modal': hargaModal,
         'jumlah': jumlah,
         'rak': rak,
         'harga_pasaran': hargaPasaran,
+        'stok_ideal': stokIdeal,
+        'kode_barcode': kodeBarcode,
+        'sku': sku,
+        'note': note,
       };
 }
 
@@ -60,11 +82,12 @@ String _teks(Data? d) {
   return v.toString().trim();
 }
 
-/// Angka dari sel: angka asli Excel, atau teks seperti "Rp 45.000" / "45,000".
-int _angka(Data? d) {
+/// Angka dari sel: angka asli Excel, atau teks seperti "Rp 45.000" / "45,000". Kosong → null.
+int? _angkaAtauNull(Data? d) {
   final v = d?.value;
   if (v is num) return v.round();
-  return int.tryParse(_teks(d).replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+  final t = _teks(d).replaceAll(RegExp(r'[^0-9]'), '');
+  return t.isEmpty ? null : int.tryParse(t);
 }
 
 /// Baca file .xlsx: sheet pertama, baris judul dicocokkan dengan nama kolom template (tidak peka huruf besar/kecil).
@@ -74,13 +97,13 @@ List<_Baris> _baca(List<int> bytes) {
   final rows = excel.tables.values.first.rows;
   if (rows.isEmpty) return [];
 
-  // Posisi kolom: dari baris judul kalau ada, kalau tidak pakai urutan template.
-  final judul = rows.first.map((c) => _teks(c).toLowerCase()).toList();
+  String normal(String s) => s.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
+  final judul = rows.first.map((c) {
+    final n = normal(_teks(c));
+    return normal(_alias[n] ?? n);
+  }).toList();
   final adaJudul = judul.contains('nama produk');
-  int posisi(String nama) {
-    final i = judul.indexOf(nama.toLowerCase());
-    return adaJudul ? i : _kolom.indexOf(nama);
-  }
+  int posisi(String nama) => adaJudul ? judul.indexOf(normal(nama)) : _kolom.indexOf(nama);
 
   final idx = {for (final k in _kolom) k: posisi(k)};
   Data? sel(List<Data?> r, String k) {
@@ -91,24 +114,28 @@ List<_Baris> _baca(List<int> bytes) {
   final out = <_Baris>[];
   for (final r in rows.skip(adaJudul ? 1 : 0)) {
     final nama = _teks(sel(r, 'Nama Produk'));
-    final merk = _teks(sel(r, 'Merk'));
-    if (nama.isEmpty && merk.isEmpty) continue; // baris kosong
+    if (nama.isEmpty && r.every((c) => _teks(c).isEmpty)) continue; // baris kosong
     out.add(_Baris(
       namaProduk: nama,
       mobil: _teks(sel(r, 'Mobil')),
-      merk: merk,
+      tahunMobil: _teks(sel(r, 'Tahun Mobil')),
+      merk: _teks(sel(r, 'Merk')),
       sales: _teks(sel(r, 'Sales')),
-      rak: _teks(sel(r, 'Rak')).toUpperCase(),
-      hargaModal: _angka(sel(r, 'Harga Modal')),
-      jumlah: _angka(sel(r, 'Jumlah')),
-      hargaPasaran: _angka(sel(r, 'Harga Pasaran')),
+      rak: _teks(sel(r, 'No Rak')).toUpperCase(),
+      kodeBarcode: _teks(sel(r, 'Kode Barcode')).toUpperCase(),
+      sku: _teks(sel(r, 'SKU')),
+      note: _teks(sel(r, 'Note')),
+      hargaModal: _angkaAtauNull(sel(r, 'Modal')) ?? 0,
+      jumlah: _angkaAtauNull(sel(r, 'Jumlah Stok')) ?? 0,
+      hargaPasaran: _angkaAtauNull(sel(r, 'Harga Pasaran')) ?? 0,
+      stokIdeal: _angkaAtauNull(sel(r, 'Stok Ideal')),
     ));
   }
   return out;
 }
 
-/// Pilih file Excel → "Input barang & Cetak Barcode" → konfirmasi → stok masuk & cetak → "Lokasi Barang" → Selesai.
-/// Mengembalikan true kalau ada stok yang masuk.
+/// Pilih file Excel → "Input barang & Cetak Barcode" → konfirmasi → masuk katalog/stok & cetak → "Lokasi Barang" → Selesai.
+/// Mengembalikan true kalau ada data yang masuk.
 Future<bool> importKatalog(BuildContext context, ApiService api) async {
   final file = await openFile(acceptedTypeGroups: [const XTypeGroup(label: 'Excel', extensions: ['xlsx'])]);
   if (file == null || !context.mounted) return false;
@@ -157,8 +184,10 @@ class _DialogImportState extends State<_DialogImport> {
 
   Future<void> _input() async {
     final baris = widget.baris;
+    final berStok = baris.where((b) => b.jumlah > 0).length;
     if (!await konfirmasi(context, judul: 'Apakah Sudah Benar?', ya: 'Ya, input stok & Print Barcode',
-        pesan: '${baris.length} baris barang masuk ke stok toko. Nama yang belum ada di Setting Nama dibuat otomatis.')) {
+        pesan: '${baris.length} baris masuk ke katalog${berStok > 0 ? ', $berStok di antaranya dengan stok' : ''}. '
+            'Nama yang belum ada di Setting Nama dibuat otomatis.')) {
       return;
     }
     setState(() {
@@ -170,32 +199,41 @@ class _DialogImportState extends State<_DialogImport> {
         'rows': [for (final b in baris) b.json],
       }) as Map<String, dynamic>;
       final label = (hasil['label'] as List).cast<Map<String, dynamic>>();
-      final cetak = [
-        for (var i = 0; i < label.length; i++)
+      final masuk = [
+        for (final l in label)
           _Masuk(
-            stokId: label[i]['stok_id'] as String,
+            stokId: l['stok_id'] as String,
             label: LabelBarcode(
-              nama: label[i]['nama'] as String,
-              mobil: label[i]['mobil'] as String? ?? '',
-              merk: label[i]['merk'] as String,
-              barcode: label[i]['barcode'] as String,
-              rak: label[i]['rak'] as String? ?? '',
-              jumlah: int.tryParse(baris[i].cetak.text) ?? 0,
+              nama: l['nama'] as String,
+              mobil: l['mobil'] as String? ?? '',
+              merk: l['merk'] as String,
+              barcode: l['barcode'] as String,
+              rak: l['rak'] as String? ?? '',
+              jumlah: int.tryParse(baris[(l['baris'] as num).toInt()].cetak.text) ?? 0,
             ),
           ),
       ];
       if (!mounted) return;
+      if (masuk.isEmpty) {
+        // Hanya data katalog (tanpa stok): tidak ada label untuk dicetak.
+        tampilkanInfo(context, '${hasil['masuk']} baris masuk katalog (tanpa stok)');
+        Navigator.pop(context, true);
+        return;
+      }
       String? gagal;
-      try {
-        await cetakLabel([for (final m in cetak) m.label]);
-      } catch (e) {
-        gagal = '$e';
+      final dicetak = [for (final m in masuk) if (m.label.jumlah > 0) m.label];
+      if (dicetak.isNotEmpty) {
+        try {
+          await cetakLabel(dicetak);
+        } catch (e) {
+          gagal = '$e';
+        }
       }
       if (!mounted) return;
       await showDialog<void>(
         context: context,
         barrierDismissible: false,
-        builder: (_) => _DialogLokasi(api: widget.api, masuk: cetak, gagalCetak: gagal),
+        builder: (_) => _DialogLokasi(api: widget.api, masuk: masuk, gagalCetak: gagal),
       );
       if (mounted) Navigator.pop(context, true);
     } on ApiException catch (e) {
@@ -212,9 +250,10 @@ class _DialogImportState extends State<_DialogImport> {
   Widget build(BuildContext context) {
     final baris = widget.baris;
     final totalModal = baris.fold<int>(0, (s, b) => s + b.hargaModal * b.jumlah);
+    String mobil(_Baris b) => [b.mobil, b.tahunMobil].where((x) => x.isNotEmpty).join(' · ');
     return Dialog(
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: 1180, maxHeight: MediaQuery.of(context).size.height * 0.92),
+        constraints: BoxConstraints(maxWidth: 1280, maxHeight: MediaQuery.of(context).size.height * 0.92),
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
@@ -229,7 +268,8 @@ class _DialogImportState extends State<_DialogImport> {
                 ],
               ),
               const SizedBox(height: 4),
-              const TeksKecil('Jumlah barcode yang dicetak bisa diedit. Stok baru masuk setelah klik "Input stok & Print Barcode".'),
+              const TeksKecil('Jumlah barcode yang dicetak bisa diedit. Baris tanpa jumlah stok hanya masuk katalog. '
+                  'Data baru masuk setelah klik "Input stok & Print Barcode".'),
               if (_error != null)
                 Container(
                   margin: const EdgeInsets.only(top: 12),
@@ -246,29 +286,38 @@ class _DialogImportState extends State<_DialogImport> {
                     Kolom('Mobil', flex: 3),
                     Kolom('Merk', flex: 2),
                     Kolom('Sales', flex: 2),
-                    Kolom('Harga Modal', flex: 2, align: TextAlign.right),
-                    Kolom('Jumlah', flex: 1, align: TextAlign.center),
-                    Kolom('Barcode Dicetak', flex: 2, align: TextAlign.center),
+                    Kolom('Modal', flex: 2, align: TextAlign.right),
+                    Kolom('Pasaran', flex: 2, align: TextAlign.right),
+                    Kolom('Stok', flex: 1, align: TextAlign.center),
+                    Kolom('Ideal', flex: 1, align: TextAlign.center),
+                    Kolom('Kode Barcode', flex: 2),
+                    Kolom('Dicetak', flex: 2, align: TextAlign.center),
                     Kolom('Rak', flex: 1, align: TextAlign.center),
                   ],
                   rows: baris,
                   sel: (b, _) => [
-                    Sel(b.namaProduk.isEmpty ? '(kosong)' : b.namaProduk, tebal: true),
-                    Sel(b.mobil.isEmpty ? '-' : b.mobil),
-                    Sel(b.merk.isEmpty ? '(kosong)' : b.merk),
+                    Sel(b.namaProduk.isEmpty ? '(kosong)' : b.namaProduk, tebal: true, warna: b.namaProduk.isEmpty ? const Color(0xFFDC2626) : null),
+                    Sel(mobil(b).isEmpty ? '-' : mobil(b)),
+                    Sel(b.merk.isEmpty ? '-' : b.merk),
                     Sel(b.sales.isEmpty ? '-' : b.sales),
-                    Sel(rupiah(b.hargaModal)),
-                    Sel('${b.jumlah}', warna: b.jumlah < 1 ? const Color(0xFFDC2626) : null),
-                    SizedBox(
-                      height: 34,
-                      child: TextField(
-                        controller: b.cetak,
-                        textAlign: TextAlign.center,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                        decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 8)),
-                      ),
-                    ),
+                    Sel(b.hargaModal == 0 ? '-' : rupiah(b.hargaModal)),
+                    Sel(b.hargaPasaran == 0 ? '-' : rupiah(b.hargaPasaran)),
+                    Sel(b.jumlah == 0 ? '-' : '${b.jumlah}'),
+                    Sel(b.stokIdeal == null ? 'otomatis' : '${b.stokIdeal}', warna: b.stokIdeal == null ? AppColors.textMuted : null),
+                    Sel(b.jumlah == 0 ? '-' : (b.kodeBarcode.isEmpty ? 'otomatis' : b.kodeBarcode),
+                        warna: b.kodeBarcode.isEmpty ? AppColors.textMuted : AppColors.accent),
+                    b.jumlah == 0
+                        ? const Sel('-')
+                        : SizedBox(
+                            height: 34,
+                            child: TextField(
+                              controller: b.cetak,
+                              textAlign: TextAlign.center,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                              decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 8)),
+                            ),
+                          ),
                     Sel(b.rak.isEmpty ? '-' : b.rak, tebal: true),
                   ],
                 ),
@@ -393,7 +442,7 @@ class _DialogLokasiState extends State<_DialogLokasi> {
                   Sel(m.label.mobil.isEmpty ? '-' : m.label.mobil),
                   Sel(m.label.merk),
                   Sel('${m.label.jumlah}'),
-                  Sel(m.label.barcode, warna: AppColors.accent),
+                  Sel(barcodeTerbaca(m.label.barcode), warna: AppColors.accent),
                   _edit
                       ? SizedBox(
                           height: 34,
@@ -413,7 +462,7 @@ class _DialogLokasiState extends State<_DialogLokasi> {
       ),
       actions: [
         TextButton.icon(
-          onPressed: () => cetakLabel([for (final m in widget.masuk) m.label]).catchError((Object e) {
+          onPressed: () => cetakLabel([for (final m in widget.masuk) if (m.label.jumlah > 0) m.label]).catchError((Object e) {
             if (context.mounted) tampilkanError(context, 'Gagal cetak: $e');
           }),
           icon: const Icon(Icons.print_outlined),

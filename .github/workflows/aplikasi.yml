@@ -1,0 +1,62 @@
+# Aplikasi Windows (Admin, Kasir, Penjualan): build di runner Windows, hasil zip bisa diunduh dari tab Actions.
+# Jalan saat: tombol "Run workflow" (manual), atau push tag versi, mis. `git tag v1.2.0 && git push origin v1.2.0`
+# (tag juga membuat GitHub Release berisi ketiga zip).
+name: Aplikasi Windows
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build ketiga aplikasi
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($app in 'menu_kasir', 'kasir', 'penjualan') {
+            Push-Location "frontend/apps/$app"
+            flutter pub get
+            flutter build windows --release
+            if ($LASTEXITCODE) { throw "Build $app gagal" }
+            Pop-Location
+          }
+
+      - name: Kemas zip (+ runtime VC++)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force out | Out-Null
+          $paket = @{ 'RakaPOS-Admin' = 'menu_kasir'; 'RakaPOS-Kasir' = 'kasir'; 'RakaPOS-Penjualan' = 'penjualan' }
+          foreach ($nama in $paket.Keys) {
+            $dst = "out/$nama"
+            New-Item -ItemType Directory -Force $dst | Out-Null
+            Copy-Item "frontend/apps/$($paket[$nama])/build/windows/x64/runner/Release/*" $dst -Recurse
+            foreach ($dll in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+              Copy-Item "$env:SystemRoot/System32/$dll" $dst
+            }
+            Compress-Archive -Path "$dst/*" -DestinationPath "out/$nama.zip"
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RakaPOS-aplikasi
+          path: out/*.zip
+          retention-days: 30
+
+      - name: GitHub Release (kalau dari tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*.zip

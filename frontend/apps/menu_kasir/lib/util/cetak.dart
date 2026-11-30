@@ -133,6 +133,12 @@ Future<void> cetakNota(Map<String, dynamic> nota, Toko toko, {bool salinan = fal
       nama: 'Nota ${nota['no_nota'] ?? ''}', format: PdfPageFormat.roll80, printer: Perangkat.printerNota());
 }
 
+/// Tulisan kode di stiker diberi spasi supaya mudah dibaca: bagian nota (produk+mobil+merk) lalu 4 karakter
+/// sales+acak, mis. "KY4H4J88J57" → "KY4H4J8 8J57". Garis barcode tetap memakai kode tanpa spasi.
+String barcodeTerbaca(String kode) => kode.length >= 8 && !kode.contains(' ')
+    ? '${kode.substring(0, kode.length - 4)} ${kode.substring(kode.length - 4)}'
+    : kode;
+
 /// Label barcode 60 x 30 mm, satu halaman per label. Urutan (PDF hal. 54): nama produk, kode barcode, barcode,
 /// nama mobil. No rak tidak dicetak.
 Future<void> cetakLabel(List<LabelBarcode> labels) async {
@@ -148,7 +154,7 @@ Future<void> cetakLabel(List<LabelBarcode> labels) async {
             pw.Text('${l.nama} ${l.merk}',
                 maxLines: 1, style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold)),
             pw.SizedBox(height: 1),
-            pw.Text(l.barcode, maxLines: 1, style: const pw.TextStyle(fontSize: 6.5, letterSpacing: 0.5)),
+            pw.Text(barcodeTerbaca(l.barcode), maxLines: 1, style: const pw.TextStyle(fontSize: 6.5, letterSpacing: 0.5)),
             pw.SizedBox(height: 1),
             pw.Expanded(
               child: pw.BarcodeWidget(barcode: pw.Barcode.code128(), data: l.barcode, drawText: false),

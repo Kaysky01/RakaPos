@@ -93,7 +93,6 @@ func (h *Handler) listHargaPasaran(c *gin.Context) {
 	api.OK(c, out)
 }
 
-
 func (h *Handler) listStokIdeal(c *gin.Context) {
 	storeID, tokoID := api.KatalogID(c), api.StoreID(c)
 	filter, args := cariProduk(strings.TrimSpace(c.Query("q")))
@@ -161,7 +160,7 @@ func (h *Handler) listStokIdeal(c *gin.Context) {
 			"jenis": jenis, "id": id, "produk_id": produkID, "produk": produk, "mobil": mobil[produkID],
 			"merk": merk, "stok_ideal": ideal, "otomatis": otomatis, "stok_ideal_tanggal": nullTanggal(tglIdeal),
 			// Modal batch terakhir: dasar nilai stok kosong (biaya untuk melengkapi stok sampai ideal).
-			"modal": modal.Int64,
+			"modal":      modal.Int64,
 			"total_stok": stok, "barcode": barcode, "rak": rak,
 		})
 	}

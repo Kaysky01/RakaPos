@@ -40,3 +40,23 @@ func TestKunciMobilTidakPedulikanUrutan(t *testing.T) {
 		t.Error("tahun beda harus dianggap produk beda")
 	}
 }
+
+func TestGabungTahun(t *testing.T) {
+	cases := []struct{ mobil, tahun, want string }{
+		{"Sigra", "10-15", "Sigra 10-15"},
+		{"Sigra, Avanza", "10-15, 12", "Sigra 10-15,Avanza 12"},
+		{"Sigra, Avanza", "2010 - 2015", "Sigra 2010-2015,Avanza 2010-2015"},
+		{"Sigra", "", "Sigra"},
+		{"", "10", ""},
+	}
+	for _, c := range cases {
+		if got := gabungTahun(c.mobil, c.tahun); got != c.want {
+			t.Errorf("gabungTahun(%q, %q) = %q, mau %q", c.mobil, c.tahun, got, c.want)
+		}
+	}
+	// Hasilnya terbaca benar oleh parseMobil.
+	m := parseMobil(gabungTahun("Sigra, Avanza", "2010 - 2015, 12"))
+	if len(m) != 2 || m[0].nama != "Sigra" || *m[0].dari != 2010 || *m[0].sampai != 2015 || m[1].nama != "Avanza" || *m[1].dari != 2012 {
+		t.Errorf("parseMobil hasil gabung salah: %+v", m)
+	}
+}

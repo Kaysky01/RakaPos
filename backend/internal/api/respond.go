@@ -69,7 +69,8 @@ func TipeToko(c *gin.Context) string { return c.GetString("tipe_toko") }
 // TokoKelompokSQL: subquery id semua toko satu kelompok dengan toko pusat (parameter: KatalogID).
 const TokoKelompokSQL = `SELECT t.id FROM stores t JOIN stores k ON k.id = ?
 	WHERE t.id = k.id OR (k.kelompok_id IS NOT NULL AND t.kelompok_id = k.kelompok_id)`
-func UserID(c *gin.Context) string  { return c.GetString("user_id") }
+
+func UserID(c *gin.Context) string { return c.GetString("user_id") }
 
 // Bind membaca body JSON; pesan error generik karena detail validasi Go tidak berguna bagi kasir.
 func Bind(c *gin.Context, v any) bool {

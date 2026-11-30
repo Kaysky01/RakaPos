@@ -15,19 +15,50 @@ import (
 	"github.com/rakapos/backend/internal/api"
 )
 
-// Import Excel di Katalog Produk: satu baris = satu batch stok masuk.
-// Kolom: Nama Produk | Mobil (pisah koma, mis. "Sigra 10-15, Avanza") | Merk | Sales | Harga Modal | Jumlah | Rak | Harga Pasaran.
+// Import Excel di Katalog Produk. Kolom (boleh kosong kecuali Nama Produk):
+// Nama Produk | Mobil (pisah koma) | Tahun Mobil (mis. "10-15", pisah koma per mobil) | Merk | Jumlah Stok | Sales |
+// Modal | Harga Pasaran | Stok Ideal | Kode Barcode | SKU | No Rak | Note.
 // Nama produk / mobil / merk / sales / rak yang belum ada di Setting Nama dibuat otomatis.
+// Merk kosong = hanya produk + mobil; Jumlah Stok kosong/0 = masuk katalog tanpa stok (tidak ada label dicetak).
 
 type barisImport struct {
 	NamaProduk   string `json:"nama_produk"`
 	Mobil        string `json:"mobil"`
+	TahunMobil   string `json:"tahun_mobil"`
 	Merk         string `json:"merk"`
 	Sales        string `json:"sales"`
 	HargaModal   int64  `json:"harga_modal"`
 	Jumlah       int    `json:"jumlah"`
 	Rak          string `json:"rak"`
 	HargaPasaran int64  `json:"harga_pasaran"`
+	StokIdeal    *int   `json:"stok_ideal"` // nil = kolom kosong (stok ideal tetap otomatis)
+	KodeBarcode  string `json:"kode_barcode"`
+	SKU          string `json:"sku"`
+	Note         string `json:"note"`
+}
+
+// gabungTahun menempelkan kolom Tahun Mobil ke kolom Mobil: satu tahun per mobil (urutan sama),
+// atau satu tahun untuk semua mobil. "Sigra, Avanza" + "10-15, 12" -> "Sigra 10-15, Avanza 12".
+func gabungTahun(mobil, tahun string) string {
+	tahun = strings.TrimSpace(tahun)
+	if tahun == "" || strings.TrimSpace(mobil) == "" {
+		return mobil
+	}
+	var tt []string
+	for _, t := range strings.Split(tahun, ",") {
+		tt = append(tt, strings.ReplaceAll(strings.TrimSpace(t), " ", ""))
+	}
+	mm := strings.Split(mobil, ",")
+	for i := range mm {
+		t := tt[0]
+		if len(tt) == len(mm) {
+			t = tt[i]
+		}
+		if t != "" {
+			mm[i] = strings.TrimSpace(mm[i]) + " " + t
+		}
+	}
+	return strings.Join(mm, ",")
 }
 
 // mobilImport: satu mobil dari kolom Mobil, mis. "Sigra 10-15" → Sigra, 2010, 2015.
@@ -195,15 +226,17 @@ func (h *Handler) importKatalog(c *gin.Context) {
 	// Validasi semua baris dulu supaya file yang salah tidak masuk setengah.
 	for i, r := range b.Rows {
 		baris := i + 2
+		perluMerk := r.Jumlah > 0 || r.HargaPasaran > 0 || r.StokIdeal != nil ||
+			strings.TrimSpace(r.SKU) != "" || strings.TrimSpace(r.KodeBarcode) != ""
 		switch {
 		case strings.TrimSpace(r.NamaProduk) == "":
 			api.Error(c, api.BadRequest(fmt.Sprintf("Baris %d: Nama Produk kosong", baris)))
 			return
-		case strings.TrimSpace(r.Merk) == "":
-			api.Error(c, api.BadRequest(fmt.Sprintf("Baris %d: Merk kosong", baris)))
+		case strings.TrimSpace(r.Merk) == "" && perluMerk:
+			api.Error(c, api.BadRequest(fmt.Sprintf("Baris %d: Merk wajib diisi kalau ada stok, harga, stok ideal, SKU, atau kode barcode", baris)))
 			return
-		case r.Jumlah < 1:
-			api.Error(c, api.BadRequest(fmt.Sprintf("Baris %d: Jumlah minimal 1", baris)))
+		case r.Jumlah < 0 || (r.StokIdeal != nil && *r.StokIdeal < 0):
+			api.Error(c, api.BadRequest(fmt.Sprintf("Baris %d: jumlah stok / stok ideal tidak boleh negatif", baris)))
 			return
 		case r.HargaModal < 0 || r.HargaPasaran < 0:
 			api.Error(c, api.BadRequest(fmt.Sprintf("Baris %d: harga tidak boleh negatif", baris)))
@@ -218,14 +251,15 @@ func (h *Handler) importKatalog(c *gin.Context) {
 		return
 	}
 	dibuat := map[string]int{}
-	var hasil []gin.H
+	hasil := []gin.H{}
+	masuk := 0
 	gagal := func(i int, err error) {
 		var e *api.Err
 		if !errors.As(err, &e) {
 			api.Error(c, err) // error server: dicatat di log, pesan umum ke user
 			return
 		}
-		api.Error(c, api.BadRequest(fmt.Sprintf("Baris %d: %s (baris sebelumnya sudah masuk: %d)", i+2, e.Pesan, len(hasil))))
+		api.Error(c, api.BadRequest(fmt.Sprintf("Baris %d: %s (baris sebelumnya sudah masuk: %d)", i+2, e.Pesan, masuk)))
 	}
 	for i, r := range b.Rows {
 		namaID, err := h.cariAtauBuatMaster(c, "produk", strings.TrimSpace(r.NamaProduk), katalogID, dibuat)
@@ -234,7 +268,7 @@ func (h *Handler) importKatalog(c *gin.Context) {
 			return
 		}
 		var mobil []mobilProduk
-		for _, m := range parseMobil(r.Mobil) {
+		for _, m := range parseMobil(gabungTahun(r.Mobil, r.TahunMobil)) {
 			mid, err := h.cariAtauBuatMaster(c, "mobil", m.nama, katalogID, dibuat)
 			if err != nil {
 				gagal(i, err)
@@ -250,10 +284,11 @@ func (h *Handler) importKatalog(c *gin.Context) {
 		if baru {
 			dibuat["barang"]++
 		}
-		merkID, err := h.cariAtauBuatMaster(c, "merk", strings.TrimSpace(r.Merk), katalogID, dibuat)
-		if err != nil {
-			gagal(i, err)
-			return
+		if note := strings.TrimSpace(r.Note); note != "" {
+			if _, err := h.db.ExecContext(c, `UPDATE produk SET note = ? WHERE id = ?`, note, produkID); err != nil {
+				gagal(i, err)
+				return
+			}
 		}
 		var salesID *string
 		if s := strings.TrimSpace(r.Sales); s != "" {
@@ -271,34 +306,67 @@ func (h *Handler) importKatalog(c *gin.Context) {
 				return
 			}
 		}
+		merk := strings.TrimSpace(r.Merk)
+		if merk == "" { // hanya produk + mobil
+			masuk++
+			continue
+		}
+		merkID, err := h.cariAtauBuatMaster(c, "merk", merk, katalogID, dibuat)
+		if err != nil {
+			gagal(i, err)
+			return
+		}
 
-		// Merk di produk: dibuat kalau belum ada; harga pasaran dari Excel dipakai kalau diisi.
+		// Merk di produk: dibuat kalau belum ada; kolom yang diisi di Excel menimpa data lama.
+		sku := strings.TrimSpace(r.SKU)
 		var pmID string
 		err = h.db.QueryRowContext(c, `SELECT id FROM produk_merk WHERE produk_id = ? AND merk_id = ?`, produkID, merkID).Scan(&pmID)
-		switch {
-		case err == sql.ErrNoRows:
+		if err == sql.ErrNoRows {
 			pmID = uuid.NewString()
 			var tgl any
 			if r.HargaPasaran > 0 {
 				tgl = hariIni()
 			}
+			ideal, otomatis := 0, true
+			if r.StokIdeal != nil {
+				ideal, otomatis = *r.StokIdeal, false
+			}
 			_, err = h.db.ExecContext(c, `
-				INSERT INTO produk_merk (id, produk_id, merk_id, harga_pasaran, harga_pasaran_tanggal, stok_ideal_otomatis, rak)
-				VALUES (?, ?, ?, ?, ?, 1, ?)`, pmID, produkID, merkID, r.HargaPasaran, tgl, nilaiAtauNil(rak))
-		case err == nil && r.HargaPasaran > 0:
-			_, err = h.db.ExecContext(c, `
-				UPDATE produk_merk SET harga_pasaran_tanggal = IF(harga_pasaran <> ?, CURDATE(), harga_pasaran_tanggal),
-				       harga_pasaran = ? WHERE id = ?`, r.HargaPasaran, r.HargaPasaran, pmID)
+				INSERT INTO produk_merk (id, produk_id, merk_id, harga_pasaran, harga_pasaran_tanggal, stok_ideal, stok_ideal_otomatis,
+				                         stok_ideal_tanggal, sku, rak)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, pmID, produkID, merkID, r.HargaPasaran, tgl, ideal, otomatis,
+				tanggalKalau(!otomatis), nilaiAtauNil(sku), nilaiAtauNil(rak))
+		} else if err == nil {
+			if r.HargaPasaran > 0 {
+				_, err = h.db.ExecContext(c, `
+					UPDATE produk_merk SET harga_pasaran_tanggal = IF(harga_pasaran <> ?, CURDATE(), harga_pasaran_tanggal),
+					       harga_pasaran = ? WHERE id = ?`, r.HargaPasaran, r.HargaPasaran, pmID)
+			}
+			if err == nil && r.StokIdeal != nil {
+				_, err = h.db.ExecContext(c, `
+					UPDATE produk_merk SET stok_ideal_tanggal = IF(stok_ideal <> ?, CURDATE(), stok_ideal_tanggal),
+					       stok_ideal = ?, stok_ideal_otomatis = 0 WHERE id = ? AND kelompok_id IS NULL`,
+					*r.StokIdeal, *r.StokIdeal, pmID)
+			}
+			if err == nil && sku != "" {
+				_, err = h.db.ExecContext(c, `UPDATE produk_merk SET sku = ? WHERE id = ?`, sku, pmID)
+			}
 		}
 		if err != nil {
 			gagal(i, err)
 			return
+		}
+		masuk++
+		if r.Jumlah <= 0 { // masuk katalog tanpa stok
+			continue
 		}
 
-		barcode, err := SusunBarcode(c, h.db, katalogID, pmID, salesID)
-		if err != nil {
-			gagal(i, err)
-			return
+		barcode := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(r.KodeBarcode), " ", ""))
+		if barcode == "" {
+			if barcode, err = SusunBarcode(c, h.db, katalogID, pmID, salesID); err != nil {
+				gagal(i, err)
+				return
+			}
 		}
 		stokID := uuid.NewString()
 		if _, err := h.db.ExecContext(c, `
@@ -316,9 +384,9 @@ func (h *Handler) importKatalog(c *gin.Context) {
 			}
 		}
 		hasil = append(hasil, gin.H{
-			"stok_id": stokID, "nama": strings.TrimSpace(r.NamaProduk), "mobil": label[produkID],
-			"merk": strings.TrimSpace(r.Merk), "barcode": barcode, "jumlah": r.Jumlah, "rak": rak,
+			"baris": i, "stok_id": stokID, "nama": strings.TrimSpace(r.NamaProduk), "mobil": label[produkID],
+			"merk": merk, "barcode": barcode, "jumlah": r.Jumlah, "rak": rak,
 		})
 	}
-	api.OK(c, gin.H{"label": hasil, "dibuat": dibuat})
+	api.OK(c, gin.H{"label": hasil, "dibuat": dibuat, "masuk": masuk})
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../util/cetak.dart' show barcodeTerbaca;
 import '../providers/auth_provider.dart';
 import '../tampilan/barcode_strip.dart';
 import '../theme/app_theme.dart';
@@ -388,7 +389,7 @@ class _Stiker extends StatelessWidget {
         children: [
           const Text('Kampas Rem @555', style: TextStyle(color: _tinta, fontSize: 13, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
-          Text(kode, style: _mono.copyWith(color: _tinta, fontSize: 12, letterSpacing: 1.5)),
+          Text(barcodeTerbaca(kode), style: _mono.copyWith(color: _tinta, fontSize: 12, letterSpacing: 1.5)),
           const SizedBox(height: 4),
           Expanded(child: BarcodeStrip(kode, warna: _tinta)),
           const SizedBox(height: 4),
