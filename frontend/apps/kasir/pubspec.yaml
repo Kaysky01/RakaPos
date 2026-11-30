@@ -1,0 +1,22 @@
+name: kasir
+description: RAKA POS - aplikasi komputer kasir (menerima nota dari komputer penjualan).
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.1.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.4.0
+  # Layar kasir, login, tema dan API dipakai bersama dengan aplikasi Admin dan Penjualan.
+  menu_kasir:
+    path: ../menu_kasir
+
+dev_dependencies:
+  flutter_lints: ^2.0.0
+
+flutter:
+  uses-material-design: true

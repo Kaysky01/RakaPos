@@ -1,0 +1,275 @@
+package katalog
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+	"github.com/go-sql-driver/mysql"
+	"github.com/google/uuid"
+	"github.com/rakapos/backend/internal/api"
+)
+
+type masterDef struct {
+	jenis string
+	table string
+	cols  []string // cols[0] wajib diisi dan jadi urutan
+	kode  string   // kolom kode barcode (panjang tetap sesuai AturanBarcode), di-generate dari cols[0] kalau kosong
+}
+
+var masters = map[string]masterDef{
+	"produk": {"produk", "nama_produk", []string{"nama", "kode_barcode", "kata_kunci"}, "kode_barcode"},
+	"mobil":  {"mobil", "mobil", []string{"nama", "nama_layar", "nama_barcode", "kode_barcode"}, "kode_barcode"},
+	"merk":   {"merk", "merk", []string{"nama", "kode_barcode"}, "kode_barcode"},
+	"sales":  {"sales", "sales", []string{"nama", "kode_barcode"}, "kode_barcode"},
+	"rak":    {"rak", "rak", []string{"kode"}, ""},
+}
+
+func (h *Handler) master(c *gin.Context) (masterDef, bool) {
+	def, ok := masters[c.Param("jenis")]
+	if !ok {
+		api.Fail(c, http.StatusNotFound, "Jenis nama tidak dikenal")
+	}
+	return def, ok
+}
+
+func (h *Handler) listMaster(c *gin.Context) {
+	def, ok := h.master(c)
+	if !ok {
+		return
+	}
+	query := fmt.Sprintf(`SELECT id, %s FROM %s WHERE store_id = ?`, strings.Join(def.cols, ", "), def.table)
+	args := []any{api.KatalogID(c)}
+	if q := strings.TrimSpace(c.Query("q")); q != "" {
+		var ors []string
+		for _, col := range def.cols {
+			ors = append(ors, col+" LIKE ?")
+			args = append(args, "%"+q+"%")
+		}
+		query += " AND (" + strings.Join(ors, " OR ") + ")"
+	}
+	query += " ORDER BY " + def.cols[0]
+
+	rows, err := h.db.QueryContext(c, query, args...)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	defer rows.Close()
+
+	out := []map[string]any{}
+	for rows.Next() {
+		vals := make([]sql.NullString, len(def.cols)+1)
+		ptrs := make([]any, len(vals))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			api.Error(c, err)
+			return
+		}
+		out = append(out, masterJSON(def, vals))
+	}
+	if err := rows.Err(); err != nil {
+		api.Error(c, err)
+		return
+	}
+	api.OK(c, out)
+}
+
+func masterJSON(def masterDef, vals []sql.NullString) map[string]any {
+	m := map[string]any{"id": vals[0].String}
+	for i, col := range def.cols {
+		m[col] = nullStr(vals[i+1])
+	}
+	return m
+}
+
+func (h *Handler) simpanMaster(c *gin.Context) {
+	def, ok := h.master(c)
+	if !ok {
+		return
+	}
+	var body map[string]*string
+	if !api.Bind(c, &body) {
+		return
+	}
+	storeID := api.KatalogID(c)
+	id := c.Param("id")
+
+	vals, err := h.isiMaster(c, def, body, storeID, id)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+
+	if id == "" {
+		id = uuid.NewString()
+		cols := append([]string{"id", "store_id"}, def.cols...)
+		args := append([]any{id, storeID}, vals...)
+		_, err = h.db.ExecContext(c, fmt.Sprintf(`INSERT INTO %s (%s) VALUES (%s)`,
+			def.table, strings.Join(cols, ", "), strings.TrimSuffix(strings.Repeat("?, ", len(cols)), ", ")), args...)
+	} else {
+		sets := make([]string, len(def.cols))
+		for i, col := range def.cols {
+			sets[i] = col + " = ?"
+		}
+		var res sql.Result
+		res, err = h.db.ExecContext(c, fmt.Sprintf(`UPDATE %s SET %s WHERE id = ? AND store_id = ?`,
+			def.table, strings.Join(sets, ", ")), append(vals, id, storeID)...)
+		if err == nil {
+			if n, _ := res.RowsAffected(); n == 0 {
+				var ada int
+				_ = h.db.QueryRowContext(c, fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE id = ? AND store_id = ?`, def.table), id, storeID).Scan(&ada)
+				if ada == 0 {
+					err = api.NotFound("Data tidak ditemukan")
+				}
+			}
+		}
+	}
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+
+	out := map[string]any{"id": id}
+	for i, col := range def.cols {
+		out[col] = vals[i]
+	}
+	api.OK(c, out)
+}
+
+// isiMaster memvalidasi body dan mengisi kode/nama turunan yang kosong.
+func (h *Handler) isiMaster(ctx context.Context, def masterDef, body map[string]*string, storeID, id string) ([]any, error) {
+	get := func(col string) string {
+		if v := body[col]; v != nil {
+			return strings.TrimSpace(*v)
+		}
+		return ""
+	}
+	utama := get(def.cols[0])
+	if utama == "" {
+		return nil, api.BadRequest(strings.ToUpper(def.cols[0][:1]) + def.cols[0][1:] + " wajib diisi")
+	}
+
+	panjang := 0
+	if def.kode != "" {
+		a, err := LoadAturan(ctx, h.db, storeID)
+		if err != nil {
+			return nil, err
+		}
+		panjang = a.panjangMaster(def.jenis)
+	}
+
+	vals := make([]any, len(def.cols))
+	for i, col := range def.cols {
+		v := get(col)
+		switch {
+		case v != "" && col == def.kode:
+			kode, err := h.cekKodeManual(ctx, def, storeID, id, v, panjang)
+			if err != nil {
+				return nil, err
+			}
+			vals[i] = kode
+		case v != "":
+			vals[i] = v
+		case col == def.kode:
+			kode, err := h.kodeUnik(ctx, def, storeID, id, kodeDasar(utama, panjang), nil)
+			if err != nil {
+				return nil, err
+			}
+			vals[i] = kode
+		case col == "nama_layar":
+			vals[i] = utama
+		case col == "nama_barcode":
+			s := strings.ToUpper(strings.ReplaceAll(utama, " ", ""))
+			if r := []rune(s); len(r) > 8 {
+				s = string(r[:8])
+			}
+			vals[i] = s
+		default:
+			vals[i] = nil
+		}
+	}
+	return vals, nil
+}
+
+// cekKodeManual: kode yang diketik user harus sepanjang aturan dan belum dipakai.
+// Kode lama yang tidak diubah dibiarkan walau panjangnya beda (dirapikan lewat "Samakan kode lama").
+func (h *Handler) cekKodeManual(ctx context.Context, def masterDef, storeID, id, v string, panjang int) (string, error) {
+	kode := strings.ToUpper(v)
+	if id != "" {
+		var lama string
+		err := h.db.QueryRowContext(ctx, fmt.Sprintf(`SELECT %s FROM %s WHERE id = ? AND store_id = ?`, def.kode, def.table),
+			id, storeID).Scan(&lama)
+		if err == nil && lama == v {
+			return v, nil
+		}
+	}
+	if r := bersih(kode); string(r) != kode || len(r) != panjang {
+		return "", api.BadRequest(fmt.Sprintf("Kode barcode %s harus %d huruf/angka", def.jenis, panjang))
+	}
+	var ada int
+	if err := h.db.QueryRowContext(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE store_id = ? AND %s = ? AND id <> ?`,
+		def.table, def.kode), storeID, kode, id).Scan(&ada); err != nil {
+		return "", err
+	}
+	if ada > 0 {
+		return "", api.Conflict("Kode barcode " + kode + " sudah dipakai")
+	}
+	return kode, nil
+}
+
+// kodeUnik mencari variasi kode dasar (panjang tetap) yang belum dipakai. `terpakai` (opsional)
+// berisi kode yang sudah dipesan dalam proses yang sama dan belum tersimpan.
+func (h *Handler) kodeUnik(ctx context.Context, def masterDef, storeID, id, dasar string, terpakai map[string]bool) (string, error) {
+	for n := 0; ; n++ {
+		kode := dasar
+		if n > 0 {
+			var ok bool
+			if kode, ok = varianKode(dasar, n); !ok {
+				return "", api.Conflict("Kode barcode " + def.jenis + " sudah habis, tambah panjang kode di Setting Kode")
+			}
+		}
+		if terpakai[kode] {
+			continue
+		}
+		var ada int
+		err := h.db.QueryRowContext(ctx, fmt.Sprintf(
+			`SELECT COUNT(*) FROM %s WHERE store_id = ? AND %s = ? AND id <> ?`, def.table, def.kode),
+			storeID, kode, id).Scan(&ada)
+		if err != nil {
+			return "", err
+		}
+		if ada == 0 {
+			return kode, nil
+		}
+	}
+}
+
+func (h *Handler) hapusMaster(c *gin.Context) {
+	def, ok := h.master(c)
+	if !ok {
+		return
+	}
+	res, err := h.db.ExecContext(c, fmt.Sprintf(`DELETE FROM %s WHERE id = ? AND store_id = ?`, def.table),
+		c.Param("id"), api.KatalogID(c))
+	var me *mysql.MySQLError
+	if errors.As(err, &me) && me.Number == 1451 {
+		api.Fail(c, http.StatusConflict, "Nama masih dipakai produk")
+		return
+	}
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		api.Fail(c, http.StatusNotFound, "Data tidak ditemukan")
+		return
+	}
+	api.OK(c, nil)
+}

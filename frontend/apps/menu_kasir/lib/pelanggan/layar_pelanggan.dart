@@ -1,0 +1,384 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+
+import '../services/api_service.dart';
+import '../theme/app_theme.dart';
+import '../util/cetak.dart';
+import '../util/format.dart';
+
+/// Jendela terpisah untuk monitor pelanggan (PDF hal. 1 "Layar Bagian Pembeli").
+/// Dibuka dengan argumen `--pelanggan <terminal>`; membaca isi keranjang terminal itu dari server.
+/// File kunci per terminal: dipegang selama Layar Pelanggan terbuka, supaya Penjualan
+/// tidak membuka jendela kedua saat buka otomatis.
+File _fileKunci(String terminal) =>
+    File('${Directory.systemTemp.path}${Platform.pathSeparator}rakapos_pelanggan_$terminal.lock');
+
+// Disimpan agar kunci tidak lepas selama proses hidup.
+// ignore: unused_element
+RandomAccessFile? _kunci;
+
+/// Dipanggil di awal Layar Pelanggan. false bila jendela untuk terminal ini sudah terbuka.
+bool kunciLayarPelanggan(String terminal) {
+  try {
+    _kunci = _fileKunci(terminal).openSync(mode: FileMode.write)..lockSync(FileLock.exclusive);
+    return true;
+  } catch (_) {
+    _kunci = null;
+    return false;
+  }
+}
+
+/// true bila Layar Pelanggan terminal ini sedang terbuka (kunci dipegang proses lain).
+bool layarPelangganTerbuka(String terminal) {
+  try {
+    final f = _fileKunci(terminal).openSync(mode: FileMode.write);
+    try {
+      f.lockSync(FileLock.exclusive);
+      f.unlockSync();
+      return false;
+    } catch (_) {
+      return true;
+    } finally {
+      f.closeSync();
+    }
+  } catch (_) {
+    return false;
+  }
+}
+
+class LayarPelangganApp extends StatelessWidget {
+  final String terminal;
+
+  const LayarPelangganApp({super.key, required this.terminal});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'RAKA POS - Layar Pelanggan',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.lightTheme,
+      home: _LayarPelanggan(terminal: terminal),
+    );
+  }
+}
+
+class _LayarPelanggan extends StatefulWidget {
+  final String terminal;
+
+  const _LayarPelanggan({required this.terminal});
+
+  @override
+  State<_LayarPelanggan> createState() => _LayarPelangganState();
+}
+
+class _LayarPelangganState extends State<_LayarPelanggan> {
+  final _api = ApiService();
+  Timer? _poll;
+  Timer? _slide;
+  Map<String, dynamic> _data = const {'status': 'kosong', 'items': []};
+  Toko _toko = const Toko(nama: 'RAKA POS');
+  // Iklan & logo diatur dari Pengaturan Umum (Admin) dan disimpan di server.
+  List<String> _iklanIds = [];
+  final Map<String, Uint8List> _iklan = {};
+  int _iklanKe = 0;
+  Uint8List? _logo;
+  int _logoVersi = -1;
+  bool _putus = false;
+  Timer? _info;
+
+  @override
+  void initState() {
+    super.initState();
+    _muatToko();
+    _muatIklan();
+    _ambil();
+    _info = Timer.periodic(const Duration(seconds: 60), (_) {
+      _muatToko();
+      _muatIklan();
+    });
+    _poll = Timer.periodic(const Duration(seconds: 1), (_) => _ambil());
+    _slide = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (_iklanIds.length > 1) setState(() => _iklanKe = (_iklanKe + 1) % _iklanIds.length);
+    });
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    _slide?.cancel();
+    _info?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _muatToko() async {
+    try {
+      final t = Toko.fromJson(await _api.get('/toko') as Map<String, dynamic>);
+      Uint8List? logo = _logo;
+      if (t.logoVersi != _logoVersi) {
+        logo = t.adaLogo
+            ? base64Decode((await _api.get('/toko/logo') as Map<String, dynamic>)['base64'] as String)
+            : null;
+      }
+      if (mounted) {
+        setState(() {
+          _toko = t;
+          _logo = logo;
+          _logoVersi = t.logoVersi;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _muatIklan() async {
+    try {
+      final ids = [for (final j in (await _api.get('/iklan') as List)) (j as Map<String, dynamic>)['id'] as String];
+      for (final id in ids.where((id) => !_iklan.containsKey(id))) {
+        final d = await _api.get('/iklan/$id') as Map<String, dynamic>;
+        _iklan[id] = base64Decode(d['base64'] as String);
+      }
+      _iklan.removeWhere((id, _) => !ids.contains(id));
+      if (mounted) {
+        setState(() {
+          _iklanIds = ids;
+          if (_iklanKe >= ids.length) _iklanKe = 0;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _ambil() async {
+    try {
+      final d = await _api.get('/tampilan/${widget.terminal}') as Map<String, dynamic>;
+      if (mounted) {
+        setState(() {
+          _data = d;
+          _putus = false;
+        });
+      }
+    } catch (_) {
+      if (mounted && !_putus) setState(() => _putus = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final items = (_data['items'] as List? ?? const []).cast<Map<String, dynamic>>();
+    final status = _data['status'] as String? ?? 'kosong';
+    int n(String k) => (_data[k] as num?)?.toInt() ?? 0;
+    final metode = _data['metode'] as String? ?? 'cash';
+    final dibayar = status == 'lunas' || status == 'bon';
+
+    return Scaffold(
+      backgroundColor: AppColors.accent,
+      body: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+              child: Row(
+                children: [
+                  if (_logo != null)
+                    SizedBox(height: 48, width: 48, child: Image.memory(_logo!, fit: BoxFit.contain, gaplessPlayback: true))
+                  else
+                    const Icon(Icons.storefront, size: 36, color: AppColors.accent),
+                  const SizedBox(width: 12),
+                  Text(_toko.nama, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+                  const Spacer(),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_toko.alamat.isNotEmpty) Text('Alamat : ${_toko.alamat}', style: const TextStyle(fontSize: 15)),
+                      if (_toko.telp.isNotEmpty) Text('No Telp Toko : ${_toko.telp}', style: const TextStyle(fontSize: 15)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    flex: 8,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Iklan dibatasi 16:9 supaya tidak memakan layar; sisanya kosong.
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.topCenter,
+                            child: AspectRatio(aspectRatio: 16 / 9, child: _panelIklan()),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+                          child: Column(
+                            children: [
+                              const Text('TERIMA KASIH SUDAH BERBELANJA DI TOKO KAMI',
+                                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                              if (_toko.telp.isNotEmpty)
+                                Text('Kirim kritik dan saran melalui WA ${_toko.telp}', style: const TextStyle(fontSize: 15)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 12,
+                    child: Container(
+                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Container(
+                            color: AppColors.accentLight,
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                            child: const Row(
+                              children: [
+                                SizedBox(width: 32, child: Text('#', style: _kepala)),
+                                Expanded(child: Text('Nama Produk', style: _kepala)),
+                                SizedBox(width: 70, child: Text('Jumlah', style: _kepala, textAlign: TextAlign.center)),
+                                SizedBox(width: 140, child: Text('Harga', style: _kepala, textAlign: TextAlign.right)),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: items.isEmpty
+                                ? const Center(child: Text('Selamat datang', style: TextStyle(fontSize: 22, color: AppColors.textMuted)))
+                                : ListView.builder(
+                                    itemCount: items.length,
+                                    itemBuilder: (_, i) {
+                                      final it = items[i];
+                                      return Container(
+                                        color: i.isEven ? AppColors.accentLight.withValues(alpha: 0.5) : Colors.white,
+                                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                        child: Row(
+                                          children: [
+                                            SizedBox(width: 32, child: Text('${i + 1}', style: const TextStyle(fontSize: 16))),
+                                            Expanded(
+                                              child: Text.rich(TextSpan(children: [
+                                                TextSpan(text: '${it['nama']} ${it['merk']}',
+                                                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                                                if ((it['barcode'] as String? ?? '').isNotEmpty)
+                                                  TextSpan(text: '  |  ${it['barcode']}', style: const TextStyle(color: AppColors.textSecondary)),
+                                              ]), style: const TextStyle(fontSize: 16)),
+                                            ),
+                                            SizedBox(width: 70, child: Text('${it['qty']}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 16))),
+                                            SizedBox(
+                                              width: 140,
+                                              child: Text(rupiah((it['total'] as num).toInt()),
+                                                  textAlign: TextAlign.right, style: const TextStyle(fontSize: 16)),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    },
+                                  ),
+                          ),
+                          Container(
+                            color: const Color(0xFFE2E8F0),
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                            child: Column(
+                              children: [
+                                _BarisTotal('Total', rupiah(n('total')), besar: true),
+                                _BarisTotal(
+                                  metode == 'bon' ? 'Bon (DP)' : metode == 'transfer' ? 'Transfer' : 'Cash',
+                                  dibayar ? rupiah(n('bayar')) : '-',
+                                ),
+                                _BarisTotal(
+                                  status == 'bon' ? 'Sisa Hutang' : 'Kembalian',
+                                  dibayar ? rupiah(status == 'bon' ? n('sisa_hutang') : n('kembalian')) : '-',
+                                  warna: dibayar ? (status == 'bon' ? const Color(0xFFB91C1C) : const Color(0xFF15803D)) : null,
+                                ),
+                              ],
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            color: dibayar ? const Color(0xFFDCFCE7) : status == 'menunggu' ? const Color(0xFFFEF3C7) : Colors.white,
+                            child: Text(
+                              _putus
+                                  ? 'Menghubungkan ke server…'
+                                  : dibayar
+                                      ? 'Pembayaran diterima. Terima kasih!'
+                                      : status == 'menunggu'
+                                          ? 'Silakan lakukan pembayaran di kasir'
+                                          : 'Keterangan : ${_data['keterangan'] ?? '-'}',
+                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _panelIklan() {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: _iklanIds.isEmpty
+          ? Container(
+              color: Colors.white,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(_toko.nama, style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w800, color: AppColors.accent)),
+                  const SizedBox(height: 12),
+                  const Text('Gambar iklan diatur di aplikasi Admin: Pengaturan Umum > Iklan Layar Pelanggan.',
+                      textAlign: TextAlign.center, style: TextStyle(color: AppColors.textMuted)),
+                ],
+              ),
+            )
+          : AnimatedSwitcher(
+              duration: const Duration(milliseconds: 600),
+              transitionBuilder: (child, anim) => SlideTransition(
+                position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(anim),
+                child: child,
+              ),
+              child: Image.memory(_iklan[_iklanIds[_iklanKe]]!,
+                  key: ValueKey(_iklanIds[_iklanKe]), fit: BoxFit.contain, width: double.infinity),
+            ),
+    );
+  }
+}
+
+const _kepala = TextStyle(fontSize: 15, fontWeight: FontWeight.w700);
+
+class _BarisTotal extends StatelessWidget {
+  final String label;
+  final String nilai;
+  final bool besar;
+  final Color? warna;
+
+  const _BarisTotal(this.label, this.nilai, {this.besar = false, this.warna});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = TextStyle(fontSize: besar ? 26 : 19, fontWeight: FontWeight.w800, color: warna);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(children: [Text(label, style: s), const Spacer(), Text(nilai, style: s)]),
+    );
+  }
+}

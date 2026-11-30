@@ -1,0 +1,54 @@
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Backend
+backend/bin/
+backend/obj/
+backend/out/
+*.exe
+*.dll
+*.so
+*.dylib
+__pycache__
+
+# Go
+backend/vendor/
+backend/.vendor-new/
+*.o
+*.a
+*.so
+
+# Flutter
+frontend/apps/*/build/
+frontend/apps/*/.dart_tool/
+frontend/apps/*/.packages
+frontend/apps/*/pubspec.lock
+frontend/packages/*/build/
+frontend/packages/*/.dart_tool/
+frontend/packages/*/.packages
+frontend/packages/*/pubspec.lock
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Temporary files
+*.tmp
+*.bak
+*.swp
+
+# Hasil build installer
+installer/dist/
+installer/output/
