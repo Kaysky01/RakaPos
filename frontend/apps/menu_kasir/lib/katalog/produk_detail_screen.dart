@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../util/cetak.dart' show LabelBarcode, cetakLabel;
 import '../util/format.dart';
 import '../widgets/app_table.dart';
 import '../widgets/dialogs.dart';
@@ -86,9 +87,12 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
   }
 
   Future<void> _aksiStok(MerkDetail m, StokBatch s, Offset posisi) async {
-    final aksi = await menuAksi<String>(context, posisi, [('edit', 'Edit'), ('retur', 'Retur'), ('hapus', 'Hapus')]);
+    final aksi = await menuAksi<String>(
+        context, posisi, [('cetak', 'Cetak Barcode'), ('edit', 'Edit'), ('retur', 'Retur'), ('hapus', 'Hapus')]);
     if (!mounted || aksi == null) return;
-    if (aksi == 'edit') {
+    if (aksi == 'cetak') {
+      _cetakBarcode(m, s);
+    } else if (aksi == 'edit') {
       _jalankan(() => dialogStok(context, _api, merk: m, stok: s));
     } else if (aksi == 'retur') {
       if (s.sisa <= 0) {
@@ -99,6 +103,63 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
     } else {
       _jalankan(() => _hapus('Apakah yakin ingin dihapus?', '/stok/${s.id}',
           pesan: 'Stok ${s.sisa} pcs dari ${s.sales.isEmpty ? 'batch ini' : s.sales} akan dihapus.'));
+    }
+  }
+
+  /// Cetak label barcode satu batch stok: jumlah label bisa diubah (awalnya = sisa stok batch).
+  Future<void> _cetakBarcode(MerkDetail m, StokBatch s) async {
+    final p = _p;
+    if (p == null) return;
+    final c = TextEditingController(text: '${s.sisa > 0 ? s.sisa : 1}');
+    final jumlah = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cetak Barcode', style: TextStyle(fontSize: 17)),
+        content: SizedBox(
+          width: 340,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${p.nama} ${m.nama}', style: const TextStyle(fontWeight: FontWeight.w600)),
+              Text(s.barcode, style: const TextStyle(color: AppColors.accent, letterSpacing: 1)),
+              if (p.mobilLabel.isNotEmpty) Text(p.mobilLabel, style: const TextStyle(color: AppColors.textSecondary)),
+              const SizedBox(height: 12),
+              TextField(
+                controller: c,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Jumlah label', suffixText: 'lembar'),
+                onSubmitted: (_) => Navigator.pop(ctx, int.tryParse(c.text) ?? 0),
+              ),
+              const SizedBox(height: 4),
+              TeksKecil('Sisa stok batch ini ${s.sisa} pcs'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(ctx, int.tryParse(c.text) ?? 0),
+            icon: const Icon(Icons.print_outlined, size: 18),
+            label: const Text('Cetak'),
+          ),
+        ],
+      ),
+    );
+    c.dispose();
+    if (jumlah == null || !mounted) return;
+    if (jumlah < 1 || jumlah > 500) {
+      tampilkanError(context, 'Jumlah label 1 sampai 500');
+      return;
+    }
+    try {
+      await cetakLabel([
+        LabelBarcode(nama: p.nama, mobil: p.mobilLabel, merk: m.nama, barcode: s.barcode, rak: s.rak ?? '', jumlah: jumlah),
+      ]);
+      if (mounted) tampilkanInfo(context, '$jumlah label ${p.nama} ${m.nama} dikirim ke printer');
+    } catch (e) {
+      if (mounted) tampilkanError(context, 'Gagal cetak: $e');
     }
   }
 

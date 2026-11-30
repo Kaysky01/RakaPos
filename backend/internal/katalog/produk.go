@@ -258,6 +258,7 @@ type produkDetail struct {
 	Note         *string        `json:"note"`
 	Mobil        []mobilRow     `json:"mobil"`
 	MobilText    string         `json:"mobil_text"`
+	MobilLabel   string         `json:"mobil_label"` // format stiker barcode: nama dicetak barcode + tahun awal
 	Rak          string         `json:"rak"`
 	TotalNilai   int64          `json:"total_nilai"`
 	TotalStok    int            `json:"total_stok"`
@@ -297,6 +298,11 @@ func (h *Handler) detailProduk(ctx context.Context, storeID, tokoID, id string) 
 		d.Mobil = m
 	}
 	d.MobilText = mobilTeks(d.Mobil)
+	label := make([]string, len(d.Mobil))
+	for i, m := range d.Mobil {
+		label[i] = m.teksLabel()
+	}
+	d.MobilLabel = strings.Join(label, ", ")
 
 	kode, err := LoadKodeModal(ctx, h.db, storeID)
 	if err != nil {

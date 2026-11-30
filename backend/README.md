@@ -162,3 +162,4 @@ raka-pos.exe
 ## Next Steps
 
 See project root `docs/ASUMSI.md` for business logic clarifications.
+<!--  -->

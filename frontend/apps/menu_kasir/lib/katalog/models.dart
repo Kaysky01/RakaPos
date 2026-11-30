@@ -242,6 +242,9 @@ class ProdukDetail {
   final String note;
   final List<MobilProduk> mobil;
   final String mobilText;
+
+  /// Teks mobil untuk stiker barcode, mis. "SGR 10, AVZ".
+  final String mobilLabel;
   final String rak;
   final int totalNilai;
   final int totalStok;
@@ -258,6 +261,7 @@ class ProdukDetail {
         note = _s(j['note']),
         mobil = _list(j['mobil'], MobilProduk.fromJson),
         mobilText = _s(j['mobil_text']),
+        mobilLabel = _s(j['mobil_label']),
         rak = _s(j['rak']),
         totalNilai = _i(j['total_nilai']),
         totalStok = _i(j['total_stok']),
