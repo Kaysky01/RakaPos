@@ -19,6 +19,8 @@ type merkBody struct {
 	HargaPasaranOtomatis *bool   `json:"harga_pasaran_otomatis"`
 	SKU                  *string `json:"sku"`
 	Rak                  *string `json:"rak"`
+	// nil = tidak diubah; berisi = mengganti semua harga per mobil merk ini.
+	HargaMobil *[]hargaMobilBody `json:"harga_mobil"`
 }
 
 func (b merkBody) validasi() error {
@@ -89,11 +91,20 @@ func (h *Handler) tambahMerk(c *gin.Context) {
 	hargaOtomatis := b.HargaPasaranOtomatis != nil && *b.HargaPasaranOtomatis
 
 	id := uuid.NewString()
-	_, err := h.db.ExecContext(c, `
-		INSERT INTO produk_merk (id, produk_id, merk_id, harga_pasaran, harga_pasaran_tanggal, harga_pasaran_otomatis,
-		                         harga_bengkel, stok_ideal, stok_ideal_otomatis, sku, rak)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, produkID, b.MerkID, harga, tglHarga, hargaOtomatis, bengkel, ideal, otomatis, strPtrOrNil(b.SKU), strPtrOrNil(b.Rak))
+	err := h.tx(c, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(c, `
+			INSERT INTO produk_merk (id, produk_id, merk_id, harga_pasaran, harga_pasaran_tanggal, harga_pasaran_otomatis,
+			                         harga_bengkel, stok_ideal, stok_ideal_otomatis, stok_ideal_tanggal, sku, rak)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, produkID, b.MerkID, harga, tglHarga, hargaOtomatis, bengkel, ideal, otomatis, tanggalKalau(ideal > 0),
+			strPtrOrNil(b.SKU), strPtrOrNil(b.Rak)); err != nil {
+			return err
+		}
+		if b.HargaMobil == nil {
+			return nil
+		}
+		return simpanHargaMobil(c, tx, produkID, id, *b.HargaMobil)
+	})
 	if err != nil {
 		api.Error(c, err)
 		return
@@ -154,6 +165,7 @@ func (h *Handler) ubahMerk(c *gin.Context) {
 	}
 	if b.StokIdeal != nil {
 		set("stok_ideal", *b.StokIdeal)
+		set("stok_ideal_tanggal", hariIni())
 		if b.StokIdealOtomatis == nil {
 			set("stok_ideal_otomatis", false)
 		}
@@ -167,14 +179,31 @@ func (h *Handler) ubahMerk(c *gin.Context) {
 	if b.Rak != nil {
 		set("rak", strPtrOrNil(b.Rak))
 	}
-	if len(sets) > 0 {
-		if _, err := h.db.ExecContext(c, `UPDATE produk_merk SET `+strings.Join(sets, ", ")+` WHERE id = ?`,
-			append(args, id)...); err != nil {
-			api.Error(c, err)
-			return
+	err = h.tx(c, func(tx *sql.Tx) error {
+		if len(sets) > 0 {
+			if _, err := tx.ExecContext(c, `UPDATE produk_merk SET `+strings.Join(sets, ", ")+` WHERE id = ?`,
+				append(args, id)...); err != nil {
+				return err
+			}
 		}
+		if b.HargaMobil == nil {
+			return nil
+		}
+		return simpanHargaMobil(c, tx, produkID, id, *b.HargaMobil)
+	})
+	if err != nil {
+		api.Error(c, err)
+		return
 	}
 	h.kirimMerk(c, produkID, id)
+}
+
+// tanggalKalau: tanggal hari ini kalau ok, NULL kalau tidak (mis. stok ideal awal 0 = belum diatur).
+func tanggalKalau(ok bool) any {
+	if ok {
+		return hariIni()
+	}
+	return nil
 }
 
 func (h *Handler) hapusMerk(c *gin.Context) {
@@ -191,10 +220,11 @@ func (h *Handler) hapusMerk(c *gin.Context) {
 }
 
 type kelompokBody struct {
-	Nama            *string        `json:"nama"`
-	StokIdeal       *int           `json:"stok_ideal"`
-	ProdukMerkIDs   []string       `json:"produk_merk_ids"`
-	StokIdealKeluar map[string]int `json:"stok_ideal_keluar"`
+	Nama              *string        `json:"nama"`
+	StokIdeal         *int           `json:"stok_ideal"`
+	StokIdealOtomatis *bool          `json:"stok_ideal_otomatis"`
+	ProdukMerkIDs     []string       `json:"produk_merk_ids"`
+	StokIdealKeluar   map[string]int `json:"stok_ideal_keluar"`
 }
 
 func (h *Handler) tambahKelompok(c *gin.Context) {
@@ -218,11 +248,20 @@ func (h *Handler) tambahKelompok(c *gin.Context) {
 		if b.StokIdeal != nil {
 			ideal = *b.StokIdeal
 		}
-		if _, err := tx.ExecContext(c, `INSERT INTO kelompok_merk (id, produk_id, nama, stok_ideal) VALUES (?, ?, ?, ?)`,
-			id, produkID, strings.TrimSpace(*b.Nama), ideal); err != nil {
+		// Sama seperti merk: stok ideal yang diisi manual tidak ditimpa hitungan otomatis.
+		otomatis := ideal == 0
+		if b.StokIdealOtomatis != nil {
+			otomatis = *b.StokIdealOtomatis
+		}
+		if _, err := tx.ExecContext(c, `INSERT INTO kelompok_merk (id, produk_id, nama, stok_ideal, stok_ideal_otomatis, stok_ideal_tanggal) VALUES (?, ?, ?, ?, ?, ?)`,
+			id, produkID, strings.TrimSpace(*b.Nama), ideal, otomatis, tanggalKalau(ideal > 0)); err != nil {
 			return err
 		}
-		return masukkanKeKelompok(c, tx, produkID, id, b.ProdukMerkIDs)
+		if err := masukkanKeKelompok(c, tx, produkID, id, b.ProdukMerkIDs); err != nil {
+			return err
+		}
+		_, err := HitungStokIdealKelompok(c, tx, storeID, id)
+		return err
 	})
 	if err != nil {
 		api.Error(c, err)
@@ -260,75 +299,95 @@ func (h *Handler) ubahKelompok(c *gin.Context) {
 	id := c.Param("id")
 	var produkID string
 	err := h.tx(c, func(tx *sql.Tx) error {
-		err := tx.QueryRowContext(c, `
-			SELECT k.produk_id FROM kelompok_merk k JOIN produk p ON p.id = k.produk_id
-			WHERE k.id = ? AND p.store_id = ?`, id, api.KatalogID(c)).Scan(&produkID)
-		if err == sql.ErrNoRows {
-			return api.NotFound("Kelompok tidak ditemukan")
-		}
-		if err != nil {
+		if err := h.ubahKelompokTx(c, tx, id, b, &produkID); err != nil {
 			return err
 		}
-		if b.Nama != nil {
-			if strings.TrimSpace(*b.Nama) == "" {
-				return api.BadRequest("Nama kelompok wajib diisi")
-			}
-			if _, err := tx.ExecContext(c, `UPDATE kelompok_merk SET nama = ? WHERE id = ?`, strings.TrimSpace(*b.Nama), id); err != nil {
-				return err
-			}
-		}
-		if b.StokIdeal != nil {
-			if *b.StokIdeal < 0 {
-				return api.BadRequest("Stok ideal tidak boleh negatif")
-			}
-			if _, err := tx.ExecContext(c, `UPDATE kelompok_merk SET stok_ideal = ? WHERE id = ?`, *b.StokIdeal, id); err != nil {
-				return err
-			}
-		}
-		if b.ProdukMerkIDs == nil {
-			return nil
-		}
-		if len(b.ProdukMerkIDs) == 0 {
-			return api.BadRequest("Kelompok minimal berisi 1 merk; hapus kelompok kalau tidak dipakai")
-		}
-
-		baru := map[string]bool{}
-		for _, pmID := range b.ProdukMerkIDs {
-			baru[pmID] = true
-		}
-		rows, err := tx.QueryContext(c, `SELECT id FROM produk_merk WHERE kelompok_id = ?`, id)
-		if err != nil {
-			return err
-		}
-		var keluar []string
-		for rows.Next() {
-			var pmID string
-			if err := rows.Scan(&pmID); err != nil {
-				rows.Close()
-				return err
-			}
-			if !baru[pmID] {
-				keluar = append(keluar, pmID)
-			}
-		}
-		rows.Close()
-		for _, pmID := range keluar {
-			ideal, ok := b.StokIdealKeluar[pmID]
-			if !ok {
-				return api.BadRequest("Isi stok ideal untuk merk yang dikeluarkan dari kelompok")
-			}
-			if _, err := tx.ExecContext(c, `UPDATE produk_merk SET kelompok_id = NULL, stok_ideal = ?, stok_ideal_otomatis = 0 WHERE id = ?`,
-				ideal, pmID); err != nil {
-				return err
-			}
-		}
-		return masukkanKeKelompok(c, tx, produkID, id, b.ProdukMerkIDs)
+		// Kelompok otomatis langsung dihitung ulang (anggota bisa berubah); kelompok manual tidak tersentuh.
+		_, err := HitungStokIdealKelompok(c, tx, api.KatalogID(c), id)
+		return err
 	})
 	if err != nil {
 		api.Error(c, err)
 		return
 	}
 	h.getProdukByID(c, produkID)
+}
+
+func (h *Handler) ubahKelompokTx(c *gin.Context, tx *sql.Tx, id string, b kelompokBody, produkID *string) error {
+	err := tx.QueryRowContext(c, `
+		SELECT k.produk_id FROM kelompok_merk k JOIN produk p ON p.id = k.produk_id
+		WHERE k.id = ? AND p.store_id = ?`, id, api.KatalogID(c)).Scan(produkID)
+	if err == sql.ErrNoRows {
+		return api.NotFound("Kelompok tidak ditemukan")
+	}
+	if err != nil {
+		return err
+	}
+	if b.Nama != nil {
+		if strings.TrimSpace(*b.Nama) == "" {
+			return api.BadRequest("Nama kelompok wajib diisi")
+		}
+		if _, err := tx.ExecContext(c, `UPDATE kelompok_merk SET nama = ? WHERE id = ?`, strings.TrimSpace(*b.Nama), id); err != nil {
+			return err
+		}
+	}
+	if b.StokIdeal != nil {
+		if *b.StokIdeal < 0 {
+			return api.BadRequest("Stok ideal tidak boleh negatif")
+		}
+		if _, err := tx.ExecContext(c, `UPDATE kelompok_merk SET stok_ideal_tanggal = IF(stok_ideal <> ?, CURDATE(), stok_ideal_tanggal), stok_ideal = ? WHERE id = ?`,
+			*b.StokIdeal, *b.StokIdeal, id); err != nil {
+			return err
+		}
+	}
+	otomatis := b.StokIdealOtomatis
+	if b.StokIdeal != nil && otomatis == nil {
+		f := false
+		otomatis = &f
+	}
+	if otomatis != nil {
+		if _, err := tx.ExecContext(c, `UPDATE kelompok_merk SET stok_ideal_otomatis = ? WHERE id = ?`, *otomatis, id); err != nil {
+			return err
+		}
+	}
+	if b.ProdukMerkIDs == nil {
+		return nil
+	}
+	if len(b.ProdukMerkIDs) == 0 {
+		return api.BadRequest("Kelompok minimal berisi 1 merk; hapus kelompok kalau tidak dipakai")
+	}
+
+	baru := map[string]bool{}
+	for _, pmID := range b.ProdukMerkIDs {
+		baru[pmID] = true
+	}
+	rows, err := tx.QueryContext(c, `SELECT id FROM produk_merk WHERE kelompok_id = ?`, id)
+	if err != nil {
+		return err
+	}
+	var keluar []string
+	for rows.Next() {
+		var pmID string
+		if err := rows.Scan(&pmID); err != nil {
+			rows.Close()
+			return err
+		}
+		if !baru[pmID] {
+			keluar = append(keluar, pmID)
+		}
+	}
+	rows.Close()
+	for _, pmID := range keluar {
+		ideal, ok := b.StokIdealKeluar[pmID]
+		if !ok {
+			return api.BadRequest("Isi stok ideal untuk merk yang dikeluarkan dari kelompok")
+		}
+		if _, err := tx.ExecContext(c, `UPDATE produk_merk SET kelompok_id = NULL, stok_ideal = ?, stok_ideal_otomatis = 0, stok_ideal_tanggal = CURDATE() WHERE id = ?`,
+			ideal, pmID); err != nil {
+			return err
+		}
+	}
+	return masukkanKeKelompok(c, tx, *produkID, id, b.ProdukMerkIDs)
 }
 
 func (h *Handler) hapusKelompok(c *gin.Context) {

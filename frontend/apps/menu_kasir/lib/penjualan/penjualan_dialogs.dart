@@ -645,6 +645,7 @@ Future<void> detailItemDialog(BuildContext context, ItemJual it, {required bool 
                 blurModal ? ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 4, sigmaY: 4), child: modal) : modal),
             baris('Harga pasaran', teks('${rupiah(it.hargaPasaran)}  ·  ${tanggal(it.hargaPasaranTanggal)}', tebal: true)),
             if (it.hargaBengkel > 0) baris('Harga bengkel', teks(rupiah(it.hargaBengkel), tebal: true)),
+            for (final h in it.hargaMobil) baris('Harga ${h.$1}', teks(rupiah(h.$2), tebal: true)),
             if ((it.note ?? '').trim().isNotEmpty) ...[
               const Divider(height: 20),
               baris('Catatan', teks(it.note!.trim())),

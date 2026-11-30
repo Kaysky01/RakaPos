@@ -186,6 +186,7 @@ func (h *Handler) itemJual(ctx context.Context, storeID, tokoID, where string, l
 	}
 
 	out := []gin.H{}
+	var ids []string
 	for rows.Next() {
 		var id, produkID, nama, merk, kodeBarang string
 		var stok int
@@ -203,7 +204,7 @@ func (h *Handler) itemJual(ctx context.Context, storeID, tokoID, where string, l
 		}
 		var modalKode any
 		if modal.Valid {
-			modalKode = katalog.EncodeKode(modal.Int64, kode)
+			modalKode = kode.Encode(modal.Int64, id)
 		}
 		out = append(out, gin.H{
 			"produk_merk_id": id, "nama": nama, "barcode": bc, "barcode_nota": katalog.BarcodeNota(bc, aturan), "merk": merk, "mobil": mobil[produkID],
@@ -211,8 +212,24 @@ func (h *Handler) itemJual(ctx context.Context, storeID, tokoID, where string, l
 			"modal_kode": modalKode, "modal_tanggal": tanggalOrNil(modalTgl),
 			"harga_bengkel": bengkel, "rak": nullStr(rak), "note": nullStr(note),
 		})
+		ids = append(ids, id)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Harga per mobil: acuan harga jual kasir selain harga pasaran.
+	hargaMobil, err := katalog.HargaMobilByIDs(ctx, h.db, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i, id := range ids {
+		hm := hargaMobil[id]
+		if hm == nil {
+			hm = []katalog.HargaMobil{}
+		}
+		out[i]["harga_mobil"] = hm
+	}
+	return out, nil
 }
 
 func (h *Handler) cariItem(c *gin.Context) {

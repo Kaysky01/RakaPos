@@ -32,7 +32,11 @@ class ApiService {
   /// Token disimpan per aplikasi supaya login admin di satu komputer tidak terbawa ke aplikasi lain.
   static String get tokenKey => 'auth_token_${aplikasi.name}';
   static const String _serverKey = 'server';
-  static const String serverBawaan = '127.0.0.1:8080';
+  /// Server online (VPS). Dipakai kalau komputer ini belum pernah memilih server lain di layar login.
+  static const String serverBawaan = 'https://rakapos.my.id';
+
+  /// Server di komputer ini sendiri (instalasi Admin + Server di toko).
+  static const String serverLokal = '127.0.0.1:8080';
 
   /// Alamat server: IP:port di LAN (mis. 192.168.1.10:8080, memakai http), atau alamat lengkap
   /// server internet/VPS (mis. https://pos.domain.com). Tanpa skema dianggap http.
@@ -111,6 +115,13 @@ class ApiService {
   }
 
   Future<void> logout() => _storage.delete(key: tokenKey);
+
+  /// Ganti password sendiri. Server mencabut semua sesi lama akun ini dan memberi token baru untuk perangkat ini.
+  Future<void> gantiPassword(String lama, String baru) async {
+    final data = await put('/auth/password', {'lama': lama, 'baru': baru});
+    final token = (data as Map<String, dynamic>?)?['token'] as String?;
+    if (token != null && token.isNotEmpty) await _storage.write(key: tokenKey, value: token);
+  }
 
   Future<String?> getToken() => _storage.read(key: tokenKey);
 

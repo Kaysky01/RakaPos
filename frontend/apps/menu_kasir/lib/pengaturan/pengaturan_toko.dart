@@ -146,7 +146,7 @@ class _KartuIdentitasTokoState extends ConsumerState<KartuIdentitasToko> {
 
   Future<void> _gantiLogo() async {
     // Logo juga dicetak di nota PDF, jadi dibatasi PNG/JPG.
-    final g = await _pilihGambar(context, ekstensi: const ['png', 'jpg', 'jpeg'], maksByte: 1 << 20);
+    final g = await _pilihGambar(context, ekstensi: const ['png', 'jpg', 'jpeg', 'webp'], maksByte: 5 << 20);
     if (g == null) return;
     try {
       await _api.put('/toko/logo', {'tipe': g.tipe, 'base64': base64Encode(g.data)});
@@ -201,7 +201,7 @@ class _KartuIdentitasTokoState extends ConsumerState<KartuIdentitasToko> {
                         onPressed: _hapusLogo,
                         child: const Text('Hapus logo', style: TextStyle(color: AppColors.error)),
                       ),
-                    const Text('PNG/JPG, maks 1 MB', style: TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+                    const Text('PNG/JPG/WEBP, maks 5 MB (otomatis dikompres)', style: TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
                   ],
                 ),
                 const SizedBox(width: 24),
@@ -314,7 +314,7 @@ class _KartuIklanState extends ConsumerState<KartuIklan> {
   }
 
   Future<void> _tambah() async {
-    final g = await _pilihGambar(context, ekstensi: const ['png', 'jpg', 'jpeg', 'webp', 'bmp'], maksByte: 4 << 20);
+    final g = await _pilihGambar(context, ekstensi: const ['png', 'jpg', 'jpeg', 'webp', 'bmp'], maksByte: 10 << 20);
     if (g == null) return;
     setState(() => _proses = true);
     try {
@@ -342,7 +342,7 @@ class _KartuIklanState extends ConsumerState<KartuIklan> {
       ikon: Icons.slideshow_outlined,
       judul: 'Iklan Layar Pelanggan',
       keterangan: 'Gambar berganti tiap 30 detik di Layar Pelanggan semua komputer penjualan. '
-          'Ukuran ideal 16:9 (mis. 1600×900), maks 4 MB per gambar, maks 20 gambar.',
+          'Ukuran ideal 16:9 (mis. 1600×900), maks 10 MB per gambar (otomatis dikompres ke WebP), maks 20 gambar.',
       child: ids == null
           ? const SizedBox(height: 40, child: Center(child: CircularProgressIndicator()))
           : Wrap(

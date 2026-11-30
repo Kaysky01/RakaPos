@@ -128,6 +128,18 @@ class MobilProduk {
         tipe = _ns(j['tipe']);
 }
 
+/// Harga satu merk untuk satu mobil di daftar mobil produknya.
+class HargaMobil {
+  final String mobilId;
+  final String mobil;
+  final int harga;
+
+  HargaMobil.fromJson(Map<String, dynamic> j)
+      : mobilId = _s(j['mobil_id']),
+        mobil = _s(j['mobil']),
+        harga = _i(j['harga']);
+}
+
 class StokBatch {
   final String id;
   final String? salesId;
@@ -158,6 +170,9 @@ class MerkDetail {
   final String merkId;
   final String nama;
   final String kodeBarcode;
+
+  /// Kode produk + mobil pertama + merk (bagian depan barcode stok).
+  final String barcode;
   final String? kelompokId;
   final int hargaPasaran;
   final String? hargaPasaranTanggal;
@@ -171,6 +186,7 @@ class MerkDetail {
   final int stokKosong;
   final int persenKosong;
   final int totalNilai;
+  final List<HargaMobil> hargaMobil;
   final List<StokBatch> stok;
 
   MerkDetail.fromJson(Map<String, dynamic> j)
@@ -178,6 +194,7 @@ class MerkDetail {
         merkId = _s(j['merk_id']),
         nama = _s(j['nama']),
         kodeBarcode = _s(j['kode_barcode']),
+        barcode = _s(j['barcode']),
         kelompokId = _ns(j['kelompok_id']),
         hargaPasaran = _i(j['harga_pasaran']),
         hargaPasaranTanggal = _ns(j['harga_pasaran_tanggal']),
@@ -191,6 +208,7 @@ class MerkDetail {
         stokKosong = _i(j['stok_kosong']),
         persenKosong = _i(j['persen_kosong']),
         totalNilai = _i(j['total_nilai']),
+        hargaMobil = _list(j['harga_mobil'], HargaMobil.fromJson),
         stok = _list(j['stok'], StokBatch.fromJson);
 }
 
@@ -198,6 +216,7 @@ class KelompokMerk {
   final String id;
   final String nama;
   final int stokIdeal;
+  final bool stokIdealOtomatis;
   final int totalStok;
   final int persenKosong;
   final List<MerkDetail> merk;
@@ -206,6 +225,7 @@ class KelompokMerk {
       : id = _s(j['id']),
         nama = _s(j['nama']),
         stokIdeal = _i(j['stok_ideal']),
+        stokIdealOtomatis = _b(j['stok_ideal_otomatis']),
         totalStok = _i(j['total_stok']),
         persenKosong = _i(j['persen_kosong']),
         merk = _list(j['merk'], MerkDetail.fromJson);
@@ -216,6 +236,9 @@ class ProdukDetail {
   final String namaProdukId;
   final String nama;
   final String kodeBarcode;
+
+  /// Kode produk + kode mobil pertama.
+  final String barcode;
   final String note;
   final List<MobilProduk> mobil;
   final String mobilText;
@@ -231,6 +254,7 @@ class ProdukDetail {
         namaProdukId = _s(j['nama_produk_id']),
         nama = _s(j['nama']),
         kodeBarcode = _s(j['kode_barcode']),
+        barcode = _s(j['barcode']),
         note = _s(j['note']),
         mobil = _list(j['mobil'], MobilProduk.fromJson),
         mobilText = _s(j['mobil_text']),
@@ -258,6 +282,21 @@ class HargaPasaranRow {
   final int hargaPasaran;
   final String? hargaPasaranTanggal;
   final int hargaRataJual;
+  final bool hargaPasaranOtomatis;
+  final int hargaBengkel;
+
+  /// Modal tertinggi batch toko ini yang masih ada sisa (kalau habis semua: tertinggi yang pernah masuk).
+  final int hargaModal;
+
+  /// Tanggal masuk batch yang modalnya ditampilkan.
+  final String? hargaModalTanggal;
+  final String modalKode;
+  final List<MobilProduk> daftarMobil;
+  final List<HargaMobil> hargaMobil;
+
+  /// Sisa stok toko ini dan nilainya (sisa × modal tiap batch).
+  final int totalStok;
+  final int totalNilai;
 
   HargaPasaranRow.fromJson(Map<String, dynamic> j)
       : produkMerkId = _s(j['produk_merk_id']),
@@ -267,7 +306,16 @@ class HargaPasaranRow {
         merk = _s(j['merk']),
         hargaPasaran = _i(j['harga_pasaran']),
         hargaPasaranTanggal = _ns(j['harga_pasaran_tanggal']),
-        hargaRataJual = _i(j['harga_rata_jual']);
+        hargaRataJual = _i(j['harga_rata_jual']),
+        hargaPasaranOtomatis = _b(j['harga_pasaran_otomatis']),
+        hargaBengkel = _i(j['harga_bengkel']),
+        hargaModal = _i(j['harga_modal']),
+        hargaModalTanggal = _ns(j['harga_modal_tanggal']),
+        modalKode = _s(j['modal_kode']),
+        daftarMobil = _list(j['daftar_mobil'], MobilProduk.fromJson),
+        hargaMobil = _list(j['harga_mobil'], HargaMobil.fromJson),
+        totalStok = _i(j['total_stok']),
+        totalNilai = _i(j['total_nilai']);
 }
 
 class StokIdealRow {
@@ -283,6 +331,12 @@ class StokIdealRow {
   final String barcode;
   final String rak;
 
+  /// Tanggal terakhir stok ideal berubah (manual / otomatis), null = belum pernah.
+  final String? stokIdealTanggal;
+
+  /// Modal batch terakhir, dasar nilai stok kosong.
+  final int modal;
+
   StokIdealRow.fromJson(Map<String, dynamic> j)
       : jenis = _s(j['jenis']),
         id = _s(j['id']),
@@ -294,7 +348,9 @@ class StokIdealRow {
         otomatis = _b(j['otomatis']),
         totalStok = _i(j['total_stok']),
         barcode = _s(j['barcode']),
-        rak = _s(j['rak']);
+        rak = _s(j['rak']),
+        stokIdealTanggal = _ns(j['stok_ideal_tanggal']),
+        modal = _i(j['modal']);
 
   bool get isKelompok => jenis == 'kelompok';
 

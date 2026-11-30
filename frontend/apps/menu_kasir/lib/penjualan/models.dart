@@ -16,6 +16,9 @@ class ItemJual {
   final String? rak;
   final String? note;
 
+  /// Harga per mobil (mobil, harga) sebagai acuan harga jual selain harga pasaran.
+  final List<(String, int)> hargaMobil;
+
   const ItemJual({
     required this.produkMerkId,
     required this.nama,
@@ -31,6 +34,7 @@ class ItemJual {
     this.hargaBengkel = 0,
     this.rak,
     this.note,
+    this.hargaMobil = const [],
   });
 
   factory ItemJual.fromJson(Map<String, dynamic> j) => ItemJual(
@@ -48,6 +52,10 @@ class ItemJual {
         hargaBengkel: (j['harga_bengkel'] as num?)?.toInt() ?? 0,
         rak: j['rak'] as String?,
         note: j['note'] as String?,
+        hargaMobil: [
+          for (final h in (j['harga_mobil'] as List? ?? const []).cast<Map<String, dynamic>>())
+            (h['mobil'] as String? ?? '', (h['harga'] as num?)?.toInt() ?? 0),
+        ],
       );
 }
 

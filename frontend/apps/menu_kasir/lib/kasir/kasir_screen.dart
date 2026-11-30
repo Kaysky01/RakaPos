@@ -300,7 +300,14 @@ class _KartuKomputerState extends State<_KartuKomputer> {
   @override
   void initState() {
     super.initState();
-    if (_metode == 'transfer' && _nota != null) _uang.text = angka((_nota!['total'] as num).toInt());
+    final nota = _nota;
+    // Uang yang sudah diisi di layar penjualan jadi isian awal; kasir tetap bisa mengubah.
+    final usulan = (nota?['bayar'] as num?)?.toInt() ?? 0;
+    if (nota != null && _metode != 'bon' && usulan > 0) {
+      _uang.text = angka(usulan);
+    } else if (_metode == 'transfer' && nota != null) {
+      _uang.text = angka((nota['total'] as num).toInt());
+    }
   }
 
   @override

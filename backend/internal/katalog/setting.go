@@ -12,11 +12,18 @@ import (
 )
 
 func (h *Handler) listHargaPasaran(c *gin.Context) {
-	storeID := api.KatalogID(c)
+	storeID, tokoID := api.KatalogID(c), api.StoreID(c)
 	filter, args := cariProduk(strings.TrimSpace(c.Query("q")))
+	// Harga modal = modal tertinggi batch toko ini yang masih ada sisa; kalau sudah habis semua, modal tertinggi yang pernah masuk.
 	rows, err := h.db.QueryContext(c, `
 		SELECT pm.id, p.id, np.nama, m.nama, pm.harga_pasaran, pm.harga_pasaran_tanggal,
-		       COALESCE(ROUND(AVG(pi.harga_satuan)), 0)
+		       COALESCE(ROUND(AVG(pi.harga_satuan)), 0), pm.harga_bengkel, pm.harga_pasaran_otomatis,
+		       COALESCE((SELECT s.harga_modal FROM stok_masuk s WHERE s.produk_merk_id = pm.id AND s.store_id = ?
+		                 ORDER BY s.sisa > 0 DESC, s.harga_modal DESC, s.tanggal_masuk DESC LIMIT 1), 0),
+		       (SELECT s.tanggal_masuk FROM stok_masuk s WHERE s.produk_merk_id = pm.id AND s.store_id = ?
+		        ORDER BY s.sisa > 0 DESC, s.harga_modal DESC, s.tanggal_masuk DESC LIMIT 1),
+		       (SELECT COALESCE(SUM(s.sisa), 0) FROM stok_masuk s WHERE s.produk_merk_id = pm.id AND s.store_id = ?),
+		       (SELECT COALESCE(SUM(s.sisa * s.harga_modal), 0) FROM stok_masuk s WHERE s.produk_merk_id = pm.id AND s.store_id = ?)
 		FROM produk_merk pm
 		JOIN produk p ON p.id = pm.produk_id
 		JOIN nama_produk np ON np.id = p.nama_produk_id
@@ -25,13 +32,23 @@ func (h *Handler) listHargaPasaran(c *gin.Context) {
 		       ON pi.produk_merk_id = pm.id AND pi.deleted_at IS NULL
 		WHERE p.store_id = ?`+filter+`
 		GROUP BY pm.id
-		ORDER BY np.nama, m.nama`, append([]any{storeID}, args...)...)
+		ORDER BY np.nama, m.nama`, append([]any{tokoID, tokoID, tokoID, tokoID, storeID}, args...)...)
 	if err != nil {
 		api.Error(c, err)
 		return
 	}
 	defer rows.Close()
-	mobil, err := MobilTeksMap(c, h.db, storeID)
+	mobil, err := loadMobil(c, h.db, storeID)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	kode, err := LoadKodeModal(c, h.db, storeID)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	hargaMobil, err := LoadHargaMobil(c, h.db, "pm.produk_id IN (SELECT id FROM produk WHERE store_id = ?)", storeID)
 	if err != nil {
 		api.Error(c, err)
 		return
@@ -39,15 +56,34 @@ func (h *Handler) listHargaPasaran(c *gin.Context) {
 	out := []gin.H{}
 	for rows.Next() {
 		var pmID, produkID, produk, merk string
-		var harga, rata int64
-		var tgl sql.NullTime
-		if err := rows.Scan(&pmID, &produkID, &produk, &merk, &harga, &tgl, &rata); err != nil {
+		var harga, rata, bengkel, modal, nilai int64
+		var stok int
+		var otomatis bool
+		var tgl, modalTgl sql.NullTime
+		if err := rows.Scan(&pmID, &produkID, &produk, &merk, &harga, &tgl, &rata, &bengkel, &otomatis, &modal, &modalTgl,
+			&stok, &nilai); err != nil {
 			api.Error(c, err)
 			return
 		}
+		daftarMobil := mobil[produkID]
+		if daftarMobil == nil {
+			daftarMobil = []mobilRow{}
+		}
+		hm := hargaMobil[pmID]
+		if hm == nil {
+			hm = []HargaMobil{}
+		}
+		modalKode := ""
+		if modal > 0 {
+			modalKode = kode.Encode(modal, pmID)
+		}
 		out = append(out, gin.H{
-			"produk_merk_id": pmID, "produk_id": produkID, "produk": produk, "mobil": mobil[produkID],
+			"produk_merk_id": pmID, "produk_id": produkID, "produk": produk, "mobil": mobilTeks(daftarMobil),
 			"merk": merk, "harga_pasaran": harga, "harga_pasaran_tanggal": nullTanggal(tgl), "harga_rata_jual": rata,
+			"harga_pasaran_otomatis": otomatis, "harga_bengkel": bengkel, "harga_modal": modal, "harga_modal_tanggal": nullTanggal(modalTgl), "modal_kode": modalKode,
+			"daftar_mobil": daftarMobil, "harga_mobil": hm,
+			// Total value = sisa stok × modal tiap batch; untung dihitung dari harga pasaran di frontend.
+			"total_stok": stok, "total_nilai": nilai,
 		})
 	}
 	if err := rows.Err(); err != nil {
@@ -57,13 +93,16 @@ func (h *Handler) listHargaPasaran(c *gin.Context) {
 	api.OK(c, out)
 }
 
+
 func (h *Handler) listStokIdeal(c *gin.Context) {
 	storeID, tokoID := api.KatalogID(c), api.StoreID(c)
 	filter, args := cariProduk(strings.TrimSpace(c.Query("q")))
 	rows, err := h.db.QueryContext(c, `
-		SELECT 'merk', pm.id, p.id, np.nama, m.nama, pm.stok_ideal, pm.stok_ideal_otomatis,
+		SELECT 'merk', pm.id, p.id, np.nama, m.nama, pm.stok_ideal, pm.stok_ideal_otomatis, pm.stok_ideal_tanggal,
+		       (SELECT s.harga_modal FROM stok_masuk s WHERE s.produk_merk_id = pm.id AND s.store_id = ?
+		        ORDER BY s.tanggal_masuk DESC, s.created_at DESC LIMIT 1),
 		       (SELECT COALESCE(SUM(s.sisa), 0) FROM stok_masuk s WHERE s.produk_merk_id = pm.id AND s.store_id = ?),
-		       CONCAT(np.kode_barcode, m.kode_barcode), COALESCE(pm.rak, '')
+		       np.kode_barcode, `+SubqueryMobilPertama+`, m.kode_barcode, COALESCE(pm.rak, '')
 		FROM produk_merk pm
 		JOIN produk p ON p.id = pm.produk_id
 		JOIN nama_produk np ON np.id = p.nama_produk_id
@@ -71,10 +110,13 @@ func (h *Handler) listStokIdeal(c *gin.Context) {
 		WHERE pm.kelompok_id IS NULL AND p.store_id = ?`+filter+`
 		UNION ALL
 		SELECT 'kelompok', k.id, p.id, np.nama,
-		       CONCAT(k.nama, ': ', GROUP_CONCAT(m.nama ORDER BY m.nama SEPARATOR ', ')), k.stok_ideal, 0,
+		       CONCAT(k.nama, ': ', GROUP_CONCAT(m.nama ORDER BY m.nama SEPARATOR ', ')), k.stok_ideal, k.stok_ideal_otomatis,
+		       k.stok_ideal_tanggal,
+		       (SELECT s.harga_modal FROM stok_masuk s JOIN produk_merk x ON x.id = s.produk_merk_id
+		        WHERE x.kelompok_id = k.id AND s.store_id = ? ORDER BY s.tanggal_masuk DESC, s.created_at DESC LIMIT 1),
 		       (SELECT COALESCE(SUM(s.sisa), 0) FROM stok_masuk s
 		        JOIN produk_merk x ON x.id = s.produk_merk_id WHERE x.kelompok_id = k.id AND s.store_id = ?),
-		       np.kode_barcode, COALESCE(GROUP_CONCAT(DISTINCT pm.rak ORDER BY pm.rak SEPARATOR ','), '')
+		       np.kode_barcode, `+SubqueryMobilPertama+`, '', COALESCE(GROUP_CONCAT(DISTINCT pm.rak ORDER BY pm.rak SEPARATOR ','), '')
 		FROM kelompok_merk k
 		JOIN produk p ON p.id = k.produk_id
 		JOIN nama_produk np ON np.id = p.nama_produk_id
@@ -82,7 +124,7 @@ func (h *Handler) listStokIdeal(c *gin.Context) {
 		JOIN merk m ON m.id = pm.merk_id
 		WHERE p.store_id = ?`+filter+`
 		GROUP BY k.id
-		ORDER BY 4, 5`, append(append(append([]any{tokoID, storeID}, args...), tokoID, storeID), args...)...)
+		ORDER BY 4, 5`, append(append(append([]any{tokoID, tokoID, storeID}, args...), tokoID, tokoID, storeID), args...)...)
 	if err != nil {
 		api.Error(c, err)
 		return
@@ -93,18 +135,33 @@ func (h *Handler) listStokIdeal(c *gin.Context) {
 		api.Error(c, err)
 		return
 	}
+	aturan, err := LoadAturan(c, h.db, storeID)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
 	out := []gin.H{}
 	for rows.Next() {
-		var jenis, id, produkID, produk, merk, barcode, rak string
+		var jenis, id, produkID, produk, merk, kodeProduk, kodeMobil, kodeMerk, rak string
 		var ideal, stok int
 		var otomatis bool
-		if err := rows.Scan(&jenis, &id, &produkID, &produk, &merk, &ideal, &otomatis, &stok, &barcode, &rak); err != nil {
+		var tglIdeal sql.NullTime
+		var modal sql.NullInt64
+		if err := rows.Scan(&jenis, &id, &produkID, &produk, &merk, &ideal, &otomatis, &tglIdeal, &modal, &stok,
+			&kodeProduk, &kodeMobil, &kodeMerk, &rak); err != nil {
 			api.Error(c, err)
 			return
 		}
+		// Sama dengan katalog: produk + mobil pertama, ditambah kode merk untuk baris merk.
+		barcode := pas(kodeProduk, aturan.Produk) + pas(kodeMobil, aturan.Mobil)
+		if jenis == "merk" {
+			barcode += pas(kodeMerk, aturan.Merk)
+		}
 		out = append(out, gin.H{
 			"jenis": jenis, "id": id, "produk_id": produkID, "produk": produk, "mobil": mobil[produkID],
-			"merk": merk, "stok_ideal": ideal, "otomatis": otomatis,
+			"merk": merk, "stok_ideal": ideal, "otomatis": otomatis, "stok_ideal_tanggal": nullTanggal(tglIdeal),
+			// Modal batch terakhir: dasar nilai stok kosong (biaya untuk melengkapi stok sampai ideal).
+			"modal": modal.Int64,
 			"total_stok": stok, "barcode": barcode, "rak": rak,
 		})
 	}
@@ -183,7 +240,7 @@ func (h *Handler) putSettingStokIdeal(c *gin.Context) {
 }
 
 // HitungStokIdeal: rata-rata terjual per bulan dalam periode × (1 + cadangan%), dibulatkan ke atas.
-// Hanya merk otomatis yang tidak berkelompok; stok ideal kelompok selalu manual.
+// Merk otomatis yang tidak berkelompok dihitung per merk; kelompok otomatis dihitung dari penjualan semua anggotanya.
 // storeID = pusat pemilik katalog; penjualan dihitung dari semua toko satu kelompok.
 func HitungStokIdeal(ctx context.Context, db *sql.DB, storeID string) (int64, error) {
 	res, err := db.ExecContext(ctx, `
@@ -199,43 +256,62 @@ func HitungStokIdeal(ctx context.Context, db *sql.DB, storeID string) (int64, er
 			  AND pj.created_at >= NOW() - INTERVAL st2.periode_bulan MONTH
 			GROUP BY pi.produk_merk_id
 		) t ON t.produk_merk_id = pm.id
-		SET pm.stok_ideal = CEIL(COALESCE(t.terjual, 0) * (100 + st.persen_cadangan) / (100 * st.periode_bulan))
+		SET pm.stok_ideal_tanggal = IF(pm.stok_ideal <> CEIL(COALESCE(t.terjual, 0) * (100 + st.persen_cadangan) / (100 * st.periode_bulan)),
+		                               CURDATE(), pm.stok_ideal_tanggal),
+		    pm.stok_ideal = CEIL(COALESCE(t.terjual, 0) * (100 + st.persen_cadangan) / (100 * st.periode_bulan))
 		WHERE p.store_id = ? AND pm.stok_ideal_otomatis = 1 AND pm.kelompok_id IS NULL`, storeID, storeID, storeID)
+	if err != nil {
+		return 0, err
+	}
+	nKelompok, err := HitungStokIdealKelompok(ctx, db, storeID, "")
 	if err != nil {
 		return 0, err
 	}
 	if _, err := db.ExecContext(ctx, `UPDATE setting_stok_ideal SET terakhir_dihitung = NOW() WHERE store_id = ?`, storeID); err != nil {
 		return 0, err
 	}
-	if err := HitungHargaPasaran(ctx, db, storeID); err != nil {
+	n, err := res.RowsAffected()
+	return n + nKelompok, err
+}
+
+// Execer: *sql.DB atau *sql.Tx.
+type Execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+// HitungStokIdealKelompok: stok ideal kelompok otomatis = total terjual semua merk anggota per bulan
+// × (1 + cadangan%). kelompokID kosong = semua kelompok di katalog storeID.
+// Toko yang belum menyimpan setting memakai bawaan 3 bulan + 40% (sama dengan bacaSetting).
+func HitungStokIdealKelompok(ctx context.Context, db Execer, storeID, kelompokID string) (int64, error) {
+	filter, args := "", []any{storeID, storeID, storeID}
+	if kelompokID != "" {
+		filter, args = " AND k.id = ?", append(args, kelompokID)
+	}
+	res, err := db.ExecContext(ctx, `
+		UPDATE kelompok_merk k
+		JOIN produk p ON p.id = k.produk_id
+		LEFT JOIN setting_stok_ideal st ON st.store_id = p.store_id
+		LEFT JOIN (
+			SELECT pm.kelompok_id, SUM(pi.qty) AS terjual
+			FROM penjualan_item pi
+			JOIN penjualan pj ON pj.id = pi.penjualan_id
+			JOIN produk_merk pm ON pm.id = pi.produk_merk_id AND pm.kelompok_id IS NOT NULL
+			LEFT JOIN setting_stok_ideal st2 ON st2.store_id = ?
+			WHERE pj.store_id IN (`+api.TokoKelompokSQL+`) AND pj.deleted_at IS NULL AND pi.deleted_at IS NULL AND pj.status IN ('lunas', 'bon')
+			  AND pj.created_at >= NOW() - INTERVAL COALESCE(st2.periode_bulan, 3) MONTH
+			GROUP BY pm.kelompok_id
+		) t ON t.kelompok_id = k.id
+		SET k.stok_ideal_tanggal = IF(k.stok_ideal <> CEIL(COALESCE(t.terjual, 0) * (100 + COALESCE(st.persen_cadangan, 40)) / (100 * COALESCE(st.periode_bulan, 3))),
+		                              CURDATE(), k.stok_ideal_tanggal),
+		    k.stok_ideal = CEIL(COALESCE(t.terjual, 0) * (100 + COALESCE(st.persen_cadangan, 40)) / (100 * COALESCE(st.periode_bulan, 3)))
+		WHERE p.store_id = ? AND k.stok_ideal_otomatis = 1`+filter, args...)
+	if err != nil {
 		return 0, err
 	}
 	return res.RowsAffected()
 }
 
-// HitungHargaPasaran: merk dengan harga pasaran "otomatis update" (PDF hal. 24) memakai rata-rata
-// harga jual dalam periode setting stok ideal. Merk yang belum pernah terjual tidak diubah.
-// storeID = pusat pemilik katalog; penjualan dari semua toko satu kelompok.
-func HitungHargaPasaran(ctx context.Context, db *sql.DB, storeID string) error {
-	_, err := db.ExecContext(ctx, `
-		UPDATE produk_merk pm
-		JOIN produk p ON p.id = pm.produk_id
-		JOIN (
-			SELECT pi.produk_merk_id, ROUND(SUM(pi.total) / SUM(pi.qty)) AS rata
-			FROM penjualan_item pi
-			JOIN penjualan pj ON pj.id = pi.penjualan_id
-			LEFT JOIN setting_stok_ideal st ON st.store_id = ?
-			WHERE pj.store_id IN (`+api.TokoKelompokSQL+`) AND pj.deleted_at IS NULL AND pi.deleted_at IS NULL AND pj.status IN ('lunas', 'bon')
-			  AND pj.created_at >= NOW() - INTERVAL COALESCE(st.periode_bulan, 3) MONTH
-			GROUP BY pi.produk_merk_id
-		) t ON t.produk_merk_id = pm.id
-		SET pm.harga_pasaran_tanggal = IF(pm.harga_pasaran <> t.rata, CURDATE(), pm.harga_pasaran_tanggal),
-		    pm.harga_pasaran = t.rata
-		WHERE p.store_id = ? AND pm.harga_pasaran_otomatis = 1`, storeID, storeID, storeID)
-	return err
-}
-
-// JadwalStokIdeal mengecek tiap jam store mana yang sudah jatuh jadwal hitung ulang.
+// JadwalStokIdeal mengecek tiap jam store mana yang sudah jatuh jadwal hitung ulang stok ideal & harga pasaran.
 func JadwalStokIdeal(ctx context.Context, db *sql.DB) {
 	cek := func() {
 		rows, err := db.QueryContext(ctx, `
@@ -264,7 +340,11 @@ func JadwalStokIdeal(ctx context.Context, db *sql.DB) {
 		}
 	}
 
-	cek()
+	semua := func() {
+		cek()
+		jadwalHargaPasaran(ctx, db)
+	}
+	semua()
 	t := time.NewTicker(time.Hour)
 	defer t.Stop()
 	for {
@@ -272,7 +352,7 @@ func JadwalStokIdeal(ctx context.Context, db *sql.DB) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			cek()
+			semua()
 		}
 	}
 }

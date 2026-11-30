@@ -50,10 +50,11 @@ func AuthMiddleware(db *sql.DB) gin.HandlerFunc {
 			       COALESCE((SELECT p.id FROM stores p WHERE p.kelompok_id = s.kelompok_id AND p.tipe = 'pusat'
 			                 ORDER BY p.created_at LIMIT 1), s.id)
 			FROM users u JOIN stores s ON s.id = u.store_id
-			WHERE u.id = ? AND u.store_id = ? AND u.is_active = 1 AND u.deleted_at IS NULL`,
-			claims.UserID, claims.StoreID).Scan(&role, &nama, &tipe, &katalogID)
+			WHERE u.id = ? AND u.store_id = ? AND u.is_active = 1 AND u.deleted_at IS NULL
+			  AND (u.sesi_mulai IS NULL OR u.sesi_mulai <= FROM_UNIXTIME(?))`,
+			claims.UserID, claims.StoreID, claims.IssuedAt.Unix()).Scan(&role, &nama, &tipe, &katalogID)
 		if errors.Is(err, sql.ErrNoRows) {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Akun tidak aktif, silakan login ulang"})
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Sesi login sudah tidak berlaku, silakan login ulang"})
 			return
 		}
 		if err != nil {
@@ -93,6 +94,12 @@ var izinNonAdmin = map[string][]string{
 	"GET /api/v1/iklan":                   {auth.RolePenjualan},
 	"GET /api/v1/iklan/:id":               {auth.RolePenjualan},
 	"GET /api/v1/karyawan/poin/saya":      {auth.RolePenjualan},
+	// Bayar bon & retur barang customer hanya dari layar penjualan (admin tetap boleh, menu admin hanya melihat).
+	"GET /api/v1/hutang-customer":            {auth.RolePenjualan},
+	"GET /api/v1/hutang-customer/:id":        {auth.RolePenjualan},
+	"POST /api/v1/hutang-customer/:id/bayar": {auth.RolePenjualan},
+	"GET /api/v1/retur-customer":             {auth.RolePenjualan},
+	"POST /api/v1/retur-customer":            {auth.RolePenjualan},
 
 	// Kasir
 	"GET /api/v1/kasir/antrian":    {auth.RoleKasir},

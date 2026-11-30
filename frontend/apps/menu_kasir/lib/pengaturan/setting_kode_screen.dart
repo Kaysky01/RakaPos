@@ -39,14 +39,15 @@ String _pas(String kode, int n) => kode.length >= n ? kode.substring(0, n) : kod
 
 /// Setting Kode: panjang tiap segmen barcode stok (produk + mobil + merk + sales + acak).
 /// Nota customer hanya mencetak produk + mobil + merk.
-class SettingKodeScreen extends ConsumerStatefulWidget {
-  const SettingKodeScreen({super.key});
+/// Aturan barcode stok (panjang kode per bagian + kode lama + contoh label). Tampil di Pengaturan Umum.
+class AturanBarcode extends ConsumerStatefulWidget {
+  const AturanBarcode({super.key});
 
   @override
-  ConsumerState<SettingKodeScreen> createState() => _SettingKodeScreenState();
+  ConsumerState<AturanBarcode> createState() => _AturanBarcodeState();
 }
 
-class _SettingKodeScreenState extends ConsumerState<SettingKodeScreen> {
+class _AturanBarcodeState extends ConsumerState<AturanBarcode> {
   Map<String, int> _tersimpan = {};
   Map<String, int> _panjang = {};
   Map<String, int> _tidakPas = {};
@@ -123,7 +124,9 @@ class _SettingKodeScreenState extends ConsumerState<SettingKodeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading && _panjang.isEmpty) return const Center(child: CircularProgressIndicator());
+    if (_loading && _panjang.isEmpty) {
+      return const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()));
+    }
     if (_error != null) return Center(child: TextButton(onPressed: _muat, child: Text('$_error  ·  Coba lagi')));
 
     final pengaturan = Column(
@@ -146,23 +149,21 @@ class _SettingKodeScreenState extends ConsumerState<SettingKodeScreen> {
     );
     final contoh = _Contoh(panjang: _panjang);
 
+    // Tanpa scroll sendiri: ditaruh di dalam ListView Pengaturan Umum.
     return LayoutBuilder(
-      builder: (context, c) => SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: c.maxWidth >= 1040
-            ? Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: pengaturan),
-                  const SizedBox(width: 24),
-                  SizedBox(width: 440, child: contoh),
-                ],
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [contoh, const SizedBox(height: 16), pengaturan],
-              ),
-      ),
+      builder: (context, c) => c.maxWidth >= 1040
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: pengaturan),
+                const SizedBox(width: 24),
+                SizedBox(width: 440, child: contoh),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [contoh, const SizedBox(height: 16), pengaturan],
+            ),
     );
   }
 
@@ -365,7 +366,7 @@ class _Contoh extends StatelessWidget {
   }
 }
 
-/// Stiker label seperti hasil cetakLabel: nama + merk, barcode berteks, mobil | rak.
+/// Stiker label seperti hasil cetakLabel: nama produk, kode barcode, barcode, nama mobil (rak tidak dicetak).
 class _Stiker extends StatelessWidget {
   final String kode;
 
@@ -386,12 +387,12 @@ class _Stiker extends StatelessWidget {
       child: Column(
         children: [
           const Text('Kampas Rem @555', style: TextStyle(color: _tinta, fontSize: 13, fontWeight: FontWeight.w600)),
-          const SizedBox(height: 8),
-          Expanded(child: BarcodeStrip(kode, warna: _tinta)),
           const SizedBox(height: 4),
           Text(kode, style: _mono.copyWith(color: _tinta, fontSize: 12, letterSpacing: 1.5)),
           const SizedBox(height: 4),
-          const Text('AN AVANZA  |  Rak A1', style: TextStyle(color: _tinta, fontSize: 11)),
+          Expanded(child: BarcodeStrip(kode, warna: _tinta)),
+          const SizedBox(height: 4),
+          const Text('AVZ 12', style: TextStyle(color: _tinta, fontSize: 11)),
         ],
       ),
     );

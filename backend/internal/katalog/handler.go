@@ -21,6 +21,7 @@ func (h *Handler) Register(r gin.IRouter) {
 	r.DELETE("/master/:jenis/:id", h.hapusMaster)
 
 	r.GET("/katalog", h.listKatalog)
+	r.POST("/katalog/import", h.importKatalog)
 
 	r.POST("/produk", h.simpanProduk)
 	r.GET("/produk/:id", h.getProduk)
@@ -39,10 +40,24 @@ func (h *Handler) Register(r gin.IRouter) {
 	r.PUT("/stok/:id", h.ubahStok)
 	r.DELETE("/stok/:id", h.hapusStok)
 
+	r.GET("/stok-opname", h.listOpname)
+	r.POST("/stok-opname", h.mulaiOpname)
+	r.GET("/stok-opname/:id", h.getOpname)
+	r.PUT("/stok-opname/:id", h.simpanOpname)
+	r.POST("/stok-opname/:id/selesai", h.selesaiOpname)
+	r.POST("/stok-opname/:id/batal", h.batalOpname)
+
 	r.GET("/harga-pasaran", h.listHargaPasaran)
 	r.GET("/stok-ideal", h.listStokIdeal)
+	r.GET("/setting/harga-pasaran", h.getSettingHargaPasaran)
+	r.PUT("/setting/harga-pasaran", h.putSettingHargaPasaran)
+	r.POST("/harga-pasaran/update", h.updateHargaPasaran)
+	r.GET("/harga-pasaran/usulan", h.listUsulanHargaPasaran)
+	r.POST("/harga-pasaran/usulan", h.putusUsulanHargaPasaran)
 	r.GET("/setting/stok-ideal", h.getSettingStokIdeal)
 	r.PUT("/setting/stok-ideal", h.putSettingStokIdeal)
+	r.GET("/setting/kode-harga", h.getKodeHarga)
+	r.PUT("/setting/kode-harga", h.putKodeHarga)
 	r.GET("/setting/barcode", h.getAturanBarcode)
 	r.PUT("/setting/barcode", h.putAturanBarcode)
 	r.POST("/setting/barcode/samakan", h.samakanKode)

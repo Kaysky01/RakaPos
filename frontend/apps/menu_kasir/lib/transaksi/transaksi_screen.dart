@@ -49,6 +49,7 @@ class Nota {
   final String customer;
   final String metode;
   final String kasir;
+  final String penjualan;
   final int jasa;
   final int total;
   final List<ItemTransaksi> items;
@@ -60,6 +61,7 @@ class Nota {
     required this.customer,
     required this.metode,
     required this.kasir,
+    this.penjualan = '',
     required this.jasa,
     required this.total,
     required this.items,
@@ -72,6 +74,7 @@ class Nota {
         customer: j['customer'] as String? ?? 'Reguler',
         metode: j['metode'] as String? ?? '',
         kasir: j['kasir'] as String? ?? '',
+        penjualan: j['penjualan'] as String? ?? '',
         jasa: (j['jasa'] as num?)?.toInt() ?? 0,
         total: (j['total'] as num?)?.toInt() ?? 0,
         items: [for (final i in (j['items'] as List? ?? const [])) ItemTransaksi.fromJson(i as Map<String, dynamic>)],
@@ -101,6 +104,7 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
   String? _error;
   List<Nota> _nota = [];
   int _jumlahNota = 0;
+  int _jumlahBarang = 0;
   int _totalTransaksi = 0;
   int _totalKeuntungan = 0;
 
@@ -137,6 +141,7 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
       setState(() {
         _nota = [for (final n in (data['nota'] as List? ?? const [])) Nota.fromJson(n as Map<String, dynamic>)];
         _jumlahNota = (r['jumlah_nota'] as num?)?.toInt() ?? _nota.length;
+        _jumlahBarang = (r['jumlah_barang'] as num?)?.toInt() ?? 0;
         _totalTransaksi = (r['total_transaksi'] as num?)?.toInt() ?? 0;
         _totalKeuntungan = (r['total_keuntungan'] as num?)?.toInt() ?? 0;
       });
@@ -397,6 +402,8 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
         children: [
           stat('Jumlah nota', angka(_jumlahNota)),
           const SizedBox(width: 32),
+          stat('Jumlah barang', angka(_jumlahBarang)),
+          const SizedBox(width: 32),
           stat('Total Transaksi', rupiah(_totalTransaksi), warna: AppColors.accent),
           const SizedBox(width: 32),
           stat('Total Keuntungan', rupiah(_totalKeuntungan), warna: const Color(0xFF16A34A)),
@@ -448,6 +455,7 @@ class _KartuNota extends StatelessWidget {
                   Text(n.noNota, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: w.teks)),
                   const SizedBox(width: 12),
                   Text(waktu(n.waktu), style: kecil),
+                  if (n.penjualan.isNotEmpty) Text('  ·  Penjualan ${n.penjualan}', style: kecil),
                   if (n.kasir.isNotEmpty) Text('  ·  Kasir ${n.kasir}', style: kecil),
                   const SizedBox(width: 16),
                   const Icon(Icons.person_outline, size: 15, color: AppColors.textMuted),

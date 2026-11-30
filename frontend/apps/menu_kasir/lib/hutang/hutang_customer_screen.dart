@@ -14,9 +14,28 @@ import '../widgets/widgets.dart';
 
 const _merah = Color(0xFFDC2626);
 
-/// Hutang Customer (PDF): nota bon yang belum lunas. Klik baris → popup Bayar Hutang.
+/// Popup "Bayar Bon" di layar penjualan: daftar hutang customer, klik baris → bayar.
+/// Mengembalikan true kalau ada pembayaran yang dicatat.
+Future<bool> dialogBayarBon(BuildContext context) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Dialog(
+        child: SizedBox(
+          width: 1150,
+          height: MediaQuery.of(ctx).size.height * 0.85,
+          child: const HutangCustomerScreen(bolehBayar: true, dalamDialog: true),
+        ),
+      ),
+    ) ??
+    false;
+
+/// Hutang Customer (PDF): nota bon yang belum lunas. Klik baris → popup detail / Bayar Hutang.
+/// Bayar bon hanya dari layar penjualan ([bolehBayar]); di menu Admin daftar ini hanya untuk dilihat.
 class HutangCustomerScreen extends ConsumerStatefulWidget {
-  const HutangCustomerScreen({super.key});
+  final bool bolehBayar;
+  final bool dalamDialog;
+
+  const HutangCustomerScreen({super.key, this.bolehBayar = false, this.dalamDialog = false});
 
   @override
   ConsumerState<HutangCustomerScreen> createState() => _HutangCustomerScreenState();
@@ -27,6 +46,7 @@ class _HutangCustomerScreenState extends ConsumerState<HutangCustomerScreen> {
   List<Map<String, dynamic>> _nota = const [];
   int _jumlah = 0;
   bool _loading = true;
+  bool _adaBayar = false;
   Object? _error;
 
   ApiService get _api => ref.read(apiServiceProvider);
@@ -62,8 +82,12 @@ class _HutangCustomerScreenState extends ConsumerState<HutangCustomerScreen> {
   }
 
   Future<void> _bayar(Map<String, dynamic> n) async {
-    final ok = await showDialog<bool>(context: context, builder: (_) => _DialogBayarHutang(api: _api, id: n['id'] as String));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => _DialogBayarHutang(api: _api, id: n['id'] as String, bolehBayar: widget.bolehBayar),
+    );
     if (ok != true || !mounted) return;
+    _adaBayar = true;
     tampilkanInfo(context, 'Pembayaran hutang ${n['customer']} dicatat');
     _muat();
   }
@@ -75,7 +99,22 @@ class _HutangCustomerScreenState extends ConsumerState<HutangCustomerScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const PageHeader(title: 'Hutang Customer'),
+          if (widget.dalamDialog)
+            Row(
+              children: [
+                const Text('Bayar Bon', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                const SizedBox(width: 12),
+                const Text('Pilih nota bon customer yang dibayar', style: TextStyle(color: AppColors.textSecondary)),
+                const Spacer(),
+                IconButton(onPressed: () => Navigator.pop(context, _adaBayar), icon: const Icon(Icons.close)),
+              ],
+            )
+          else ...[
+            const PageHeader(title: 'Hutang Customer'),
+            const SizedBox(height: 6),
+            const Text('Pembayaran bon dilakukan dari layar Penjualan (tombol Bayar Bon). Di sini hanya untuk melihat.',
+                style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+          ],
           const SizedBox(height: 16),
           Expanded(
             child: Container(
@@ -140,7 +179,7 @@ class _HutangCustomerScreenState extends ConsumerState<HutangCustomerScreen> {
                                       child: FilledButton.tonal(
                                         onPressed: () => _bayar(n),
                                         style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
-                                        child: const Text('Bayar'),
+                                        child: Text(widget.bolehBayar ? 'Bayar' : 'Detail'),
                                       ),
                                     ),
                                   ];
@@ -176,7 +215,10 @@ class _DialogBayarHutang extends StatefulWidget {
   final ApiService api;
   final String id;
 
-  const _DialogBayarHutang({required this.api, required this.id});
+  /// false = hanya melihat (menu Admin); bayar bon dilakukan dari layar penjualan.
+  final bool bolehBayar;
+
+  const _DialogBayarHutang({required this.api, required this.id, this.bolehBayar = true});
 
   @override
   State<_DialogBayarHutang> createState() => _DialogBayarHutangState();
@@ -272,7 +314,8 @@ class _DialogBayarHutangState extends State<_DialogBayarHutang> {
         children: [
           Row(
             children: [
-              const Text('Bayar Hutang', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              Text(widget.bolehBayar ? 'Bayar Hutang' : 'Detail Hutang',
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
               const Spacer(),
               IconButton(onPressed: _simpan ? null : () => Navigator.pop(context), icon: const Icon(Icons.close)),
             ],
@@ -334,6 +377,7 @@ class _DialogBayarHutangState extends State<_DialogBayarHutang> {
           baris('Total Hutang', Text(rupiah(nInt(d['total_hutang'])), style: angkaStyle)),
           baris('Sisa Hutang',
               Text(rupiah(nInt(d['sisa_hutang'])), style: angkaStyle.copyWith(fontWeight: FontWeight.w700, color: _merah))),
+          if (widget.bolehBayar) ...[
           baris(
             'Jumlah Bayar',
             Align(
@@ -351,12 +395,14 @@ class _DialogBayarHutangState extends State<_DialogBayarHutang> {
             ),
           ),
           baris('Metode Pembayaran', PilihMetode(nilai: _metode, onChanged: (m) => setState(() => _metode = m))),
+          ],
           const SizedBox(height: 8),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              TextButton(onPressed: _simpan ? null : () => Navigator.pop(context), child: const Text('Batal')),
+              TextButton(onPressed: _simpan ? null : () => Navigator.pop(context), child: Text(widget.bolehBayar ? 'Batal' : 'Tutup')),
               const SizedBox(width: 8),
+              if (widget.bolehBayar)
               FilledButton(
                 onPressed: _simpan ? null : _bayar,
                 child: _simpan

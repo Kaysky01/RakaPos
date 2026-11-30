@@ -471,16 +471,17 @@ class KatalogTabs extends StatelessWidget {
 
   const KatalogTabs({super.key, required this.aktif});
 
-  static const _path = ['/katalog', '/katalog/setting-nama', '/katalog/harga-pasaran', '/katalog/stok-ideal'];
+  static const _path = ['/katalog', '/katalog/harga-pasaran', '/katalog/stok-ideal', '/katalog/setting-nama', '/katalog/stok-opname'];
 
   @override
   Widget build(BuildContext context) {
     return HorizontalTabs(
       tabs: const [
         TabItem(icon: Icons.grid_view, label: 'Catalog Produk'),
-        TabItem(icon: Icons.label_outline, label: 'Setting Nama'),
-        TabItem(icon: Icons.sell_outlined, label: 'Setting Harga Pasaran'),
+        TabItem(icon: Icons.sell_outlined, label: 'Setting Harga'),
         TabItem(icon: Icons.warehouse_outlined, label: 'Setting Stok Ideal'),
+        TabItem(icon: Icons.label_outline, label: 'Setting Nama'),
+        TabItem(icon: Icons.fact_check_outlined, label: 'Stok Opname'),
       ],
       selectedIndex: aktif,
       onTabSelected: (i) {

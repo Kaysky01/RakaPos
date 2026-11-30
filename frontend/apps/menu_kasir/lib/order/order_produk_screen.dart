@@ -33,6 +33,10 @@ class _OrderProdukScreenState extends ConsumerState<OrderProdukScreen> {
   String _q = '';
   bool _perluSaja = false;
 
+  /// Filter "Pernah order di sales ini": id merk yang pernah diorder / masuk stok dari sales terpilih.
+  bool _pernahSaja = false;
+  Set<String>? _pernah;
+
   ApiService get _api => ref.read(apiServiceProvider);
 
   @override
@@ -46,6 +50,17 @@ class _OrderProdukScreenState extends ConsumerState<OrderProdukScreen> {
     try {
       final s = await ambilMaster(_api, JenisMaster.sales);
       if (mounted) setState(() => _sales = s);
+    } catch (e) {
+      if (mounted) tampilkanError(context, e);
+    }
+  }
+
+  Future<void> _muatPernah() async {
+    final sales = _salesDipilih;
+    if (sales == null) return;
+    try {
+      final d = await _api.get('/order/pernah/${sales.id}') as List;
+      if (mounted && _salesDipilih?.id == sales.id) setState(() => _pernah = {for (final x in d) x as String});
     } catch (e) {
       if (mounted) tampilkanError(context, e);
     }
@@ -81,10 +96,19 @@ class _OrderProdukScreenState extends ConsumerState<OrderProdukScreen> {
     }
     final ids = _idMerk(r);
     final ada = ref.read(keranjangOrderProvider)[sales.id]?.where((x) => ids.contains(x.produkMerkId)).firstOrNull;
+    var diubah = false;
     final item = await showDialog<ItemOrder>(
       context: context,
-      builder: (_) => _DialogOrder(api: _api, row: r, sales: sales, sudahAda: ada),
+      builder: (_) => _DialogOrder(
+        api: _api,
+        row: r,
+        semua: _rows.where((x) => x.produkId == r.produkId).toList(),
+        sales: sales,
+        sudahAda: ada,
+        onDiubah: () => diubah = true,
+      ),
     );
+    if (diubah && mounted) _muat();
     if (item == null || !mounted) return;
     ref.read(keranjangOrderProvider.notifier).simpan(sales.id, item);
     tampilkanInfo(context, '${item.nama} ${item.merk} masuk keranjang orderan ${sales.nama}');
@@ -112,7 +136,11 @@ class _OrderProdukScreenState extends ConsumerState<OrderProdukScreen> {
     final isi = _salesDipilih == null ? const <ItemOrder>[] : keranjang[_salesDipilih!.id] ?? const <ItemOrder>[];
     final diKeranjang = <String, int>{for (final x in isi) x.produkMerkId: x.qty};
     int jumlahDiKeranjang(KatalogRow r) => _idMerk(r).fold(0, (s, id) => s + (diKeranjang[id] ?? 0));
-    final rows = _perluSaja ? _rows.where((r) => perluOrder(r) > 0).toList() : _rows;
+    final pernah = _pernah;
+    final rows = _rows
+        .where((r) => !_perluSaja || perluOrder(r) > 0)
+        .where((r) => !_pernahSaja || pernah == null || _idMerk(r).any(pernah.contains))
+        .toList();
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
@@ -168,7 +196,13 @@ class _OrderProdukScreenState extends ConsumerState<OrderProdukScreen> {
                             focusColor: Colors.transparent,
                             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
                             items: [for (final s in _sales) DropdownMenuItem(value: s.id, child: Text(s.nama))],
-                            onChanged: (id) => setState(() => _salesDipilih = _sales.firstWhere((s) => s.id == id)),
+                            onChanged: (id) {
+                              setState(() {
+                                _salesDipilih = _sales.firstWhere((s) => s.id == id);
+                                _pernah = null;
+                              });
+                              if (_pernahSaja) _muatPernah();
+                            },
                           ),
                         ),
                         const SizedBox(width: 16),
@@ -185,6 +219,19 @@ class _OrderProdukScreenState extends ConsumerState<OrderProdukScreen> {
                           label: const Text('Hanya yang perlu order'),
                           selected: _perluSaja,
                           onSelected: (v) => setState(() => _perluSaja = v),
+                        ),
+                        const SizedBox(width: 8),
+                        FilterChip(
+                          label: Text(_salesDipilih == null ? 'Pernah order di sales ini' : 'Pernah order di ${_salesDipilih!.nama}'),
+                          selected: _pernahSaja,
+                          onSelected: (v) {
+                            if (v && _salesDipilih == null) {
+                              tampilkanError(context, 'Pilih dulu sales yang akan diorder');
+                              return;
+                            }
+                            setState(() => _pernahSaja = v);
+                            if (v && _pernah == null) _muatPernah();
+                          },
                         ),
                       ],
                     ),
@@ -246,10 +293,23 @@ class _OrderProdukScreenState extends ConsumerState<OrderProdukScreen> {
 class _DialogOrder extends StatefulWidget {
   final ApiService api;
   final KatalogRow row;
+
+  /// Semua baris (merk / kelompok) produk yang sama, untuk "Jumlah stok semua merk".
+  final List<KatalogRow> semua;
   final MasterItem sales;
   final ItemOrder? sudahAda;
 
-  const _DialogOrder({required this.api, required this.row, required this.sales, this.sudahAda});
+  /// Dipanggil kalau harga pasaran / stok ideal diubah dari popup ini (daftar perlu dimuat ulang).
+  final VoidCallback onDiubah;
+
+  const _DialogOrder({
+    required this.api,
+    required this.row,
+    required this.semua,
+    required this.sales,
+    this.sudahAda,
+    required this.onDiubah,
+  });
 
   @override
   State<_DialogOrder> createState() => _DialogOrderState();
@@ -268,12 +328,109 @@ class _DialogOrderState extends State<_DialogOrder> {
       ? widget.row.anggota.firstWhere((a) => a.produkMerkId == _pm, orElse: () => widget.row.anggota.first).merk
       : widget.row.merk;
 
+  /// Detail produk untuk harga pasaran per merk dan stok ideal kelompok (null = masih dimuat).
+  ProdukDetail? _detail;
+
+  /// Stok ideal setelah diedit di popup ini (null = pakai angka dari daftar).
+  int? _stokIdeal;
+
   @override
   void initState() {
     super.initState();
     if (widget.sudahAda != null) _harga.text = angka(widget.sudahAda!.harga);
     _muatRiwayat();
+    _muatDetail();
   }
+
+  Future<void> _muatDetail() async {
+    try {
+      final d = ProdukDetail.fromJson(await widget.api.get('/produk/${widget.row.produkId}') as Map<String, dynamic>);
+      if (mounted) setState(() => _detail = d);
+    } catch (_) {}
+  }
+
+  MerkDetail? get _merkDipilih => _detail?.semuaMerk.where((m) => m.id == _pm).firstOrNull;
+
+  int get _idealRow => _stokIdeal ?? widget.row.stokIdeal;
+
+  /// Isian satu angka (harga / stok ideal). Mengembalikan null kalau batal.
+  Future<int?> _mintaAngka(String judul, int awal, {bool rupiah = false}) async {
+    final c = TextEditingController(text: awal == 0 ? '' : (rupiah ? angka(awal) : '$awal'));
+    final hasil = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(judul, style: const TextStyle(fontSize: 17)),
+        content: SizedBox(
+          width: 260,
+          child: TextField(
+            controller: c,
+            autofocus: true,
+            textAlign: TextAlign.right,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly, if (rupiah) RibuanFormatter()],
+            decoration: InputDecoration(prefixText: rupiah ? 'Rp ' : null),
+            onSubmitted: (_) => Navigator.pop(ctx, parseRupiah(c.text)),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, parseRupiah(c.text)), child: const Text('Simpan')),
+        ],
+      ),
+    );
+    c.dispose();
+    return hasil;
+  }
+
+  Future<void> _editPasaran() async {
+    final m = _merkDipilih;
+    if (m == null) return;
+    final baru = await _mintaAngka('Harga pasaran ${m.nama}', m.hargaPasaran, rupiah: true);
+    if (baru == null || baru == m.hargaPasaran || !mounted) return;
+    try {
+      await widget.api.put('/produk-merk/${m.id}', {'harga_pasaran': baru});
+      widget.onDiubah();
+      await _muatDetail();
+    } catch (e) {
+      if (mounted) tampilkanError(context, e);
+    }
+  }
+
+  /// Baris kelompok: stok ideal milik kelompok; baris biasa: milik merk.
+  Future<void> _editStokIdeal() async {
+    final r = widget.row;
+    final baru = await _mintaAngka('Stok ideal ${r.isKelompok ? 'kelompok ${r.kelompok}' : r.merk}', _idealRow);
+    if (baru == null || baru == _idealRow || !mounted) return;
+    try {
+      if (r.isKelompok) {
+        await widget.api.put('/kelompok/${r.kelompokId}', {'stok_ideal': baru});
+      } else {
+        await widget.api.put('/produk-merk/${r.produkMerkId}', {'stok_ideal': baru});
+      }
+      widget.onDiubah();
+      if (mounted) setState(() => _stokIdeal = baru);
+    } catch (e) {
+      if (mounted) tampilkanError(context, e);
+    }
+  }
+
+  Widget _info(String label, String nilai, {String? sub, VoidCallback? onEdit}) => Padding(
+        padding: const EdgeInsets.only(right: 28),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('$label: ', style: const TextStyle(color: AppColors.textSecondary)),
+            Text(nilai, style: const TextStyle(fontWeight: FontWeight.w700)),
+            if (sub != null) Text('  ($sub)', style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+            if (onEdit != null)
+              IconButton(
+                tooltip: 'Edit',
+                onPressed: onEdit,
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.edit_outlined, size: 16, color: AppColors.accent),
+              ),
+          ],
+        ),
+      );
 
   /// "History perbandingan harga" milik merk yang dipilih; harga satuan diisi modal terakhir.
   void _muatRiwayat({bool gantiHarga = false}) {
@@ -341,9 +498,30 @@ class _DialogOrderState extends State<_DialogOrder> {
               Sel(r.mobil.isEmpty ? '-' : r.mobil),
               Sel(r.merk),
               Sel('${r.totalStok}'),
-              Sel('${r.stokIdeal}'),
-              Sel('${perluOrder(r)}', tebal: true),
+              Sel('$_idealRow'),
+              Sel('${_idealRow > r.totalStok ? _idealRow - r.totalStok : 0}', tebal: true),
               Sel(r.rak.isEmpty ? '-' : r.rak),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _info(
+                'Jumlah stok semua merk',
+                '${widget.semua.fold<int>(0, (s, x) => s + x.totalStok)} / '
+                    '${widget.semua.fold<int>(0, (s, x) => s + (identical(x, r) ? _idealRow : x.stokIdeal))}',
+              ),
+              _info('Stok ideal', '$_idealRow', onEdit: _editStokIdeal),
+              if (_merkDipilih case final m?)
+                _info(
+                  'Harga pasaran $_merk',
+                  m.hargaPasaran == 0 ? '-' : rupiah(m.hargaPasaran),
+                  sub: m.hargaPasaranTanggal == null ? null : tanggal(m.hargaPasaranTanggal),
+                  onEdit: _editPasaran,
+                )
+              else if (_detail == null)
+                const Text('Memuat harga pasaran…', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
             ],
           ),
           if (r.isKelompok) ...[

@@ -352,7 +352,7 @@ class _DialogDetail extends StatelessWidget {
                         for (final it in items)
                           LabelBarcode(
                             nama: '${it['nama']}',
-                            mobil: '${it['mobil']}',
+                            mobil: '${it['mobil_label'] ?? it['mobil']}',
                             merk: '${it['merk']}',
                             barcode: '${it['barcode']}',
                             rak: '${it['rak']}',

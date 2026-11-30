@@ -174,7 +174,7 @@ class _StokIdealScreenState extends ConsumerState<StokIdealScreen> {
           const SizedBox(height: 16),
           _ringkasan(),
           const SizedBox(height: 16),
-          const KatalogTabs(aktif: 3),
+          const KatalogTabs(aktif: 2),
           const SizedBox(height: 16),
           Expanded(child: _panelTabel()),
         ],
@@ -182,50 +182,47 @@ class _StokIdealScreenState extends ConsumerState<StokIdealScreen> {
     );
   }
 
+  /// Satu kotak kecil "Total Stok Kosong": nilai (kurang × modal terakhir), persentase kosong, jumlah kurang.
   Widget _ringkasan() {
-    final diatur = _rows.where((r) => r.stokIdeal > 0).toList();
-    final defisit = _rows.where((r) => r.kurang > 0).toList();
-    final unitKurang = defisit.fold<int>(0, (s, r) => s + r.kurang);
-    final aman = diatur.where((r) => r.totalStok >= r.stokIdeal).length;
-    final persenAman = diatur.isEmpty ? 0 : (aman * 100 / diatur.length).round();
-    return Row(
-      children: [
-        Expanded(
-          child: _KartuAngka(
-            judul: 'TOTAL PRODUK DIATUR',
-            angka: '${_rows.length}',
-            satuan: 'merk / kelompok',
-            keterangan: '${diatur.length} sudah punya stok ideal',
-            warna: AppColors.textPrimary,
-            ikon: Icons.inventory_2_outlined,
-            warnaIkon: AppColors.accent,
+    var kurang = 0, ideal = 0, nilai = 0;
+    for (final r in _rows) {
+      kurang += r.kurang;
+      ideal += r.stokIdeal;
+      nilai += r.kurang * r.modal;
+    }
+    final persen = ideal == 0 ? 0 : (kurang * 100 / ideal).round();
+    final warna = kurang == 0 ? AppColors.textPrimary : _merah;
+    Widget item(String label, String isi) => Padding(
+          padding: const EdgeInsets.only(left: 28),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label, style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+              Text(isi, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: warna)),
+            ],
           ),
+        );
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppColors.border),
         ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: _KartuAngka(
-            judul: 'KEBUTUHAN RESTOCK',
-            angka: '${defisit.length}',
-            satuan: 'produk defisit',
-            keterangan: 'Kurang $unitKurang unit dari stok ideal',
-            warna: defisit.isEmpty ? AppColors.textPrimary : _merah,
-            ikon: Icons.priority_high,
-            warnaIkon: _merah,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('TOTAL STOK KOSONG',
+                style: TextStyle(fontSize: 12, letterSpacing: 0.6, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+            item('Nilai stok kosong', rupiah(nilai)),
+            item('Persentase kosong', '$persen%'),
+            item('Jumlah stok kurang', '${angka(kurang)} unit'),
+          ],
         ),
-        const SizedBox(width: 16),
-        Expanded(
-          child: _KartuAngka(
-            judul: 'STOK AMAN',
-            angka: '$persenAman%',
-            satuan: '$aman dari ${diatur.length}',
-            keterangan: 'Stok saat ini sudah mencapai stok ideal',
-            warna: _hijau,
-            ikon: Icons.verified_outlined,
-            warnaIkon: _hijau,
-          ),
-        ),
-      ],
+      ),
     );
   }
 
@@ -335,74 +332,6 @@ class _StokIdealScreenState extends ConsumerState<StokIdealScreen> {
             halaman: hal,
             jumlahHalaman: jumlahHalaman,
             onHalaman: (h) => setState(() => _halaman = h),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _KartuAngka extends StatelessWidget {
-  final String judul;
-  final String angka;
-  final String satuan;
-  final String keterangan;
-  final Color warna;
-  final IconData ikon;
-  final Color warnaIkon;
-
-  const _KartuAngka({
-    required this.judul,
-    required this.angka,
-    required this.satuan,
-    required this.keterangan,
-    required this.warna,
-    required this.ikon,
-    required this.warnaIkon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(judul,
-                    style: const TextStyle(
-                        fontSize: 12, letterSpacing: 0.8, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
-                const SizedBox(height: 8),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Text(angka, style: TextStyle(fontSize: 30, fontWeight: FontWeight.w700, color: warna)),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(satuan,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 13, color: warna == AppColors.textPrimary ? AppColors.textSecondary : warna)),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(keterangan, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
-              ],
-            ),
-          ),
-          Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(color: warnaIkon.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(12)),
-            child: Icon(ikon, color: warnaIkon, size: 26),
           ),
         ],
       ),
@@ -579,7 +508,8 @@ class _BarisStokIdealState extends State<_BarisStokIdeal> {
               children: [
                 Text(r.merk, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5)),
                 if (r.isKelompok)
-                  const TeksKecil('kelompok merk')
+                  TeksKecil(r.otomatis ? 'kelompok merk • otomatis' : 'kelompok merk',
+                      warna: r.otomatis ? AppColors.accent : null)
                 else if (r.otomatis)
                   const TeksKecil('otomatis', warna: AppColors.accent),
               ],
@@ -601,6 +531,9 @@ class _BarisStokIdealState extends State<_BarisStokIdeal> {
           ),
           sel(
             5,
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
             SizedBox(
               width: 92,
               child: TextField(
@@ -618,6 +551,13 @@ class _BarisStokIdealState extends State<_BarisStokIdeal> {
                   ),
                 ),
               ),
+            ),
+                if (r.stokIdealTanggal != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: TeksKecil('update ${tanggal(r.stokIdealTanggal)}'),
+                  ),
+              ],
             ),
             align: Alignment.center,
           ),
@@ -919,7 +859,7 @@ class _DialogOtomatisState extends State<_DialogOtomatis> {
                             _Poin('3.', 'Sistem menghitung ulang stok ideal secara otomatis sesuai jadwal pembaruan yang dipilih.'),
                             SizedBox(height: 6),
                             Text(
-                              'Hanya berlaku untuk merk yang stok idealnya diset otomatis dan tidak berada dalam kelompok merk.',
+                              'Hanya berlaku untuk merk dan kelompok merk yang stok idealnya diset otomatis. Kelompok dihitung dari penjualan semua merk di dalamnya.',
                               style: TextStyle(fontSize: 12, color: AppColors.textMuted),
                             ),
                           ],

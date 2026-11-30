@@ -11,12 +11,13 @@ import '../katalog/katalog_screen.dart';
 import '../katalog/produk_detail_screen.dart';
 import '../katalog/setting_nama_screen.dart';
 import '../katalog/stok_ideal_screen.dart';
+import '../katalog/stok_opname_screen.dart';
 import '../akun/akun_screen.dart';
 import '../order/nota_sales_screen.dart';
 import '../order/order_produk_screen.dart';
 import '../order/sudah_diorder_screen.dart';
 import '../pengaturan/pengaturan_screen.dart';
-import '../pengaturan/setting_kode_screen.dart';
+import '../pengaturan/kode_harga_screen.dart';
 import '../providers/auth_provider.dart';
 import '../screens/belum_dibuat_screen.dart';
 import '../screens/login_screen.dart';
@@ -67,6 +68,14 @@ final goRouterProvider = Provider<GoRouter>((ref) {
               GoRoute(path: 'setting-nama', pageBuilder: (_, __) => _page(const SettingNamaScreen())),
               GoRoute(path: 'harga-pasaran', pageBuilder: (_, __) => _page(const HargaPasaranScreen())),
               GoRoute(path: 'stok-ideal', pageBuilder: (_, __) => _page(const StokIdealScreen())),
+              GoRoute(path: 'stok-opname', pageBuilder: (_, __) => _page(const StokOpnameScreen())),
+              GoRoute(
+                path: 'stok-opname/:id',
+                pageBuilder: (_, s) => _page(StokOpnameDetailScreen(
+                  key: ValueKey(s.pathParameters['id']),
+                  id: s.pathParameters['id']!,
+                )),
+              ),
               GoRoute(
                 path: 'produk/:id',
                 pageBuilder: (_, s) => _page(ProdukDetailScreen(

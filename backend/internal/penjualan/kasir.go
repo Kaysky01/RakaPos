@@ -12,8 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/rakapos/backend/internal/api"
-	"github.com/rakapos/backend/internal/katalog"
-	"github.com/rs/zerolog/log"
+	"github.com/rakapos/backend/internal/gambar"
 )
 
 type notaDetail struct {
@@ -234,15 +233,7 @@ func (h *Handler) bayarKasir(c *gin.Context) {
 			"kembalian": n.Kembalian, "sisa_hutang": n.SisaHutang, "keterangan": n.Keterangan,
 		})
 	}
-	h.perbaruiHargaPasaran(api.KatalogID(c))
 	api.OK(c, n)
-}
-
-// Harga pasaran otomatis mengikuti harga jual terbaru; gagal di sini tidak membatalkan pembayaran.
-func (h *Handler) perbaruiHargaPasaran(storeID string) {
-	if err := katalog.HitungHargaPasaran(context.Background(), h.db, storeID); err != nil {
-		log.Error().Err(err).Msg("hitung harga pasaran")
-	}
 }
 
 // batalKasir membatalkan nota menunggu dan mengembalikan stok ke batch asal.
@@ -381,8 +372,8 @@ func (h *Handler) putToko(c *gin.Context) {
 	h.getToko(c)
 }
 
-// maksLogo: batas ukuran file logo (setelah decode base64).
-const maksLogo = 1 << 20
+// maksLogo: batas ukuran file logo asli (setelah decode base64). Yang disimpan hasil kompresi WebP.
+const maksLogo = 5 << 20
 
 func (h *Handler) getLogo(c *gin.Context) {
 	var logo []byte
@@ -418,11 +409,16 @@ func (h *Handler) putLogo(c *gin.Context) {
 		return
 	}
 	if len(data) > maksLogo {
-		api.Error(c, api.BadRequest("Ukuran logo maksimal 1 MB"))
+		api.Error(c, api.BadRequest("Ukuran logo maksimal 5 MB"))
+		return
+	}
+	data, tipe, err := gambar.KompresWebP(data, gambar.OpsiLogo)
+	if err != nil {
+		api.Error(c, api.BadRequest("Gambar tidak bisa dibaca: "+err.Error()))
 		return
 	}
 	if _, err := h.db.ExecContext(c, `UPDATE stores SET logo = ?, logo_tipe = ?, logo_versi = logo_versi + 1 WHERE id = ?`,
-		data, b.Tipe, api.StoreID(c)); err != nil {
+		data, tipe, api.StoreID(c)); err != nil {
 		api.Error(c, err)
 		return
 	}

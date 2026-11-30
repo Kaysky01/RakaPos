@@ -142,7 +142,7 @@ class _SettingNamaScreenState extends ConsumerState<SettingNamaScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          const KatalogTabs(aktif: 1),
+          const KatalogTabs(aktif: 3),
           const SizedBox(height: 16),
           _Kartu(
             ikon: Icons.add_circle_outline,

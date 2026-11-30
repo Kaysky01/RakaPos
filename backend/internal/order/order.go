@@ -21,6 +21,7 @@ func NewHandler(db *sql.DB) *Handler { return &Handler{db: db} }
 
 func (h *Handler) Register(r gin.IRouter) {
 	r.GET("/order/riwayat-modal/:pm", h.riwayatModal)
+	r.GET("/order/pernah/:sales", h.pernahOrder)
 	r.GET("/order", h.listOrder)
 	r.POST("/order", h.buatOrder)
 	r.DELETE("/order/:id", h.hapusOrder)
@@ -46,6 +47,36 @@ func (h *Handler) tx(ctx context.Context, fn func(*sql.Tx) error) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// pernahOrder: id produk_merk yang pernah diorder ke sales ini atau pernah masuk stok dari sales ini (toko ini),
+// untuk filter "Pernah order di sales ini" di Order Produk.
+func (h *Handler) pernahOrder(c *gin.Context) {
+	salesID, tokoID := c.Param("sales"), api.StoreID(c)
+	rows, err := h.db.QueryContext(c, `
+		SELECT produk_merk_id FROM stok_masuk WHERE sales_id = ? AND store_id = ?
+		UNION
+		SELECT oi.produk_merk_id FROM order_item oi JOIN order_sales o ON o.id = oi.order_id
+		WHERE o.sales_id = ? AND o.store_id = ?`, salesID, tokoID, salesID, tokoID)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			api.Error(c, err)
+			return
+		}
+		out = append(out, id)
+	}
+	if err := rows.Err(); err != nil {
+		api.Error(c, err)
+		return
+	}
+	api.OK(c, out)
 }
 
 // riwayatModal: "History perbandingan harga" di popup Order Produk (PDF hal. 33).
@@ -77,7 +108,7 @@ func (h *Handler) riwayatModal(c *gin.Context) {
 			api.Error(c, err)
 			return
 		}
-		out = append(out, gin.H{"harga_modal": modal, "modal_kode": katalog.EncodeKode(modal, kode), "sales": sales,
+		out = append(out, gin.H{"harga_modal": modal, "modal_kode": kode.Encode(modal, c.Param("pm")+tgl.Format("20060102")+sales), "sales": sales,
 			"tanggal_masuk": tgl.Format("2006-01-02")})
 	}
 	api.OK(c, out)
@@ -385,7 +416,7 @@ func (h *Handler) terima(c *gin.Context) {
 		return
 	}
 	storeID, katalogID, orderID := api.StoreID(c), api.KatalogID(c), c.Param("id")
-	mobil, err := katalog.MobilTeksMap(c, h.db, katalogID)
+	mobil, err := katalog.MobilLabelMap(c, h.db, katalogID)
 	if err != nil {
 		api.Error(c, err)
 		return

@@ -10,16 +10,18 @@ import (
 )
 
 type notaJSON struct {
-	ID       string     `json:"id"`
-	NoNota   string     `json:"no_nota"`
-	Waktu    string     `json:"waktu"`
-	Customer string     `json:"customer"`
-	Metode   string     `json:"metode"`
-	Kasir    string     `json:"kasir"`
-	Subtotal int64      `json:"subtotal"`
-	Jasa     int64      `json:"jasa"`
-	Total    int64      `json:"total"`
-	Items    []itemJSON `json:"items"`
+	ID       string `json:"id"`
+	NoNota   string `json:"no_nota"`
+	Waktu    string `json:"waktu"`
+	Customer string `json:"customer"`
+	Metode   string `json:"metode"`
+	// Penjualan: staf yang membuat nota (komputer penjualan); Kasir: yang mengesahkan pembayaran.
+	Penjualan string     `json:"penjualan"`
+	Kasir     string     `json:"kasir"`
+	Subtotal  int64      `json:"subtotal"`
+	Jasa      int64      `json:"jasa"`
+	Total     int64      `json:"total"`
+	Items     []itemJSON `json:"items"`
 }
 
 type itemJSON struct {
@@ -44,10 +46,11 @@ func (h *Handler) listTransaksi(c *gin.Context) {
 	}
 
 	query := `
-		SELECT pj.id, pj.no_nota, pj.created_at, COALESCE(cu.nama, 'Reguler'), pj.metode, u.nama,
+		SELECT pj.id, pj.no_nota, pj.created_at, COALESCE(cu.nama, 'Reguler'), pj.metode, u.nama, COALESCE(kb.nama, u.nama),
 		       pj.subtotal, pj.jasa, pj.total
 		FROM penjualan pj
 		JOIN users u ON u.id = pj.kasir_id
+		LEFT JOIN users kb ON kb.id = pj.kasir_bayar_id
 		LEFT JOIN customer cu ON cu.id = pj.customer_id
 		WHERE pj.store_id = ? AND pj.deleted_at IS NULL AND pj.status IN ('lunas', 'bon') AND pj.created_at >= ? AND pj.created_at < ?`
 	args := []any{storeID, dDari, dSampai.AddDate(0, 0, 1)}
@@ -76,7 +79,7 @@ func (h *Handler) listTransaksi(c *gin.Context) {
 	for rows.Next() {
 		n := &notaJSON{Items: []itemJSON{}}
 		var waktu time.Time
-		if err := rows.Scan(&n.ID, &n.NoNota, &waktu, &n.Customer, &n.Metode, &n.Kasir, &n.Subtotal, &n.Jasa, &n.Total); err != nil {
+		if err := rows.Scan(&n.ID, &n.NoNota, &waktu, &n.Customer, &n.Metode, &n.Penjualan, &n.Kasir, &n.Subtotal, &n.Jasa, &n.Total); err != nil {
 			rows.Close()
 			api.Error(c, err)
 			return
@@ -95,6 +98,7 @@ func (h *Handler) listTransaksi(c *gin.Context) {
 	}
 
 	var laba int64
+	var jumlahBarang int
 	if len(ids) > 0 {
 		rows, err := h.db.QueryContext(c, `
 			SELECT id, penjualan_id, nama_produk, mobil, merk, qty, harga_satuan, total, modal_total
@@ -115,6 +119,7 @@ func (h *Handler) listTransaksi(c *gin.Context) {
 				return
 			}
 			idx[notaID].Items = append(idx[notaID].Items, it)
+			jumlahBarang += it.Qty
 			laba += it.Total - modal
 		}
 		if err := rows.Err(); err != nil {
@@ -127,6 +132,7 @@ func (h *Handler) listTransaksi(c *gin.Context) {
 		"nota": nota,
 		"ringkasan": gin.H{
 			"jumlah_nota":      len(nota),
+			"jumlah_barang":    jumlahBarang,
 			"total_transaksi":  totalTransaksi,
 			"total_keuntungan": laba + totalJasa,
 		},

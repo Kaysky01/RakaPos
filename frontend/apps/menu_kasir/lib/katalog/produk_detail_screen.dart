@@ -169,7 +169,7 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
                 tombolUtama(
                   'Tambah Merk',
                   () => _jalankan(() => dialogMerk(context, _api,
-                      produkId: p.id, merkSudahAda: p.semuaMerk.map((m) => m.merkId).toSet())),
+                      produkId: p.id, mobil: p.mobil, merkSudahAda: p.semuaMerk.map((m) => m.merkId).toSet())),
                   icon: Icons.add,
                 ),
                 const SizedBox(width: 8),
@@ -229,7 +229,7 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
               Text('Kelompok Merk: ${k.nama}', style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
               const SizedBox(width: 20),
               _Info('Total stok', angka(k.totalStok)),
-              _Info('Stok ideal', angka(k.stokIdeal)),
+              _Info('Stok ideal', angka(k.stokIdeal), sub: k.stokIdealOtomatis ? 'otomatis' : null),
               _Info('Kosong', '${k.persenKosong}%'),
               const Spacer(),
               tombolSekunder('Edit Kelompok', () => _jalankan(() => dialogKelompok(context, _api, produk: p, kelompok: k))),
@@ -247,6 +247,15 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
         ],
       ),
     );
+  }
+
+  /// Rak merk + rak batch yang masih ada sisa, tanpa duplikat (mis. "A1, JH").
+  String _rakMerk(MerkDetail m) {
+    final rak = <String>{
+      for (final r in [m.rak, ...m.stok.where((s) => s.sisa > 0).map((s) => s.rak)])
+        if ((r ?? '').trim().isNotEmpty) r!.trim().toUpperCase(),
+    };
+    return rak.isEmpty ? '-' : rak.join(', ');
   }
 
   Widget _kartuMerk(MerkDetail m, bool dalamKelompok) {
@@ -271,24 +280,32 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
                           padding: const EdgeInsets.only(right: 12),
                           child: Text(m.nama, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                         ),
-                        _Info(
-                          'Harga Pasaran',
-                          m.hargaPasaran == 0 ? '-' : rupiah(m.hargaPasaran),
-                          sub: m.hargaPasaranTanggal == null ? null : tanggal(m.hargaPasaranTanggal),
-                        ),
                         _Info('Total stok', angka(m.totalStok)),
                         if (!dalamKelompok) ...[
                           _Info('Stok ideal', angka(m.stokIdeal), sub: m.stokIdealOtomatis ? 'otomatis' : null),
                           _Info('Stok kosong', '${m.stokKosong} (${m.persenKosong}%)'),
                         ],
-                        _Info('Rak', m.rak ?? '-'),
+                        _Info('Rak', _rakMerk(m)),
+                        _Info('Barcode', m.barcode.isEmpty ? '-' : m.barcode),
                         _Info('SKU', m.sku ?? '-'),
-                        if (m.hargaBengkel > 0) _Info('Harga Bengkel', rupiah(m.hargaBengkel)),
+                        _Info(
+                          'Harga Pasaran',
+                          m.hargaPasaran == 0 ? '-' : rupiah(m.hargaPasaran),
+                          sub: m.hargaPasaranTanggal == null ? null : tanggal(m.hargaPasaranTanggal),
+                        ),
+                        _Info('Harga Bengkel', m.hargaBengkel == 0 ? '-' : rupiah(m.hargaBengkel)),
+                        _Info(
+                          'Harga per Mobil',
+                          m.hargaMobil.isEmpty ? '-' : m.hargaMobil.map((h) => '${h.mobil} ${rupiah(h.harga)}').join('  ·  '),
+                        ),
                       ],
                     ),
                   ),
                   const SizedBox(width: 12),
-                  tombolSekunder('Edit Merk', () => _jalankan(() => dialogMerk(context, _api, produkId: widget.produkId, merk: m))),
+                  tombolSekunder(
+                    'Edit Merk',
+                    () => _jalankan(() => dialogMerk(context, _api, produkId: widget.produkId, mobil: _p!.mobil, merk: m)),
+                  ),
                   const SizedBox(width: 8),
                   tombolUtama('Tambah Stok', () => _jalankan(() => dialogStok(context, _api, merk: m)), icon: Icons.add),
                   const SizedBox(width: 8),
@@ -361,7 +378,7 @@ class _Header extends StatelessWidget {
       if (produk.mobilText.isNotEmpty) produk.mobilText,
       if (merk != null && merk!.isNotEmpty) 'Merk $merk',
       if (produk.rak.isNotEmpty) 'Rak ${produk.rak.replaceAll(',', ' ')}',
-      if (produk.kodeBarcode.isNotEmpty) 'Barcode ${produk.kodeBarcode}',
+      if (produk.barcode.isNotEmpty) 'Barcode ${produk.barcode}',
     ];
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),

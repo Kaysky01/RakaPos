@@ -12,6 +12,7 @@ type mobilRow struct {
 	MobilID     string  `json:"mobil_id"`
 	Nama        string  `json:"nama"`
 	NamaLayar   string  `json:"nama_layar"`
+	NamaBarcode string  `json:"-"`
 	TahunDari   *int    `json:"tahun_dari"`
 	TahunSampai *int    `json:"tahun_sampai"`
 	Tipe        *string `json:"tipe"`
@@ -31,6 +32,21 @@ func (m mobilRow) teks() string {
 	return s
 }
 
+// teksLabel: teks mobil di stiker barcode = nama dicetak barcode + tahun awal saja ("SGR 10").
+func (m mobilRow) teksLabel() string {
+	s := m.NamaBarcode
+	if s == "" {
+		s = m.NamaLayar
+	}
+	if s == "" {
+		s = m.Nama
+	}
+	if m.TahunDari != nil {
+		s += fmt.Sprintf(" %02d", *m.TahunDari%100)
+	}
+	return s
+}
+
 func mobilTeks(list []mobilRow) string {
 	parts := make([]string, len(list))
 	for i, m := range list {
@@ -41,7 +57,7 @@ func mobilTeks(list []mobilRow) string {
 
 func loadMobil(ctx context.Context, db *sql.DB, storeID string) (map[string][]mobilRow, error) {
 	rows, err := db.QueryContext(ctx, `
-		SELECT pm.produk_id, mo.id, mo.nama, mo.nama_layar, pm.tahun_dari, pm.tahun_sampai, pm.tipe
+		SELECT pm.produk_id, mo.id, mo.nama, mo.nama_layar, mo.nama_barcode, pm.tahun_dari, pm.tahun_sampai, pm.tipe
 		FROM produk_mobil pm
 		JOIN produk p ON p.id = pm.produk_id
 		JOIN mobil mo ON mo.id = pm.mobil_id
@@ -57,7 +73,7 @@ func loadMobil(ctx context.Context, db *sql.DB, storeID string) (map[string][]mo
 		var m mobilRow
 		var dari, sampai sql.NullInt64
 		var tipe sql.NullString
-		if err := rows.Scan(&produkID, &m.MobilID, &m.Nama, &m.NamaLayar, &dari, &sampai, &tipe); err != nil {
+		if err := rows.Scan(&produkID, &m.MobilID, &m.Nama, &m.NamaLayar, &m.NamaBarcode, &dari, &sampai, &tipe); err != nil {
 			return nil, err
 		}
 		m.TahunDari = nullInt(dari)
@@ -66,6 +82,23 @@ func loadMobil(ctx context.Context, db *sql.DB, storeID string) (map[string][]mo
 		out[produkID] = append(out[produkID], m)
 	}
 	return out, rows.Err()
+}
+
+// MobilLabelMap: teks mobil per produk untuk stiker barcode, mis. "SGR 10, AVZ".
+func MobilLabelMap(ctx context.Context, db *sql.DB, storeID string) (map[string]string, error) {
+	all, err := loadMobil(ctx, db, storeID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(all))
+	for id, list := range all {
+		parts := make([]string, len(list))
+		for i, m := range list {
+			parts[i] = m.teksLabel()
+		}
+		out[id] = strings.Join(parts, ", ")
+	}
+	return out, nil
 }
 
 // MobilTeksMap dipakai paket lain (penjualan) untuk teks mobil per produk.

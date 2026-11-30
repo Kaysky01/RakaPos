@@ -3,9 +3,19 @@ package katalog
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"hash/fnv"
+	"math/rand"
 	"strconv"
 	"strings"
+	"unicode"
+
+	"github.com/gin-gonic/gin"
+	"github.com/rakapos/backend/internal/api"
 )
+
+// KunciKode: angka yang punya huruf pengganti di Setting Kode.
+var KunciKode = []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "00", "000"}
 
 // EncodeKode menyamarkan harga: digit depan → huruf, lalu huruf "000" sebanyak
 // kelompok tiga nol di belakang, lalu huruf "00"/"0" untuk sisanya (PDF hal. 1: "CLJ" = 30000).
@@ -33,9 +43,52 @@ func EncodeKode(n int64, peta map[string]string) string {
 	return b.String()
 }
 
-func LoadKodeModal(ctx context.Context, db *sql.DB, storeID string) (map[string]string, error) {
-	rows, err := db.QueryContext(ctx,
-		`SELECT angka, huruf FROM kode_harga WHERE store_id = ? AND jenis = 'modal'`, storeID)
+// KodeModal: peta huruf modal + jumlah huruf acak yang diselipkan supaya kode tidak mudah terbaca.
+type KodeModal struct {
+	Peta map[string]string
+	Acak int
+}
+
+// Encode: kode modal dengan huruf acak di posisi acak (depan/tengah/belakang), mis. 125000 → ABEM → PABQEMY.
+// Huruf acak diambil dari huruf yang TIDAK dipakai di peta, jadi kode asli tetap bisa dibaca dengan membuangnya.
+// Acakan ditentukan dari seed (mis. id batch), jadi kode yang sama tidak berubah tiap layar dibuka ulang.
+func (k KodeModal) Encode(n int64, seed string) string {
+	return sisipAcak(EncodeKode(n, k.Peta), k.Peta, k.Acak, seed+"|"+strconv.FormatInt(n, 10))
+}
+
+func sisipAcak(kode string, peta map[string]string, jumlah int, seed string) string {
+	if jumlah <= 0 || kode == "" {
+		return kode
+	}
+	dipakai := map[rune]bool{}
+	for _, h := range peta {
+		for _, r := range h {
+			dipakai[unicode.ToUpper(r)] = true
+		}
+	}
+	var bebas []rune
+	for r := 'A'; r <= 'Z'; r++ {
+		if !dipakai[r] {
+			bebas = append(bebas, r)
+		}
+	}
+	if len(bebas) == 0 {
+		return kode
+	}
+	f := fnv.New64a()
+	f.Write([]byte(seed))
+	rng := rand.New(rand.NewSource(int64(f.Sum64())))
+	out := []rune(kode)
+	for i := 0; i < jumlah; i++ {
+		pos := rng.Intn(len(out) + 1)
+		huruf := bebas[rng.Intn(len(bebas))]
+		out = append(out[:pos], append([]rune{huruf}, out[pos:]...)...)
+	}
+	return string(out)
+}
+
+func loadPeta(ctx context.Context, db *sql.DB, storeID, jenis string) (map[string]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT angka, huruf FROM kode_harga WHERE store_id = ? AND jenis = ?`, storeID, jenis)
 	if err != nil {
 		return nil, err
 	}
@@ -49,4 +102,101 @@ func LoadKodeModal(ctx context.Context, db *sql.DB, storeID string) (map[string]
 		peta[angka] = huruf
 	}
 	return peta, rows.Err()
+}
+
+func LoadKodeModal(ctx context.Context, db *sql.DB, storeID string) (KodeModal, error) {
+	peta, err := loadPeta(ctx, db, storeID, "modal")
+	if err != nil {
+		return KodeModal{}, err
+	}
+	k := KodeModal{Peta: peta}
+	err = db.QueryRowContext(ctx, `SELECT kode_acak_modal FROM stores WHERE id = ?`, storeID).Scan(&k.Acak)
+	if err == sql.ErrNoRows {
+		err = nil
+	}
+	return k, err
+}
+
+// LoadKodePasaran: peta huruf harga pasaran (tanpa kode acak).
+func LoadKodePasaran(ctx context.Context, db *sql.DB, storeID string) (map[string]string, error) {
+	return loadPeta(ctx, db, storeID, "pasaran")
+}
+
+const maksAcakModal = 5
+
+func (h *Handler) getKodeHarga(c *gin.Context) {
+	storeID := api.KatalogID(c)
+	modal, err := LoadKodeModal(c, h.db, storeID)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	pasaran, err := LoadKodePasaran(c, h.db, storeID)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	api.OK(c, gin.H{"modal": modal.Peta, "pasaran": pasaran, "acak_modal": modal.Acak, "maks_acak": maksAcakModal})
+}
+
+// validasiPeta: 12 angka wajib terisi, satu huruf A–Z per angka, tidak boleh ada huruf kembar (kode harus bisa dibaca balik).
+func validasiPeta(nama string, peta map[string]string) (map[string]string, error) {
+	out := map[string]string{}
+	dipakai := map[string]string{}
+	for _, a := range KunciKode {
+		h := strings.ToUpper(strings.TrimSpace(peta[a]))
+		if len(h) != 1 || h[0] < 'A' || h[0] > 'Z' {
+			return nil, api.BadRequest(fmt.Sprintf("Kode %s: angka %s harus diisi satu huruf A–Z", nama, a))
+		}
+		if lain, ok := dipakai[h]; ok {
+			return nil, api.BadRequest(fmt.Sprintf("Kode %s: huruf %s dipakai untuk %s dan %s", nama, h, lain, a))
+		}
+		dipakai[h] = a
+		out[a] = h
+	}
+	return out, nil
+}
+
+func (h *Handler) putKodeHarga(c *gin.Context) {
+	var b struct {
+		Modal     map[string]string `json:"modal"`
+		Pasaran   map[string]string `json:"pasaran"`
+		AcakModal int               `json:"acak_modal"`
+	}
+	if !api.Bind(c, &b) {
+		return
+	}
+	modal, err := validasiPeta("modal", b.Modal)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	pasaran, err := validasiPeta("pasaran", b.Pasaran)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	if b.AcakModal < 0 || b.AcakModal > maksAcakModal {
+		api.Error(c, api.BadRequest(fmt.Sprintf("Jumlah kode acak 0 sampai %d", maksAcakModal)))
+		return
+	}
+	storeID := api.KatalogID(c)
+	err = h.tx(c, func(tx *sql.Tx) error {
+		for jenis, peta := range map[string]map[string]string{"modal": modal, "pasaran": pasaran} {
+			for angka, huruf := range peta {
+				if _, err := tx.ExecContext(c, `
+					INSERT INTO kode_harga (store_id, jenis, huruf, angka) VALUES (?, ?, ?, ?)
+					ON DUPLICATE KEY UPDATE huruf = VALUES(huruf)`, storeID, jenis, huruf, angka); err != nil {
+					return err
+				}
+			}
+		}
+		_, err := tx.ExecContext(c, `UPDATE stores SET kode_acak_modal = ? WHERE id = ?`, b.AcakModal, storeID)
+		return err
+	})
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	h.getKodeHarga(c)
 }

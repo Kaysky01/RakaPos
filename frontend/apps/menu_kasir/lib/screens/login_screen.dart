@@ -308,8 +308,9 @@ class _DialogServerState extends State<_DialogServer> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Komputer server: 127.0.0.1:8080\nKomputer lain lewat LAN: IP komputer server, mis. 192.168.1.10:8080\n'
-              'Server internet (VPS): https://domain, mis. https://pos.tokoanda.com',
+              'Server online: ${ApiService.serverBawaan}\n'
+              'Komputer server di toko: ${ApiService.serverLokal}\n'
+              'Komputer lain lewat LAN: IP komputer server, mis. 192.168.1.10:8080',
               style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 12),
@@ -327,7 +328,8 @@ class _DialogServerState extends State<_DialogServer> {
         ),
       ),
       actions: [
-        TextButton(onPressed: () => _c.text = ApiService.serverBawaan, child: const Text('Pakai komputer ini')),
+        TextButton(onPressed: () => _c.text = ApiService.serverBawaan, child: const Text('Server online')),
+        TextButton(onPressed: () => _c.text = ApiService.serverLokal, child: const Text('Pakai komputer ini')),
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
         FilledButton(
           onPressed: _cek ? null : _simpan,

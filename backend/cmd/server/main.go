@@ -38,12 +38,13 @@ func main() {
 
 	if os.Getenv("ENV") == "production" {
 		gin.SetMode(gin.ReleaseMode)
-		if s := os.Getenv("JWT_SECRET"); len(s) < 32 || strings.HasPrefix(s, "change-me") {
-			if err := buatJWTSecret(envFile); err != nil {
-				log.Fatal().Err(err).Msg("JWT_SECRET lemah dan gagal dibuatkan otomatis; isi minimal 32 karakter acak di .env")
-			}
-			log.Info().Msg("JWT_SECRET acak dibuat dan disimpan ke .env")
+	}
+	// Berlaku di semua mode: secret kosong/lemah membuat token bisa dipalsukan siapa pun.
+	if s := os.Getenv("JWT_SECRET"); len(s) < 32 || strings.HasPrefix(s, "change-me") {
+		if err := buatJWTSecret(envFile); err != nil {
+			log.Fatal().Err(err).Msg("JWT_SECRET lemah dan gagal dibuatkan otomatis; isi minimal 32 karakter acak di .env")
 		}
+		log.Info().Msg("JWT_SECRET acak dibuat dan disimpan ke .env")
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -65,12 +66,19 @@ func main() {
 // setupRouter dipisah dari main supaya aturan akses bisa diuji tanpa jaringan.
 func setupRouter(db *sql.DB) *gin.Engine {
 	router := gin.Default()
-	router.Use(middleware.CORS())
+	// IP asli client hanya diambil dari X-Forwarded-For kalau request datang dari reverse proxy di mesin yang sama
+	// (Caddy di VPS). Client lain tidak bisa memalsukan IP untuk lolos rate limit.
+	if err := router.SetTrustedProxies([]string{"127.0.0.1", "::1"}); err != nil {
+		log.Fatal().Err(err).Msg("trusted proxies")
+	}
+	router.Use(middleware.HeaderKeamanan(), middleware.CORS(), middleware.BatasBody(16<<20))
 	router.GET("/health", func(c *gin.Context) { c.JSON(200, gin.H{"status": "ok"}) })
 
-	v1 := router.Group("/api/v1")
+	// Rate limit per IP: API umum longgar (beberapa komputer toko di VPS bisa berbagi satu IP publik),
+	// login ketat untuk menahan tebak password dari banyak username.
+	v1 := router.Group("/api/v1", middleware.RateLimit(30, 300))
 	authHandler := auth.NewHandler(db)
-	v1.POST("/auth/login", authHandler.Login)
+	v1.POST("/auth/login", middleware.RateLimit(20.0/60, 20), authHandler.Login)
 
 	// Semua route di bawah ini wajib login; middleware.Izin menutup route untuk peran yang tidak berhak.
 	api := v1.Group("", middleware.AuthMiddleware(db), middleware.Izin())

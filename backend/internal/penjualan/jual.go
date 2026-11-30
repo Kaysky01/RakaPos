@@ -47,12 +47,14 @@ func (b *jualBody) validasi(kirim bool) (subtotal, total int64, err error) {
 		return 0, 0, api.BadRequest("Jasa dan uang bayar tidak boleh negatif")
 	}
 	total = subtotal + b.Jasa
-	if kirim {
+	// Kirim ke kasir: uang dari layar penjualan hanya usulan (boleh kosong), kasir yang mengesahkan.
+	// Bon dari penjualan tidak membawa uang muka; DP diisi di kasir.
+	if kirim && b.Metode == "bon" {
 		b.Bayar = 0
 	}
 	switch b.Metode {
 	case "cash", "transfer":
-		if !kirim && b.Bayar < total {
+		if (!kirim || b.Bayar > 0) && b.Bayar < total {
 			return 0, 0, api.BadRequest("Uang kurang")
 		}
 	case "bon":
@@ -272,9 +274,6 @@ func (h *Handler) buatNota(c *gin.Context, kirim bool) {
 	if err := tx.Commit(); err != nil {
 		api.Error(c, err)
 		return
-	}
-	if !kirim {
-		h.perbaruiHargaPasaran(katalogID)
 	}
 	api.OK(c, gin.H{"id": id, "no_nota": noNota, "total": total, "kembalian": kembalian, "sisa_hutang": sisaHutang})
 }

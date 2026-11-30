@@ -118,7 +118,8 @@ class _DialogMasterState extends _FormState<_DialogMaster> {
               child: TextField(controller: _namaBarcode, decoration: const InputDecoration(hintText: kodeHint)),
             ),
           ],
-          if (j != JenisMaster.rak)
+          // Mobil: kode barcode selalu dibuat otomatis, yang dicetak di label adalah "Nama dicetak barcode".
+          if (j != JenisMaster.rak && j != JenisMaster.mobil)
             FieldBaris(
               label: 'Kode Barcode',
               lebarLabel: 170,
@@ -344,18 +345,28 @@ Future<bool> dialogMerk(
   BuildContext context,
   ApiService api, {
   required String produkId,
+  List<MobilProduk> mobil = const [],
   MerkDetail? merk,
   Set<String> merkSudahAda = const {},
 }) =>
-    _tampil(context, _DialogMerk(api: api, produkId: produkId, merk: merk, merkSudahAda: merkSudahAda));
+    _tampil(context, _DialogMerk(api: api, produkId: produkId, mobil: mobil, merk: merk, merkSudahAda: merkSudahAda));
 
 class _DialogMerk extends StatefulWidget {
   final ApiService api;
   final String produkId;
+
+  /// Daftar mobil produk; tiap mobil bisa diberi harga sendiri.
+  final List<MobilProduk> mobil;
   final MerkDetail? merk;
   final Set<String> merkSudahAda;
 
-  const _DialogMerk({required this.api, required this.produkId, this.merk, required this.merkSudahAda});
+  const _DialogMerk({
+    required this.api,
+    required this.produkId,
+    required this.mobil,
+    this.merk,
+    required this.merkSudahAda,
+  });
 
   @override
   State<_DialogMerk> createState() => _DialogMerkState();
@@ -372,6 +383,19 @@ class _DialogMerkState extends _FormState<_DialogMerk> {
   late final _rak = TextEditingController(text: widget.merk?.rak);
   late bool _idealOtomatis = widget.merk?.stokIdealOtomatis ?? true;
   late bool _pasaranOtomatis = widget.merk?.hargaPasaranOtomatis ?? false;
+
+  /// Satu isian per mobil (mobil yang sama dengan tahun berbeda memakai satu harga).
+  late final Map<String, (String, TextEditingController)> _hargaMobil = {
+    for (final mo in widget.mobil)
+      if (mo.mobilId.isNotEmpty)
+        mo.mobilId: (
+          mo.namaLayar.isEmpty ? mo.nama : mo.namaLayar,
+          ctrlAngka(
+            widget.merk?.hargaMobil.where((h) => h.mobilId == mo.mobilId).firstOrNull?.harga ?? 0,
+            rupiah: true,
+          ),
+        ),
+  };
 
   bool get _edit => widget.merk != null;
   bool get _berkelompok => widget.merk?.kelompokId != null;
@@ -400,7 +424,7 @@ class _DialogMerkState extends _FormState<_DialogMerk> {
 
   @override
   void dispose() {
-    for (final c in [_pasaran, _bengkel, _ideal, _sku, _rak]) {
+    for (final c in [_pasaran, _bengkel, _ideal, _sku, _rak, ..._hargaMobil.values.map((e) => e.$2)]) {
       c.dispose();
     }
     super.dispose();
@@ -414,6 +438,10 @@ class _DialogMerkState extends _FormState<_DialogMerk> {
       'harga_pasaran_otomatis': _pasaranOtomatis,
       'sku': _isi(_sku),
       'rak': _isi(_rak)?.toUpperCase(),
+      if (_hargaMobil.isNotEmpty)
+        'harga_mobil': [
+          for (final e in _hargaMobil.entries) {'mobil_id': e.key, 'harga': parseRupiah(e.value.$2.text)},
+        ],
     };
     if (!_edit || pasaran != widget.merk!.hargaPasaran) body['harga_pasaran'] = pasaran;
     if (!_berkelompok) {
@@ -482,8 +510,188 @@ class _DialogMerkState extends _FormState<_DialogMerk> {
                   ),
                 FieldBaris(label: 'SKU', child: TextField(controller: _sku)),
                 FieldBaris(label: 'Rak', child: IsianSaran(controller: _rak, saran: _rakList, hint: 'mis. D8')),
+                if (_hargaMobil.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Harga per Mobil', style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary)),
+                  ),
+                  const SizedBox(height: 4),
+                  for (final e in _hargaMobil.values)
+                    FieldBaris(label: e.$1, child: IsianAngka(controller: e.$2, rupiah: true, hint: 'Kosong = tidak diatur')),
+                ],
               ],
             ),
+    );
+  }
+}
+
+// ─── Edit Harga: pasaran, bengkel, per mobil ─────────────────────────────────
+
+Future<bool> dialogHarga(BuildContext context, ApiService api, HargaPasaranRow row) =>
+    _tampil(context, _DialogHarga(api: api, row: row));
+
+class _DialogHarga extends StatefulWidget {
+  final ApiService api;
+  final HargaPasaranRow row;
+
+  const _DialogHarga({required this.api, required this.row});
+
+  @override
+  State<_DialogHarga> createState() => _DialogHargaState();
+}
+
+class _DialogHargaState extends _FormState<_DialogHarga> {
+  late final _pasaran = ctrlAngka(widget.row.hargaPasaran, rupiah: true);
+  late final _bengkel = ctrlAngka(widget.row.hargaBengkel, rupiah: true);
+  late bool _otomatis = widget.row.hargaPasaranOtomatis;
+
+  /// Satu isian per mobil (mobil yang sama dengan tahun berbeda memakai satu harga).
+  late final Map<String, (String, TextEditingController)> _hargaMobil = {
+    for (final mo in widget.row.daftarMobil)
+      if (mo.mobilId.isNotEmpty)
+        mo.mobilId: (
+          mo.namaLayar.isEmpty ? mo.nama : mo.namaLayar,
+          ctrlAngka(
+            widget.row.hargaMobil.where((h) => h.mobilId == mo.mobilId).firstOrNull?.harga ?? 0,
+            rupiah: true,
+          ),
+        ),
+  };
+
+  /// Batch stok merk ini di toko ini + isian harga modal masing-masing (null = masih dimuat).
+  List<(StokBatch, TextEditingController)>? _batch;
+
+  @override
+  void initState() {
+    super.initState();
+    _muatBatch();
+  }
+
+  Future<void> _muatBatch() async {
+    try {
+      final p = ProdukDetail.fromJson(await widget.api.get('/produk/${widget.row.produkId}') as Map<String, dynamic>);
+      final m = p.semuaMerk.where((m) => m.id == widget.row.produkMerkId).firstOrNull;
+      final stok = [...?m?.stok]..sort((a, b) => (b.sisa > 0 ? 1 : 0) - (a.sisa > 0 ? 1 : 0));
+      if (mounted) setState(() => _batch = [for (final s in stok) (s, ctrlAngka(s.hargaModal, rupiah: true))]);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => pesanError = 'Gagal memuat batch stok: ${e.message}');
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_pasaran, _bengkel, ..._hargaMobil.values.map((e) => e.$2), ...?_batch?.map((b) => b.$2)]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _simpan() {
+    final r = widget.row;
+    final pasaran = parseRupiah(_pasaran.text);
+    // Hanya batch yang modalnya diubah yang dikirim.
+    final modalBerubah = [
+      for (final (s, c) in _batch ?? const <(StokBatch, TextEditingController)>[])
+        if (parseRupiah(c.text) != s.hargaModal) (s.id, parseRupiah(c.text)),
+    ];
+    kirim(() async {
+      for (final (id, modal) in modalBerubah) {
+        await widget.api.put('/stok/$id', {'harga_modal': modal});
+      }
+      await widget.api.put('/produk-merk/${r.produkMerkId}', {
+          if (pasaran != r.hargaPasaran) 'harga_pasaran': pasaran,
+          'harga_pasaran_otomatis': _otomatis,
+          'harga_bengkel': parseRupiah(_bengkel.text),
+          if (_hargaMobil.isNotEmpty)
+            'harga_mobil': [
+              for (final e in _hargaMobil.entries) {'mobil_id': e.key, 'harga': parseRupiah(e.value.$2.text)},
+            ],
+        });
+    });
+  }
+
+  Widget _daftarBatch() {
+    final batch = _batch;
+    if (batch == null) return const Padding(padding: EdgeInsets.all(12), child: Memuat());
+    if (batch.isEmpty) return const TeksKecil('Belum ada stok masuk untuk merk ini di toko ini.');
+    return Column(
+      children: [
+        for (final (s, c) in batch)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${s.sales.isEmpty ? 'Tanpa sales' : s.sales}  ·  ${tanggal(s.tanggalMasuk)}',
+                        style: TextStyle(fontSize: 13, color: s.sisa > 0 ? AppColors.textPrimary : AppColors.textMuted),
+                      ),
+                      TeksKecil('${s.barcode}  ·  sisa ${s.sisa} dari ${s.jumlah}${s.sisa == 0 ? ' (habis)' : ''}'),
+                    ],
+                  ),
+                ),
+                SizedBox(width: 150, child: IsianAngka(controller: c, rupiah: true)),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.row;
+    return FormDialog(
+      judul: 'Edit Harga ${r.produk} ${r.merk}',
+      loading: loading,
+      onAksi: _simpan,
+      lebar: 560,
+      child: Column(
+        children: [
+          kotakError,
+          FieldBaris(
+            label: 'Harga Pasaran',
+            child: Row(children: [
+              Expanded(child: IsianAngka(controller: _pasaran, rupiah: true, autofocus: true)),
+              const SizedBox(width: 8),
+              Checkbox(
+                value: _otomatis,
+                visualDensity: VisualDensity.compact,
+                onChanged: (v) => setState(() => _otomatis = v ?? false),
+              ),
+              const Text('Otomatis', style: TextStyle(fontSize: 13)),
+            ]),
+          ),
+          if (_otomatis)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: TeksKecil('Otomatis: ikut rata-rata harga jual sesuai Setting Harga Pasaran Otomatis.'),
+            ),
+          FieldBaris(label: 'Harga Bengkel', child: IsianAngka(controller: _bengkel, rupiah: true)),
+          if (_hargaMobil.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Text('Harga per Mobil', style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary)),
+            ),
+            const SizedBox(height: 4),
+            for (final e in _hargaMobil.values)
+              FieldBaris(label: e.$1, child: IsianAngka(controller: e.$2, rupiah: true, hint: 'Kosong = tidak diatur')),
+          ] else
+            const TeksKecil('Produk ini belum punya daftar mobil, jadi harga per mobil belum bisa diisi.'),
+          const SizedBox(height: 12),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: Text('Harga Modal per Batch Stok', style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary)),
+          ),
+          const SizedBox(height: 6),
+          _daftarBatch(),
+        ],
+      ),
     );
   }
 }
@@ -614,6 +822,7 @@ class _DialogKelompok extends StatefulWidget {
 class _DialogKelompokState extends _FormState<_DialogKelompok> {
   late final _nama = TextEditingController(text: widget.kelompok?.nama);
   late final _ideal = ctrlAngka(widget.kelompok?.stokIdeal ?? 0);
+  late bool _otomatis = widget.kelompok?.stokIdealOtomatis ?? true;
   late final List<MerkDetail> _pilihan = [...?widget.kelompok?.merk, ...widget.produk.merk];
   late final Set<String> _dipilih = {...?widget.kelompok?.merk.map((m) => m.id)};
 
@@ -626,7 +835,7 @@ class _DialogKelompokState extends _FormState<_DialogKelompok> {
 
   void _ubahPilihan(MerkDetail m, bool pilih) {
     setState(() => pilih ? _dipilih.add(m.id) : _dipilih.remove(m.id));
-    if (widget.kelompok == null) {
+    if (widget.kelompok == null && !_otomatis) {
       final total = _pilihan.where((x) => _dipilih.contains(x.id)).fold<int>(0, (s, x) => s + x.stokIdeal);
       _ideal.text = total == 0 ? '' : '$total';
     }
@@ -644,20 +853,26 @@ class _DialogKelompokState extends _FormState<_DialogKelompok> {
     if (k == null) {
       kirim(() => widget.api.post('/produk/${widget.produk.id}/kelompok', {
             'nama': _nama.text.trim(),
-            'stok_ideal': ideal,
+            'stok_ideal': _otomatis ? 0 : ideal,
+            'stok_ideal_otomatis': _otomatis,
             'produk_merk_ids': _dipilih.toList(),
           }));
       return;
     }
     final keluar = k.merk.where((m) => !_dipilih.contains(m.id)).toList();
-    final body = <String, dynamic>{'nama': _nama.text.trim(), 'stok_ideal': ideal, 'produk_merk_ids': _dipilih.toList()};
+    final body = <String, dynamic>{
+      'nama': _nama.text.trim(),
+      if (!_otomatis) 'stok_ideal': ideal,
+      'stok_ideal_otomatis': _otomatis,
+      'produk_merk_ids': _dipilih.toList(),
+    };
     if (keluar.isNotEmpty) {
       final hasil = await showDialog<(int, Map<String, int>)>(
         context: context,
-        builder: (_) => _KonfirmasiKeluar(stokIdealKelompok: ideal, keluar: keluar),
+        builder: (_) => _KonfirmasiKeluar(stokIdealKelompok: _otomatis ? null : ideal, keluar: keluar),
       );
       if (hasil == null) return;
-      body['stok_ideal'] = hasil.$1;
+      if (!_otomatis) body['stok_ideal'] = hasil.$1;
       body['stok_ideal_keluar'] = hasil.$2;
     }
     kirim(() => widget.api.put('/kelompok/${k.id}', body));
@@ -704,7 +919,21 @@ class _DialogKelompokState extends _FormState<_DialogKelompok> {
             ],
           ),
           const SizedBox(height: 8),
-          FieldBaris(label: 'Stok Ideal', child: IsianAngka(controller: _ideal)),
+          FieldBaris(
+            label: 'Stok Ideal',
+            child: Row(children: [
+              Expanded(
+                child: IsianAngka(controller: _ideal, enabled: !_otomatis, hint: _otomatis ? 'Dihitung otomatis' : null),
+              ),
+              const SizedBox(width: 8),
+              Checkbox(
+                value: _otomatis,
+                visualDensity: VisualDensity.compact,
+                onChanged: (v) => setState(() => _otomatis = v ?? false),
+              ),
+              const Text('Otomatis', style: TextStyle(fontSize: 13)),
+            ]),
+          ),
           const TeksKecil('Merk yang tersedia adalah merk yang sudah ditambahkan ke produk ini.'),
         ],
       ),
@@ -713,7 +942,8 @@ class _DialogKelompokState extends _FormState<_DialogKelompok> {
 }
 
 class _KonfirmasiKeluar extends StatefulWidget {
-  final int stokIdealKelompok;
+  /// null = stok ideal kelompok dihitung otomatis, tidak perlu diisi.
+  final int? stokIdealKelompok;
   final List<MerkDetail> keluar;
 
   const _KonfirmasiKeluar({required this.stokIdealKelompok, required this.keluar});
@@ -723,7 +953,7 @@ class _KonfirmasiKeluar extends StatefulWidget {
 }
 
 class _KonfirmasiKeluarState extends State<_KonfirmasiKeluar> {
-  late final _kelompok = ctrlAngka(widget.stokIdealKelompok);
+  late final _kelompok = ctrlAngka(widget.stokIdealKelompok ?? 0);
   late final Map<String, TextEditingController> _merk = {
     for (final m in widget.keluar) m.id: ctrlAngka(m.stokIdeal),
   };
@@ -749,7 +979,8 @@ class _KonfirmasiKeluarState extends State<_KonfirmasiKeluar> {
       )),
       child: Column(
         children: [
-          FieldBaris(label: 'Stok ideal kelompok', lebarLabel: 170, child: IsianAngka(controller: _kelompok)),
+          if (widget.stokIdealKelompok != null)
+            FieldBaris(label: 'Stok ideal kelompok', lebarLabel: 170, child: IsianAngka(controller: _kelompok)),
           for (final m in widget.keluar)
             FieldBaris(label: 'Stok ideal ${m.nama}', lebarLabel: 170, child: IsianAngka(controller: _merk[m.id]!)),
         ],

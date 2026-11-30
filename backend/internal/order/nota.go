@@ -101,6 +101,11 @@ func (h *Handler) detailNota(c *gin.Context) {
 		api.Error(c, err)
 		return
 	}
+	mobilLabel, err := katalog.MobilLabelMap(c, h.db, api.KatalogID(c))
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
 	rows, err := h.db.QueryContext(c, `
 		SELECT p.id, np.nama, m.nama, s.jumlah, s.harga_modal, s.barcode, COALESCE(s.rak, '')
 		FROM stok_masuk s
@@ -123,7 +128,7 @@ func (h *Handler) detailNota(c *gin.Context) {
 			api.Error(c, err)
 			return
 		}
-		items = append(items, gin.H{"nama": nama, "mobil": mobil[produkID], "merk": merk, "jumlah": jumlah,
+		items = append(items, gin.H{"nama": nama, "mobil": mobil[produkID], "mobil_label": mobilLabel[produkID], "merk": merk, "jumlah": jumlah,
 			"harga_satuan": harga, "barcode": barcode, "rak": rak})
 	}
 

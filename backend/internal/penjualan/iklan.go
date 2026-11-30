@@ -7,10 +7,11 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/rakapos/backend/internal/api"
+	"github.com/rakapos/backend/internal/gambar"
 )
 
-// maksIklan: batas ukuran satu gambar iklan (setelah decode base64).
-const maksIklan = 4 << 20
+// maksIklan: batas ukuran file asli satu gambar iklan (setelah decode base64). Yang disimpan hasil kompresi WebP.
+const maksIklan = 10 << 20
 
 // maksJumlahIklan membatasi isi rotasi supaya Layar Pelanggan tetap ringan.
 const maksJumlahIklan = 20
@@ -72,7 +73,13 @@ func (h *Handler) tambahIklan(c *gin.Context) {
 		return
 	}
 	if len(data) > maksIklan {
-		api.Error(c, api.BadRequest("Ukuran gambar iklan maksimal 4 MB"))
+		api.Error(c, api.BadRequest("Ukuran gambar iklan maksimal 10 MB"))
+		return
+	}
+	// Isi file didekode (bukan percaya tipe dari client), diperkecil ke Full HD, dikompres ke WebP.
+	data, tipe, err := gambar.KompresWebP(data, gambar.OpsiIklan)
+	if err != nil {
+		api.Error(c, api.BadRequest("Gambar tidak bisa dibaca: "+err.Error()))
 		return
 	}
 	var jumlah, urutan int
@@ -87,7 +94,7 @@ func (h *Handler) tambahIklan(c *gin.Context) {
 	}
 	id := uuid.NewString()
 	if _, err := h.db.ExecContext(c, `INSERT INTO iklan (id, store_id, gambar, tipe, urutan) VALUES (?, ?, ?, ?, ?)`,
-		id, api.StoreID(c), data, b.Tipe, urutan); err != nil {
+		id, api.StoreID(c), data, tipe, urutan); err != nil {
 		api.Error(c, err)
 		return
 	}

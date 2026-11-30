@@ -9,7 +9,6 @@ import '../util/format.dart';
 import '../widgets/app_table.dart';
 import '../widgets/dialogs.dart';
 import 'dialog_pembukuan.dart';
-import 'dialog_retur_customer.dart';
 
 /// Menu Pembukuan: omset harian tanpa keuntungan — pemasukan kas, bon, saldo kas, pengeluaran, bayar sales.
 class PembukuanScreen extends ConsumerStatefulWidget {
@@ -67,13 +66,6 @@ class _PembukuanScreenState extends ConsumerState<PembukuanScreen> {
     final ok = await showDialog<bool>(context: context, builder: (_) => dialog);
     if (ok != true || !mounted) return;
     tampilkanInfo(context, pesan);
-    _muat();
-  }
-
-  Future<void> _retur() async {
-    if (!await dialogReturCustomer(context, ref.read(apiServiceProvider)) || !mounted) return;
-    tampilkanInfo(context, 'Retur disimpan, stok barang kembali');
-    if (!_hariIni) setState(() => _tanggal = _hari(DateTime.now()));
     _muat();
   }
 
@@ -150,15 +142,6 @@ class _PembukuanScreenState extends ConsumerState<PembukuanScreen> {
             child: const Text('Kembali ke hari ini'),
           ),
         ],
-        const SizedBox(width: 8),
-        SizedBox(
-          height: 40,
-          child: OutlinedButton.icon(
-            onPressed: _retur,
-            icon: const Icon(Icons.assignment_return_outlined, size: 17),
-            label: const Text('Retur Barang Customer'),
-          ),
-        ),
         const SizedBox(width: 8),
         SizedBox(
           height: 40,

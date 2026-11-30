@@ -10,6 +10,7 @@ import '../widgets/app_table.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/widgets.dart';
 import 'dialog_katalog.dart';
+import 'import_katalog.dart';
 import 'models.dart';
 import 'ui.dart';
 
@@ -66,6 +67,22 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
   Future<void> _buka(String path) async {
     await context.push(path);
     if (mounted) _muat();
+  }
+
+  Future<void> _import() async {
+    if (await importKatalog(context, ref.read(apiServiceProvider)) && mounted) {
+      tampilkanInfo(context, 'Import selesai, stok sudah masuk');
+      _muat();
+    }
+  }
+
+  Future<void> _template() async {
+    try {
+      final path = await unduhTemplateImport();
+      if (mounted) tampilkanInfo(context, 'Template tersimpan: $path');
+    } catch (e) {
+      if (mounted) tampilkanError(context, 'Gagal membuat template: $e');
+    }
   }
 
   Future<void> _export() async {
@@ -186,6 +203,18 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
             children: [
               const Expanded(child: KatalogTabs(aktif: 0)),
               const SizedBox(width: 16),
+              IconButton(
+                tooltip: 'Download template Excel untuk import',
+                onPressed: _template,
+                icon: const Icon(Icons.description_outlined, size: 20),
+              ),
+              const SizedBox(width: 4),
+              OutlinedButton.icon(
+                onPressed: _import,
+                icon: const Icon(Icons.file_upload_outlined, size: 18),
+                label: const Text('Import Excel'),
+              ),
+              const SizedBox(width: 8),
               FilledButton.icon(
                 onPressed: _rows.isEmpty ? null : _export,
                 icon: const Icon(Icons.file_download_outlined, size: 18),

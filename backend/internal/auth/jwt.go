@@ -20,7 +20,7 @@ type CustomClaims struct {
 func GenerateToken(userID, username, storeID string, expiresAt time.Time) (string, error) {
 	secret := os.Getenv("JWT_SECRET")
 	if secret == "" {
-		secret = "change-me-in-production"
+		return "", fmt.Errorf("JWT_SECRET belum diatur")
 	}
 
 	claims := CustomClaims{
@@ -42,22 +42,20 @@ func GenerateToken(userID, username, storeID string, expiresAt time.Time) (strin
 func VerifyToken(tokenString string) (*CustomClaims, error) {
 	secret := os.Getenv("JWT_SECRET")
 	if secret == "" {
-		secret = "change-me-in-production"
+		return nil, fmt.Errorf("JWT_SECRET belum diatur")
 	}
 
 	token, err := jwt.ParseWithClaims(tokenString, &CustomClaims{}, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-		}
 		return []byte(secret), nil
-	})
+	}, jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer("raka-pos"), jwt.WithIssuedAt())
 
 	if err != nil {
 		return nil, err
 	}
 
 	claims, ok := token.Claims.(*CustomClaims)
-	if !ok || !token.Valid {
+	// Token tanpa waktu kedaluwarsa / waktu dibuat ditolak (dipakai untuk mencabut sesi lama).
+	if !ok || !token.Valid || claims.ExpiresAt == nil || claims.IssuedAt == nil {
 		return nil, fmt.Errorf("invalid token claims")
 	}
 

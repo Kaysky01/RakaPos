@@ -16,6 +16,7 @@ type merkAgg struct {
 	produkID      string
 	nama          string
 	kodeProduk    string
+	kodeMobil     string
 	pmID          sql.NullString
 	merk          sql.NullString
 	kodeMerk      sql.NullString
@@ -38,7 +39,7 @@ func (h *Handler) loadMerkAgg(ctx context.Context, katalogID, tokoID string, gab
 	}
 	filter, args := cariProduk(q)
 	rows, err := h.db.QueryContext(ctx, `
-		SELECT p.id, np.nama, np.kode_barcode, pm.id, m.nama, m.kode_barcode, pm.kelompok_id, km.nama,
+		SELECT p.id, np.nama, np.kode_barcode, `+SubqueryMobilPertama+`, pm.id, m.nama, m.kode_barcode, pm.kelompok_id, km.nama,
 		       COALESCE(pm.stok_ideal, 0), COALESCE(km.stok_ideal, 0), pm.rak,
 		       COALESCE(SUM(s.sisa), 0), COALESCE(SUM(s.sisa * s.harga_modal), 0),
 		       GROUP_CONCAT(DISTINCT s.rak)
@@ -58,7 +59,7 @@ func (h *Handler) loadMerkAgg(ctx context.Context, katalogID, tokoID string, gab
 	var out []merkAgg
 	for rows.Next() {
 		var r merkAgg
-		if err := rows.Scan(&r.produkID, &r.nama, &r.kodeProduk, &r.pmID, &r.merk, &r.kodeMerk, &r.kelompokID, &r.kelompokNama,
+		if err := rows.Scan(&r.produkID, &r.nama, &r.kodeProduk, &r.kodeMobil, &r.pmID, &r.merk, &r.kodeMerk, &r.kelompokID, &r.kelompokNama,
 			&r.stokIdeal, &r.idealKelompok, &r.rakMerk, &r.totalStok, &r.totalNilai, &r.rakStok); err != nil {
 			return nil, err
 		}
@@ -81,6 +82,13 @@ func (h *Handler) listKatalog(c *gin.Context) {
 		api.Error(c, err)
 		return
 	}
+	aturan, err := LoadAturan(c, h.db, storeID)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	// Barcode katalog = kode produk + kode mobil pertama (sama dengan awal barcode stok).
+	kodeKatalog := func(a merkAgg) string { return pas(a.kodeProduk, aturan.Produk) + pas(a.kodeMobil, aturan.Mobil) }
 
 	var rows []gin.H
 	var totalBarang int
@@ -90,9 +98,9 @@ func (h *Handler) listKatalog(c *gin.Context) {
 		// Merk dalam satu kelompok tampil sebagai satu baris (PDF hal. 23): stok dijumlah, stok ideal milik kelompok.
 		grup := map[string]gin.H{}
 		for _, a := range aggs {
-			barcode := a.kodeProduk
+			barcode := kodeKatalog(a)
 			if a.kodeMerk.Valid {
-				barcode += a.kodeMerk.String
+				barcode += pas(a.kodeMerk.String, aturan.Merk)
 			}
 			rak := gabungUnik(a.rakMerk.String, a.rakStok.String)
 			totalBarang += a.totalStok
@@ -112,7 +120,7 @@ func (h *Handler) listKatalog(c *gin.Context) {
 					"kelompok": a.kelompokNama.String, "nama": a.nama, "mobil": mobilTeks(mobil[a.produkID]),
 					"merk": a.merk.String, "total_stok": a.totalStok, "stok_ideal": a.idealKelompok,
 					"persen_kosong": persenKosong(a.idealKelompok, a.totalStok), "rak": rak,
-					"barcode": a.kodeProduk, "total_nilai": a.totalNilai,
+					"barcode": kodeKatalog(a), "total_nilai": a.totalNilai,
 					"anggota": []gin.H{{"produk_merk_id": a.pmID.String, "merk": a.merk.String, "total_stok": a.totalStok}},
 				}
 				grup[a.kelompokID.String] = g
@@ -150,7 +158,7 @@ func (h *Handler) listKatalog(c *gin.Context) {
 				s = &sum{kelompok: map[string]bool{}}
 				sums[a.produkID] = s
 				urut = append(urut, a.produkID)
-				per[a.produkID] = &gin.H{"produk_id": a.produkID, "nama": a.nama, "barcode": a.kodeProduk}
+				per[a.produkID] = &gin.H{"produk_id": a.produkID, "nama": a.nama, "barcode": kodeKatalog(a)}
 			}
 			if !a.pmID.Valid {
 				continue
@@ -209,30 +217,33 @@ type stokJSON struct {
 }
 
 type merkDetail struct {
-	ID                   string     `json:"id"`
-	MerkID               string     `json:"merk_id"`
-	Nama                 string     `json:"nama"`
-	KodeBarcode          string     `json:"kode_barcode"`
-	KelompokID           *string    `json:"kelompok_id"`
-	HargaPasaran         int64      `json:"harga_pasaran"`
-	HargaPasaranTanggal  *string    `json:"harga_pasaran_tanggal"`
-	HargaPasaranOtomatis bool       `json:"harga_pasaran_otomatis"`
-	HargaBengkel         int64      `json:"harga_bengkel"`
-	StokIdeal            int        `json:"stok_ideal"`
-	StokIdealOtomatis    bool       `json:"stok_ideal_otomatis"`
-	SKU                  *string    `json:"sku"`
-	Rak                  *string    `json:"rak"`
-	TotalStok            int        `json:"total_stok"`
-	StokKosong           int        `json:"stok_kosong"`
-	PersenKosong         int        `json:"persen_kosong"`
-	TotalNilai           int64      `json:"total_nilai"`
-	Stok                 []stokJSON `json:"stok"`
+	ID                   string       `json:"id"`
+	MerkID               string       `json:"merk_id"`
+	Nama                 string       `json:"nama"`
+	KodeBarcode          string       `json:"kode_barcode"`
+	Barcode              string       `json:"barcode"`
+	KelompokID           *string      `json:"kelompok_id"`
+	HargaPasaran         int64        `json:"harga_pasaran"`
+	HargaPasaranTanggal  *string      `json:"harga_pasaran_tanggal"`
+	HargaPasaranOtomatis bool         `json:"harga_pasaran_otomatis"`
+	HargaBengkel         int64        `json:"harga_bengkel"`
+	StokIdeal            int          `json:"stok_ideal"`
+	StokIdealOtomatis    bool         `json:"stok_ideal_otomatis"`
+	SKU                  *string      `json:"sku"`
+	Rak                  *string      `json:"rak"`
+	TotalStok            int          `json:"total_stok"`
+	StokKosong           int          `json:"stok_kosong"`
+	PersenKosong         int          `json:"persen_kosong"`
+	TotalNilai           int64        `json:"total_nilai"`
+	HargaMobil           []HargaMobil `json:"harga_mobil"`
+	Stok                 []stokJSON   `json:"stok"`
 }
 
 type kelompokJSON struct {
 	ID           string       `json:"id"`
 	Nama         string       `json:"nama"`
 	StokIdeal    int          `json:"stok_ideal"`
+	Otomatis     bool         `json:"stok_ideal_otomatis"`
 	TotalStok    int          `json:"total_stok"`
 	PersenKosong int          `json:"persen_kosong"`
 	Merk         []merkDetail `json:"merk"`
@@ -243,6 +254,7 @@ type produkDetail struct {
 	NamaProdukID string         `json:"nama_produk_id"`
 	Nama         string         `json:"nama"`
 	KodeBarcode  string         `json:"kode_barcode"`
+	Barcode      string         `json:"barcode"`
 	Note         *string        `json:"note"`
 	Mobil        []mobilRow     `json:"mobil"`
 	MobilText    string         `json:"mobil_text"`
@@ -258,10 +270,11 @@ type produkDetail struct {
 func (h *Handler) detailProduk(ctx context.Context, storeID, tokoID, id string) (*produkDetail, error) {
 	d := &produkDetail{ID: id, Mobil: []mobilRow{}, Merk: []merkDetail{}, Kelompok: []kelompokJSON{}}
 	var note sql.NullString
+	var kodeMobil string
 	err := h.db.QueryRowContext(ctx, `
-		SELECT p.nama_produk_id, np.nama, np.kode_barcode, p.note
+		SELECT p.nama_produk_id, np.nama, np.kode_barcode, `+SubqueryMobilPertama+`, p.note
 		FROM produk p JOIN nama_produk np ON np.id = p.nama_produk_id
-		WHERE p.id = ? AND p.store_id = ?`, id, storeID).Scan(&d.NamaProdukID, &d.Nama, &d.KodeBarcode, &note)
+		WHERE p.id = ? AND p.store_id = ?`, id, storeID).Scan(&d.NamaProdukID, &d.Nama, &d.KodeBarcode, &kodeMobil, &note)
 	if err == sql.ErrNoRows {
 		return nil, api.NotFound("Produk tidak ditemukan")
 	}
@@ -269,6 +282,12 @@ func (h *Handler) detailProduk(ctx context.Context, storeID, tokoID, id string) 
 		return nil, err
 	}
 	d.Note = nullStr(note)
+	aturan, err := LoadAturan(ctx, h.db, storeID)
+	if err != nil {
+		return nil, err
+	}
+	// Barcode produk = kode produk + kode mobil pertama; per merk ditambah kode merk (bagian depan barcode stok).
+	d.Barcode = pas(d.KodeBarcode, aturan.Produk) + pas(kodeMobil, aturan.Mobil)
 
 	mobil, err := loadMobil(ctx, h.db, storeID)
 	if err != nil {
@@ -305,12 +324,24 @@ func (h *Handler) detailProduk(ctx context.Context, storeID, tokoID, id string) 
 			return nil, err
 		}
 		m.KelompokID, m.SKU, m.Rak, m.HargaPasaranTanggal = nullStr(kel), nullStr(sku), nullStr(rak), nullTanggal(tgl)
+		m.Barcode = d.Barcode + pas(m.KodeBarcode, aturan.Merk)
 		merks = append(merks, m)
 		idx[m.ID] = m
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+
+	hargaMobil, err := LoadHargaMobil(ctx, h.db, "pm.produk_id = ?", id)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range merks {
+		m.HargaMobil = hargaMobil[m.ID]
+		if m.HargaMobil == nil {
+			m.HargaMobil = []HargaMobil{}
+		}
 	}
 
 	rows, err = h.db.QueryContext(ctx, `
@@ -335,7 +366,7 @@ func (h *Handler) detailProduk(ctx context.Context, storeID, tokoID, id string) 
 		}
 		s.SalesID, s.Sales, s.Rak = nullStr(salesID), nullStr(sales), nullStr(rak)
 		s.TanggalMasuk = *nullTanggal(tgl)
-		s.ModalKode = EncodeKode(s.HargaModal, kode)
+		s.ModalKode = kode.Encode(s.HargaModal, s.ID)
 		m := idx[pmID]
 		m.Stok = append(m.Stok, s)
 		m.TotalStok += s.Sisa
@@ -347,14 +378,14 @@ func (h *Handler) detailProduk(ctx context.Context, storeID, tokoID, id string) 
 		return nil, err
 	}
 
-	rows, err = h.db.QueryContext(ctx, `SELECT id, nama, stok_ideal FROM kelompok_merk WHERE produk_id = ? ORDER BY nama`, id)
+	rows, err = h.db.QueryContext(ctx, `SELECT id, nama, stok_ideal, stok_ideal_otomatis FROM kelompok_merk WHERE produk_id = ? ORDER BY nama`, id)
 	if err != nil {
 		return nil, err
 	}
 	kelIdx := map[string]int{}
 	for rows.Next() {
 		var k kelompokJSON
-		if err := rows.Scan(&k.ID, &k.Nama, &k.StokIdeal); err != nil {
+		if err := rows.Scan(&k.ID, &k.Nama, &k.StokIdeal, &k.Otomatis); err != nil {
 			rows.Close()
 			return nil, err
 		}

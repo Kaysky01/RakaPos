@@ -12,6 +12,7 @@ import '../widgets/dialogs.dart';
 import '../widgets/page_header.dart';
 import 'kelompok_toko.dart';
 import 'pengaturan_toko.dart';
+import 'setting_kode_screen.dart';
 
 /// Pengaturan Umum (Admin): identitas & logo toko, mode tampilan, iklan Layar Pelanggan,
 /// jumlah komputer penjualan, dan panduan menyambungkan komputer lewat LAN.
@@ -81,6 +82,8 @@ class _PengaturanScreenState extends ConsumerState<PengaturanScreen> {
         const KartuIdentitasToko(),
         const SizedBox(height: 16),
         const KartuKelompokToko(),
+        const SizedBox(height: 16),
+        const AturanBarcode(),
         const SizedBox(height: 16),
         const KartuModeTampilan(),
         const SizedBox(height: 16),

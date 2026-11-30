@@ -133,7 +133,8 @@ Future<void> cetakNota(Map<String, dynamic> nota, Toko toko, {bool salinan = fal
       nama: 'Nota ${nota['no_nota'] ?? ''}', format: PdfPageFormat.roll80, printer: Perangkat.printerNota());
 }
 
-/// Label barcode 60 x 30 mm, satu halaman per label (PDF hal. 54: nama produk, kode barcode, barcode, nama mobil).
+/// Label barcode 60 x 30 mm, satu halaman per label. Urutan (PDF hal. 54): nama produk, kode barcode, barcode,
+/// nama mobil. No rak tidak dicetak.
 Future<void> cetakLabel(List<LabelBarcode> labels) async {
   const format = PdfPageFormat(60 * PdfPageFormat.mm, 30 * PdfPageFormat.mm, marginAll: 2 * PdfPageFormat.mm);
   final doc = pw.Document();
@@ -147,17 +148,13 @@ Future<void> cetakLabel(List<LabelBarcode> labels) async {
             pw.Text('${l.nama} ${l.merk}',
                 maxLines: 1, style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold)),
             pw.SizedBox(height: 1),
+            pw.Text(l.barcode, maxLines: 1, style: const pw.TextStyle(fontSize: 6.5, letterSpacing: 0.5)),
+            pw.SizedBox(height: 1),
             pw.Expanded(
-              child: pw.BarcodeWidget(
-                barcode: pw.Barcode.code128(),
-                data: l.barcode,
-                drawText: true,
-                textStyle: const pw.TextStyle(fontSize: 6.5),
-              ),
+              child: pw.BarcodeWidget(barcode: pw.Barcode.code128(), data: l.barcode, drawText: false),
             ),
             pw.SizedBox(height: 1),
-            pw.Text([l.mobil, if (l.rak.isNotEmpty) 'Rak ${l.rak}'].join('  |  '),
-                maxLines: 1, style: const pw.TextStyle(fontSize: 6)),
+            pw.Text(l.mobil, maxLines: 1, style: const pw.TextStyle(fontSize: 6)),
           ],
         ),
       ));

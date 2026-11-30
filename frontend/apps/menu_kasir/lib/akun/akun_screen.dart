@@ -397,7 +397,7 @@ class _DialogPasswordState extends State<_DialogPassword> {
       _pesan = null;
     });
     try {
-      await widget.api.put('/auth/password', {'lama': _lama.text, 'baru': _baru.text});
+      await widget.api.gantiPassword(_lama.text, _baru.text);
       if (!mounted) return;
       Navigator.pop(context);
       tampilkanInfo(context, 'Password diganti');

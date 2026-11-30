@@ -22,6 +22,12 @@ const (
 	pesanSalahPwd = "Username atau password salah"
 )
 
+// hashPalsu: hash bcrypt acak untuk menyamakan waktu respons login saat username tidak ada.
+var hashPalsu = func() string {
+	h, _ := HashPassword("bukan-password-siapa-pun")
+	return h
+}()
+
 type Handler struct {
 	db *sql.DB
 
@@ -105,6 +111,10 @@ func (h *Handler) Login(c *gin.Context) {
 		SELECT id, store_id, password, role FROM users
 		WHERE username = ? AND is_active = 1 AND deleted_at IS NULL`, username).
 		Scan(&userID, &storeID, &hash, &role)
+	if errors.Is(err, sql.ErrNoRows) {
+		// Tetap jalankan bcrypt supaya username yang tidak ada tidak bisa ditebak dari cepatnya respons.
+		_ = VerifyPassword(hashPalsu, req.Password)
+	}
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && VerifyPassword(hash, req.Password) != nil) {
 		h.catatGagal(kunci)
 		api.Fail(c, http.StatusUnauthorized, pesanSalahPwd)
@@ -118,7 +128,11 @@ func (h *Handler) Login(c *gin.Context) {
 	delete(h.gagal, kunci)
 	h.mu.Unlock()
 
-	if req.Aplikasi != "" && !BolehBuka(role, req.Aplikasi) {
+	if !PeranValid(req.Aplikasi) {
+		api.Fail(c, http.StatusBadRequest, "Aplikasi tidak dikenal, perbarui aplikasi RAKA POS")
+		return
+	}
+	if !BolehBuka(role, req.Aplikasi) {
 		api.Fail(c, http.StatusForbidden, "Akun "+role+" tidak boleh membuka aplikasi "+req.Aplikasi)
 		return
 	}
@@ -175,13 +189,19 @@ func (h *Handler) gantiPassword(c *gin.Context) {
 	}
 	baru, err := HashPassword(req.Baru)
 	if err == nil {
-		_, err = h.db.ExecContext(c, `UPDATE users SET password = ? WHERE id = ?`, baru, api.UserID(c))
+		_, err = h.db.ExecContext(c, `UPDATE users SET password = ?, sesi_mulai = NOW() WHERE id = ?`, baru, api.UserID(c))
 	}
 	if err != nil {
 		api.Error(c, err)
 		return
 	}
-	api.OK(c, gin.H{"ok": true})
+	// Sesi lama di semua perangkat dicabut; perangkat ini langsung dapat token baru.
+	token, err := GenerateToken(api.UserID(c), c.GetString("username"), api.StoreID(c), time.Now().Add(masaBerlaku))
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	api.OK(c, gin.H{"ok": true, "token": token})
 }
 
 func (h *Handler) listAkun(c *gin.Context) {
@@ -292,10 +312,11 @@ func (h *Handler) simpanAkun(c *gin.Context) {
 		}
 		if err == nil {
 			_, err = tx.ExecContext(c, `
-				UPDATE users SET nama = ?, username = ?, role = ?, is_active = ?,
+				UPDATE users SET sesi_mulai = IF(? <> '' OR role <> ? OR is_active <> ?, NOW(), sesi_mulai),
+				nama = ?, username = ?, role = ?, is_active = ?,
 				password = IF(? = '', password, ?)
 				WHERE id = ? AND store_id = ?`,
-				req.Nama, req.Username, req.Role, aktif, hash, hash, id, api.StoreID(c))
+				hash, req.Role, aktif, req.Nama, req.Username, req.Role, aktif, hash, hash, id, api.StoreID(c))
 		}
 	}
 	if err == nil {

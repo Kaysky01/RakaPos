@@ -15,6 +15,8 @@ import '../util/format.dart';
 import '../util/perangkat.dart';
 import '../widgets/app_table.dart';
 import '../widgets/dialogs.dart';
+import '../hutang/hutang_customer_screen.dart' show dialogBayarBon;
+import '../pembukuan/dialog_retur_customer.dart' show dialogReturCustomer;
 import 'keranjang_provider.dart';
 import 'models.dart';
 import 'penjualan_dialogs.dart';
@@ -38,6 +40,10 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
   DateTime _ketikTerakhir = DateTime(0);
   final _ket = TextEditingController();
   final _bonHari = TextEditingController();
+
+  /// Uang yang dibayar customer (Cash/Transfer); kembalian langsung terlihat. Kasir tetap yang mengesahkan.
+  final _uang = TextEditingController();
+  final _fokusUang = FocusNode();
 
   // Diatur dari Pengaturan Umum > Mode Tampilan (Admin), bukan tombol di layar ini.
   bool get _blurModal => ref.read(tokoProvider).valueOrNull?.sembunyikanModal ?? true;
@@ -100,9 +106,10 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
     _tampilanTimer?.cancel();
     _tokoTimer?.cancel();
     HardwareKeyboard.instance.removeHandler(_tangkapScanner);
-    for (final c in [_ket, _bonHari]) {
+    for (final c in [_ket, _bonHari, _uang]) {
       c.dispose();
     }
+    _fokusUang.dispose();
     for (final f in _hargaFocus.values) {
       f.dispose();
     }
@@ -115,6 +122,12 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
   void _setelahHarga(Keranjang k, int index) {
     if (index + 1 < k.baris.length) {
       _fokusHarga(k.baris[index + 1].uid).requestFocus();
+      return;
+    }
+    // Harga terakhir → isi uang pembayaran (Cash/Transfer); Bon tidak punya isian uang, langsung kirim.
+    if (k.metode != Metode.bon) {
+      _fokusUang.requestFocus();
+      _uang.selection = TextSelection(baseOffset: 0, extentOffset: _uang.text.length);
       return;
     }
     _kirim();
@@ -174,6 +187,7 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
   void _isiDariKeranjang(Keranjang k) {
     _ket.text = k.keterangan;
     _bonHari.text = '${k.bonHari}';
+    _uang.text = k.uang == 0 ? '' : angka(k.uang);
     _errorBaris = {};
   }
 
@@ -291,6 +305,8 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
     if (k.metode == Metode.bon) {
       if (k.customer == null) return 'Penjualan bon wajib memilih customer';
       if (k.bonHari < 1) return 'Isi jumlah hari bon';
+    } else if (k.uang > 0 && k.uang < k.total) {
+      return 'Uang pembayaran kurang dari total';
     }
     return null;
   }
@@ -319,6 +335,7 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
         'Customer: ${k.customer?.nama ?? 'Reguler'}',
         'Metode: ${k.metode.label}${bon ? ' ${k.bonHari} hari' : ''}',
         'Total: ${rupiah(k.total)}',
+        if (!bon && k.uang > 0) ...['Pembayaran: ${rupiah(k.uang)}', 'Kembalian: ${rupiah(k.uang - k.total)}'],
       ].join('\n'),
     );
     if (!ok || !mounted) return _fokusScan();
@@ -333,6 +350,7 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
         'customer_id': k.customer?.id,
         'metode': k.metode.name,
         'bon_hari': bon ? k.bonHari : null,
+        'bayar': bon ? 0 : k.uang,
         'jasa': k.totalJasa,
         'jasa_keterangan': k.jasa.isEmpty ? null : k.jasa.map((j) => j.keterangan).join(', '),
         'keterangan': k.keterangan.trim().isEmpty ? null : k.keterangan.trim(),
@@ -626,10 +644,14 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
           const SizedBox(height: 10),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: OutlinedButton.icon(
-              onPressed: _tambahJasa,
-              icon: const Icon(Icons.build_outlined, size: 16),
-              label: const Text('Tambah Jasa'),
+            child: Row(
+              children: [
+                Expanded(child: _tombolKecil('Tambah Jasa', Icons.build_outlined, _tambahJasa)),
+                const SizedBox(width: 6),
+                Expanded(child: _tombolKecil('Bayar Bon', Icons.account_balance_wallet_outlined, _bayarBon)),
+                const SizedBox(width: 6),
+                Expanded(child: _tombolKecil('Retur Barang', Icons.assignment_return_outlined, _returBarang)),
+              ],
             ),
           ),
         ],
@@ -637,16 +659,68 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
     );
   }
 
+  Widget _tombolKecil(String label, IconData ikon, VoidCallback onTap) => OutlinedButton.icon(
+        onPressed: onTap,
+        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6)),
+        icon: Icon(ikon, size: 15),
+        label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5)),
+      );
+
+  Future<void> _bayarBon() async {
+    if (await dialogBayarBon(context) && mounted) tampilkanInfo(context, 'Pembayaran bon dicatat');
+    _fokusScan();
+  }
+
+  Future<void> _returBarang() async {
+    if (await dialogReturCustomer(context, _api) && mounted) tampilkanInfo(context, 'Retur disimpan, stok barang kembali');
+    _fokusScan();
+  }
+
   Widget _ringkasan(Keranjang k) {
     final bon = k.metode == Metode.bon;
+    final kembalian = k.uang - k.total;
     return Panel(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _BarisRingkas('Subtotal', rupiah(k.subtotal)),
-          _BarisRingkas('Jasa', rupiah(k.totalJasa)),
-          _BarisRingkas('Metode', bon ? 'Bon ${k.bonHari} hari' : k.metode.label),
+          if (k.totalJasa > 0) _BarisRingkas('Jasa', rupiah(k.totalJasa)),
+          if (bon)
+            _BarisRingkas('Bon (${k.bonHari} hari)', rupiah(k.total))
+          else ...[
+            Row(
+              children: [
+                Text('Pembayaran ${k.metode.label}', style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                const Spacer(),
+                SizedBox(
+                  width: 150,
+                  height: 34,
+                  child: TextField(
+                    controller: _uang,
+                    focusNode: _fokusUang,
+                    textAlign: TextAlign.right,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly, RibuanFormatter()],
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                    decoration: const InputDecoration(prefixText: 'Rp ', isDense: true, contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8)),
+                    onChanged: (s) => _notifier.setUang(parseRupiah(s)),
+                    onSubmitted: (_) => _kirim(),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            if (k.uang > 0)
+              Row(
+                children: [
+                  Text(kembalian < 0 ? 'Kurang' : 'Kembalian',
+                      style: TextStyle(fontSize: 13, color: kembalian < 0 ? _merah : AppColors.textSecondary)),
+                  const Spacer(),
+                  Text(rupiah(kembalian.abs()),
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: kembalian < 0 ? _merah : _hijau)),
+                ],
+              ),
+          ],
           const Divider(height: 18),
           Row(
             children: [
@@ -664,7 +738,7 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
             ],
           ),
           const SizedBox(height: 4),
-          const Text('Uang & kembalian diterima di komputer kasir',
+          const Text('Uang disahkan di komputer kasir',
               style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
           const Spacer(),
           SizedBox(
@@ -968,6 +1042,12 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
                   style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                   overflow: TextOverflow.ellipsis,
                 ),
+                if (it.hargaMobil.isNotEmpty)
+                  Text(
+                    'Harga per mobil: ${it.hargaMobil.map((h) => '${h.$1} ${angka(h.$2)}').join('  ·  ')}',
+                    style: const TextStyle(fontSize: 12, color: AppColors.accent, fontWeight: FontWeight.w600),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 if (adaError)
                   Text(widget.error!, style: const TextStyle(fontSize: 12, color: _merah, fontWeight: FontWeight.w600)),
               ],
