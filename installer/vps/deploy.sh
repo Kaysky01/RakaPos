@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
 # Deploy/update server RAKA POS di VPS dari GitHub: pull -> build -> migrasi -> restart.
-# Jalankan dari mana saja:  sudo bash /www/wwwroot/rakapos/repo/installer/vps/deploy.sh
+# Jalankan dari mana saja:  sudo bash /opt/rakapos/repo/installer/vps/deploy.sh
 #
 # Susunan folder:
-#   /www/wwwroot/rakapos/repo   clone repo GitHub (kode sumber)
-#   /www/wwwroot/rakapos/run    yang dijalankan: raka-server, raka-migrate, .env, db/migrations
+#   /opt/rakapos/repo   clone repo GitHub (kode sumber)
+#   /opt/rakapos/run    yang dijalankan: raka-server, raka-migrate, .env, db/migrations
 set -euo pipefail
 
-BASE=/www/wwwroot/rakapos
+BASE=/opt/rakapos
 REPO=$BASE/repo
 RUN=$BASE/run
 SERVICE=raka-pos
 
-# Go: dari PATH, atau SDK yang dipasang aaPanel (Website -> Go Project -> SDK Manage).
+# Go: dari PATH, atau /usr/local/go (lokasi pemasangan resmi dari go.dev).
 GO=$(command -v go || true)
-if [ -z "$GO" ]; then
-  GO=$(ls -d /www/server/go/*/bin/go /usr/local/go/bin/go 2>/dev/null | sort -V | tail -1 || true)
+if [ -z "$GO" ] && [ -x /usr/local/go/bin/go ]; then
+  GO=/usr/local/go/bin/go
 fi
 if [ -z "$GO" ]; then
-  echo "Go tidak ditemukan. Pasang lewat aaPanel: Website -> Go Project -> SDK Manage." >&2
+  echo "Go tidak ditemukan. Pasang dulu (lihat installer/vps/README.md)." >&2
   exit 1
 fi
 echo "== Go: $($GO version)"
@@ -45,7 +45,7 @@ TZ=Asia/Jakarta ./raka-migrate
 
 echo "== restart server"
 mv -f "$RUN/raka-server.new" "$RUN/raka-server"
-chown -R www:www "$RUN"
+chown -R rakapos:rakapos "$RUN"
 chmod 600 "$RUN/.env"
 systemctl restart "$SERVICE"
 sleep 2

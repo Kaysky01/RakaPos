@@ -1,0 +1,5 @@
+# HTTPS otomatis (sertifikat Let's Encrypt) di depan server RAKA POS.
+# Salin ke /etc/caddy/Caddyfile lalu: systemctl reload caddy
+rakapos.my.id {
+	reverse_proxy 127.0.0.1:8080
+}
