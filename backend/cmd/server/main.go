@@ -71,7 +71,7 @@ func setupRouter(db *sql.DB) *gin.Engine {
 	if err := router.SetTrustedProxies([]string{"127.0.0.1", "::1"}); err != nil {
 		log.Fatal().Err(err).Msg("trusted proxies")
 	}
-	router.Use(middleware.HeaderKeamanan(), middleware.CORS(), middleware.BatasBody(16<<20))
+	router.Use(middleware.HeaderKeamanan(), middleware.CORS(), middleware.BatasBody(16<<20), middleware.Gzip())
 	router.GET("/health", func(c *gin.Context) { c.JSON(200, gin.H{"status": "ok"}) })
 
 	// Rate limit per IP: API umum longgar (beberapa komputer toko di VPS bisa berbagi satu IP publik),

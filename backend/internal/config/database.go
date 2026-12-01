@@ -21,8 +21,11 @@ func NewDatabase() (*sql.DB, error) {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 
-	db.SetMaxOpenConns(10)
-	db.SetMaxIdleConns(5)
+	// Beberapa komputer kasir/penjualan + polling layar pelanggan berjalan bersamaan: koneksi idle disimpan
+	// supaya request tidak perlu membuka koneksi MySQL baru (handshake) tiap kali.
+	db.SetMaxOpenConns(25)
+	db.SetMaxIdleConns(25)
+	db.SetConnMaxIdleTime(10 * time.Minute)
 	db.SetConnMaxLifetime(time.Hour)
 
 	if err := db.Ping(); err != nil {

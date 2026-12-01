@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -26,8 +27,8 @@ func (h *Handler) cariReturCustomer(c *gin.Context) {
 	query := `
 		SELECT pi.id, pi.nama_produk, pi.mobil, pi.merk, pi.harga_satuan, COALESCE(pi.barcode, ''), pj.created_at,
 		       pi.qty, ` + returSudah + `, pj.no_nota, COALESCE(cu.nama, 'Reguler'), pj.metode, pj.sisa_hutang
-		FROM penjualan_item pi
-		JOIN penjualan pj ON pj.id = pi.penjualan_id
+		FROM penjualan pj FORCE INDEX (idx_penjualan_waktu)
+		STRAIGHT_JOIN penjualan_item pi ON pi.penjualan_id = pj.id
 		LEFT JOIN customer cu ON cu.id = pj.customer_id
 		WHERE pj.store_id = ? AND pj.deleted_at IS NULL AND pj.status IN ('lunas', 'bon') AND pi.deleted_at IS NULL
 		  AND pi.qty > ` + returSudah
@@ -38,7 +39,9 @@ func (h *Handler) cariReturCustomer(c *gin.Context) {
 			OR pj.no_nota LIKE ? OR cu.nama LIKE ?)`
 		args = append(args, like, like, like, like, like, like)
 	}
-	rows, err := h.db.QueryContext(c, query+` ORDER BY pj.created_at DESC, pi.nama_produk LIMIT 100`, args...)
+	// Urut hanya per waktu supaya MySQL membaca nota dari yang terbaru lewat index dan berhenti di 100 baris
+	// (dengan urutan kedua di SQL, seluruh riwayat penjualan dibaca & diurutkan dulu). Nama barang diurut di Go.
+	rows, err := h.db.QueryContext(c, query+` ORDER BY pj.created_at DESC LIMIT 100`, args...)
 	if err != nil {
 		api.Error(c, err)
 		return
@@ -66,6 +69,13 @@ func (h *Handler) cariReturCustomer(c *gin.Context) {
 		api.Error(c, err)
 		return
 	}
+	sort.SliceStable(out, func(i, j int) bool {
+		wi, wj := out[i]["waktu"].(string), out[j]["waktu"].(string)
+		if wi != wj {
+			return wi > wj
+		}
+		return out[i]["nama"].(string) < out[j]["nama"].(string)
+	})
 	api.OK(c, out)
 }
 

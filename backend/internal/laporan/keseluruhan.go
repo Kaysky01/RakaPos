@@ -68,16 +68,27 @@ func (h *Handler) keseluruhan(c *gin.Context) {
 // nilaiStokKosong: uang yang dibutuhkan untuk memenuhi stok ideal, di luar barang yang sedang diorder.
 // Kekurangan x harga modal terakhir. Merk dalam satu kelompok berbagi stok ideal kelompoknya.
 func (h *Handler) nilaiStokKosong(c *gin.Context, katalogID, storeID string) (int64, error) {
+	// Stok, jumlah dipesan, dan modal terakhir dihitung sekali per tabel lalu di-join (bukan subquery per barang).
 	rows, err := h.db.QueryContext(c, `
 		SELECT pm.kelompok_id, pm.stok_ideal, COALESCE(km.stok_ideal, 0),
-		       (SELECT COALESCE(SUM(s.sisa), 0) FROM stok_masuk s WHERE s.produk_merk_id = pm.id AND s.store_id = ?),
-		       (SELECT COALESCE(SUM(oi.qty), 0) FROM order_item oi JOIN order_sales o ON o.id = oi.order_id
-		        WHERE oi.produk_merk_id = pm.id AND o.store_id = ? AND o.status = 'order'),
-		       COALESCE((SELECT s.harga_modal FROM stok_masuk s WHERE s.produk_merk_id = pm.id
-		                 ORDER BY s.tanggal_masuk DESC, s.created_at DESC LIMIT 1), 0)
+		       COALESCE(st.stok, 0), COALESCE(od.qty, 0), COALESCE(lb.harga_modal, 0)
 		FROM produk_merk pm
 		JOIN produk p ON p.id = pm.produk_id
 		LEFT JOIN kelompok_merk km ON km.id = pm.kelompok_id
+		LEFT JOIN (
+			SELECT s.produk_merk_id, SUM(s.sisa) AS stok FROM stok_masuk s WHERE s.store_id = ? GROUP BY s.produk_merk_id
+		) st ON st.produk_merk_id = pm.id
+		LEFT JOIN (
+			SELECT oi.produk_merk_id, SUM(oi.qty) AS qty FROM order_item oi JOIN order_sales o ON o.id = oi.order_id
+			WHERE o.store_id = ? AND o.status = 'order' GROUP BY oi.produk_merk_id
+		) od ON od.produk_merk_id = pm.id
+		LEFT JOIN (
+			SELECT produk_merk_id, harga_modal FROM (
+				SELECT s.produk_merk_id, s.harga_modal,
+				       ROW_NUMBER() OVER (PARTITION BY s.produk_merk_id ORDER BY s.tanggal_masuk DESC, s.created_at DESC) AS urut
+				FROM stok_masuk s
+			) t WHERE t.urut = 1
+		) lb ON lb.produk_merk_id = pm.id
 		WHERE p.store_id = ?`, storeID, storeID, katalogID)
 	if err != nil {
 		return 0, err

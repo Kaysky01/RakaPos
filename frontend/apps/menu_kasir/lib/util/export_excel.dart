@@ -11,16 +11,17 @@ Future<String> exportExcel({
   List<Object?>? footer,
 }) async {
   final excel = Excel.createExcel();
-  final sheetLama = excel.getDefaultSheet()!;
-  excel.rename(sheetLama, nama);
-  final sheet = excel[nama];
-  sheet.appendRow(header);
+  // Tulis langsung ke sheet bawaan tanpa rename: Excel.rename/delete di package excel 2.1.0 selalu gagal
+  // ("Cannot remove from an unmodifiable list") karena mencoba menghapus dari daftar file arsip yang tidak bisa diubah.
+  final sheet = excel[excel.getDefaultSheet()!];
+  // Selalu kirim salinan: appendRow mengubah list (membuang sel kosong di ujung), sehingga list const gagal.
+  sheet.appendRow([...header]);
   for (final r in rows) {
-    sheet.appendRow(r);
+    sheet.appendRow([...r]);
   }
   if (footer != null) {
     sheet.appendRow([]);
-    sheet.appendRow(footer);
+    sheet.appendRow([...footer]);
   }
 
   final now = DateTime.now();

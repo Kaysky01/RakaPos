@@ -18,6 +18,7 @@ import '../order/order_produk_screen.dart';
 import '../order/sudah_diorder_screen.dart';
 import '../pengaturan/pengaturan_screen.dart';
 import '../pengaturan/kode_harga_screen.dart';
+import '../pengaturan/setting_print_screen.dart';
 import '../providers/auth_provider.dart';
 import '../screens/belum_dibuat_screen.dart';
 import '../screens/login_screen.dart';
@@ -51,7 +52,8 @@ final goRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state, child) => AppShell(location: state.matchedLocation, child: child),
         routes: [
           GoRoute(path: '/pengaturan', pageBuilder: (_, __) => _page(const PengaturanScreen())),
-          GoRoute(path: '/setting-akun', pageBuilder: (_, __) => _page(const AkunScreen())),
+          GoRoute(path: '/setting-print', pageBuilder: (_, __) => _page(const SettingPrintScreen())),
+          GoRoute(path: '/setting-akun',pageBuilder: (_, __) => _page(const AkunScreen())),
           GoRoute(path: '/transaksi', pageBuilder: (_, __) => _page(const TransaksiScreen())),
           GoRoute(path: '/order-produk', pageBuilder: (_, __) => _page(const OrderProdukScreen())),
           GoRoute(path: '/sudah-diorder', pageBuilder: (_, __) => _page(const SudahDiorderScreen())),
@@ -88,7 +90,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
           for (final m in allMenu)
-            if (!const {'/pengaturan', '/setting-akun', '/transaksi', '/katalog', '/order-produk', '/sudah-diorder', '/nota-sales', '/karyawan', '/setting-kode', '/laporan', '/pembukuan', '/hutang-customer'}
+            if (!const {'/pengaturan', '/setting-print', '/setting-akun', '/transaksi', '/katalog', '/order-produk', '/sudah-diorder', '/nota-sales', '/karyawan', '/setting-kode', '/laporan', '/pembukuan', '/hutang-customer'}
                 .contains(m.path))
               GoRoute(path: m.path, pageBuilder: (_, __) => _page(BelumDibuatScreen(judul: m.label))),
         ],

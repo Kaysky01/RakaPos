@@ -142,28 +142,34 @@ func (h *Handler) tambahCustomer(c *gin.Context) {
 
 // itemJualSQL: satu baris per produk_merk dari katalog bersama; stok dan batch acuan hanya milik toko ini.
 // Batch acuan = FIFO berikutnya yang masih ada sisa, kalau habis pakai batch terakhir supaya kasir tetap melihat modal terakhir.
+// Barang dipilih & dibatasi (LIMIT) dulu di subquery x, baru stok/batch dihitung untuk barang yang tampil saja;
+// kalau dibalik, stok seluruh katalog ikut dihitung di setiap ketikan pencarian.
 const itemJualSQL = `
-	SELECT x.id, x.produk_id, x.nama, x.merk, x.kode, x.stok, x.harga_pasaran, x.harga_pasaran_tanggal,
-	       x.harga_bengkel, x.rak, x.note,
+	SELECT y.id, y.produk_id, y.nama, y.merk, y.kode, y.stok, y.harga_pasaran, y.harga_pasaran_tanggal,
+	       y.harga_bengkel, y.rak, y.note,
 	       b.barcode, b.harga_modal, b.tanggal_masuk
 	FROM (
-		SELECT pm.id, p.id AS produk_id, np.nama, m.nama AS merk, CONCAT(np.kode_barcode, m.kode_barcode) AS kode,
-		       pm.harga_pasaran, pm.harga_pasaran_tanggal, pm.harga_bengkel, pm.rak, p.note,
-		       (SELECT COALESCE(SUM(s.sisa), 0) FROM stok_masuk s WHERE s.produk_merk_id = pm.id AND s.store_id = ?) AS stok,
+		SELECT x.*,
+		       (SELECT COALESCE(SUM(s.sisa), 0) FROM stok_masuk s WHERE s.produk_merk_id = x.id AND s.store_id = ?) AS stok,
 		       COALESCE(
-		         (SELECT s.id FROM stok_masuk s WHERE s.produk_merk_id = pm.id AND s.store_id = ? AND s.sisa > 0
+		         (SELECT s.id FROM stok_masuk s WHERE s.produk_merk_id = x.id AND s.store_id = ? AND s.sisa > 0
 		          ORDER BY s.tanggal_masuk, s.created_at LIMIT 1),
-		         (SELECT s.id FROM stok_masuk s WHERE s.produk_merk_id = pm.id AND s.store_id = ?
+		         (SELECT s.id FROM stok_masuk s WHERE s.produk_merk_id = x.id AND s.store_id = ?
 		          ORDER BY s.tanggal_masuk DESC, s.created_at DESC LIMIT 1)) AS batch_id
-		FROM produk_merk pm
-		JOIN produk p ON p.id = pm.produk_id
-		JOIN nama_produk np ON np.id = p.nama_produk_id
-		JOIN merk m ON m.id = pm.merk_id
-		WHERE p.store_id = ? %s
-	) x
-	LEFT JOIN stok_masuk b ON b.id = x.batch_id
-	ORDER BY x.nama, x.merk
-	LIMIT %d`
+		FROM (
+			SELECT pm.id, p.id AS produk_id, np.nama, m.nama AS merk, CONCAT(np.kode_barcode, m.kode_barcode) AS kode,
+			       pm.harga_pasaran, pm.harga_pasaran_tanggal, pm.harga_bengkel, pm.rak, p.note
+			FROM produk_merk pm
+			JOIN produk p ON p.id = pm.produk_id
+			JOIN nama_produk np ON np.id = p.nama_produk_id
+			JOIN merk m ON m.id = pm.merk_id
+			WHERE p.store_id = ? %s
+			ORDER BY np.nama, m.nama
+			LIMIT %d
+		) x
+	) y
+	LEFT JOIN stok_masuk b ON b.id = y.batch_id
+	ORDER BY y.nama, y.merk`
 
 func (h *Handler) itemJual(ctx context.Context, storeID, tokoID, where string, limit int, args ...any) ([]gin.H, error) {
 	rows, err := h.db.QueryContext(ctx, fmt.Sprintf(itemJualSQL, where, limit), append([]any{tokoID, tokoID, tokoID, storeID}, args...)...)
@@ -171,11 +177,6 @@ func (h *Handler) itemJual(ctx context.Context, storeID, tokoID, where string, l
 		return nil, err
 	}
 	defer rows.Close()
-
-	mobil, err := katalog.MobilTeksMap(ctx, h.db, storeID)
-	if err != nil {
-		return nil, err
-	}
 	kode, err := katalog.LoadKodeModal(ctx, h.db, storeID)
 	if err != nil {
 		return nil, err
@@ -186,7 +187,7 @@ func (h *Handler) itemJual(ctx context.Context, storeID, tokoID, where string, l
 	}
 
 	out := []gin.H{}
-	var ids []string
+	var ids, produkIDs []string
 	for rows.Next() {
 		var id, produkID, nama, merk, kodeBarang string
 		var stok int
@@ -207,15 +208,24 @@ func (h *Handler) itemJual(ctx context.Context, storeID, tokoID, where string, l
 			modalKode = kode.Encode(modal.Int64, id)
 		}
 		out = append(out, gin.H{
-			"produk_merk_id": id, "nama": nama, "barcode": bc, "barcode_nota": katalog.BarcodeNota(bc, aturan), "merk": merk, "mobil": mobil[produkID],
+			"produk_merk_id": id, "nama": nama, "barcode": bc, "barcode_nota": katalog.BarcodeNota(bc, aturan), "merk": merk,
 			"stok": stok, "harga_pasaran": harga, "harga_pasaran_tanggal": tanggalOrNil(hargaTgl),
 			"modal_kode": modalKode, "modal_tanggal": tanggalOrNil(modalTgl),
 			"harga_bengkel": bengkel, "rak": nullStr(rak), "note": nullStr(note),
 		})
 		ids = append(ids, id)
+		produkIDs = append(produkIDs, produkID)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	rows.Close()
+	mobil, err := katalog.MobilTeksByProduk(ctx, h.db, produkIDs)
+	if err != nil {
+		return nil, err
+	}
+	for i, pid := range produkIDs {
+		out[i]["mobil"] = mobil[pid]
 	}
 	// Harga per mobil: acuan harga jual kasir selain harga pasaran.
 	hargaMobil, err := katalog.HargaMobilByIDs(ctx, h.db, ids)

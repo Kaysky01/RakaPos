@@ -8,6 +8,7 @@ import (
 	"math/rand"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/gin-gonic/gin"
@@ -56,6 +57,8 @@ func (k KodeModal) Encode(n int64, seed string) string {
 	return sisipAcak(EncodeKode(n, k.Peta), k.Peta, k.Acak, seed+"|"+strconv.FormatInt(n, 10))
 }
 
+var poolAcak = sync.Pool{New: func() any { return rand.New(rand.NewSource(1)) }}
+
 func sisipAcak(kode string, peta map[string]string, jumlah int, seed string) string {
 	if jumlah <= 0 || kode == "" {
 		return kode
@@ -77,7 +80,11 @@ func sisipAcak(kode string, peta map[string]string, jumlah int, seed string) str
 	}
 	f := fnv.New64a()
 	f.Write([]byte(seed))
-	rng := rand.New(rand.NewSource(int64(f.Sum64())))
+	// Generator dipakai ulang dari pool lalu di-Seed: urutan acaknya identik dengan rand.New(rand.NewSource(seed)),
+	// tapi tanpa alokasi ±5KB per kode (daftar ribuan barang jadi jauh lebih ringan).
+	rng := poolAcak.Get().(*rand.Rand)
+	defer poolAcak.Put(rng)
+	rng.Seed(int64(f.Sum64()))
 	out := []rune(kode)
 	for i := 0; i < jumlah; i++ {
 		pos := rng.Intn(len(out) + 1)

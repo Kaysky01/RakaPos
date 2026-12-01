@@ -219,3 +219,15 @@ func (a AturanBarcode) Pratinjau(produk, mobil, merk, sales string) string {
 // SubqueryMobilPertama: kode barcode mobil pertama di daftar mobil produk (alias tabel produk = p).
 const SubqueryMobilPertama = `COALESCE((SELECT mo.kode_barcode FROM produk_mobil x JOIN mobil mo ON mo.id = x.mobil_id
 	WHERE x.produk_id = p.id ORDER BY x.urutan, mo.nama LIMIT 1), '')`
+
+// JoinMobilPertama: sama dengan SubqueryMobilPertama tetapi dihitung sekali untuk seluruh katalog (ROW_NUMBER)
+// lalu di-join sebagai alias mp (mp.kode_barcode NULL kalau produk tanpa mobil). Untuk daftar panjang lebih cepat
+// daripada subquery per baris. Butuh satu argumen: id katalog (store_id mobil).
+const JoinMobilPertama = ` LEFT JOIN (
+		SELECT produk_id, kode_barcode FROM (
+			SELECT x.produk_id, mo.kode_barcode,
+			       ROW_NUMBER() OVER (PARTITION BY x.produk_id ORDER BY x.urutan, mo.nama) AS urut
+			FROM produk_mobil x JOIN mobil mo ON mo.id = x.mobil_id
+			WHERE mo.store_id = ?
+		) t WHERE t.urut = 1
+	) mp ON mp.produk_id = p.id `

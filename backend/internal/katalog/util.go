@@ -101,6 +101,93 @@ func MobilLabelMap(ctx context.Context, db *sql.DB, storeID string) (map[string]
 	return out, nil
 }
 
+// MobilTeksByProduk: teks mobil hanya untuk produk yang diminta. Jauh lebih ringan daripada MobilTeksMap
+// (yang memuat seluruh katalog) untuk daftar pendek seperti hasil pencarian penjualan.
+func MobilTeksByProduk(ctx context.Context, db *sql.DB, produkIDs []string) (map[string]string, error) {
+	out := map[string]string{}
+	unik := map[string]bool{}
+	var ids []string
+	for _, id := range produkIDs {
+		if !unik[id] {
+			unik[id] = true
+			ids = append(ids, id)
+		}
+	}
+	for len(ids) > 0 {
+		n := min(len(ids), 500)
+		bagian := ids[:n]
+		ids = ids[n:]
+		args := make([]any, len(bagian))
+		for i, id := range bagian {
+			args[i] = id
+		}
+		rows, err := db.QueryContext(ctx, `
+			SELECT pm.produk_id, mo.id, mo.nama, mo.nama_layar, mo.nama_barcode, pm.tahun_dari, pm.tahun_sampai, pm.tipe
+			FROM produk_mobil pm
+			JOIN mobil mo ON mo.id = pm.mobil_id
+			WHERE pm.produk_id IN (?`+strings.Repeat(",?", len(bagian)-1)+`)
+			ORDER BY pm.produk_id, pm.urutan`, args...)
+		if err != nil {
+			return nil, err
+		}
+		per := map[string][]mobilRow{}
+		for rows.Next() {
+			var produkID string
+			var m mobilRow
+			var dari, sampai sql.NullInt64
+			var tipe sql.NullString
+			if err := rows.Scan(&produkID, &m.MobilID, &m.Nama, &m.NamaLayar, &m.NamaBarcode, &dari, &sampai, &tipe); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			m.TahunDari = nullInt(dari)
+			m.TahunSampai = nullInt(sampai)
+			m.Tipe = nullStr(tipe)
+			per[produkID] = append(per[produkID], m)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+		for id, list := range per {
+			out[id] = mobilTeks(list)
+		}
+	}
+	return out, nil
+}
+
+// MobilTeksByProdukMerk: seperti MobilTeksByProduk, tetapi masukannya id produk_merk. Kunci hasil tetap id produk.
+func MobilTeksByProdukMerk(ctx context.Context, db *sql.DB, pmIDs []string) (map[string]string, error) {
+	if len(pmIDs) == 0 {
+		return map[string]string{}, nil
+	}
+	args := make([]any, len(pmIDs))
+	for i, id := range pmIDs {
+		args[i] = id
+	}
+	rows, err := db.QueryContext(ctx, `SELECT DISTINCT produk_id FROM produk_merk WHERE id IN (?`+
+		strings.Repeat(",?", len(pmIDs)-1)+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	var produkIDs []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		produkIDs = append(produkIDs, id)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	return MobilTeksByProduk(ctx, db, produkIDs)
+}
+
 // MobilTeksMap dipakai paket lain (penjualan) untuk teks mobil per produk.
 func MobilTeksMap(ctx context.Context, db *sql.DB, storeID string) (map[string]string, error) {
 	all, err := loadMobil(ctx, db, storeID)

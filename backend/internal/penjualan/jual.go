@@ -114,7 +114,12 @@ func (h *Handler) buatNota(c *gin.Context, kirim bool) {
 			return
 		}
 	}
-	mobil, err := katalog.MobilTeksMap(c, h.db, katalogID)
+	pmIDs := make([]string, 0, len(b.Items))
+	for _, it := range b.Items {
+		pmIDs = append(pmIDs, it.ProdukMerkID)
+	}
+	// Teks mobil hanya untuk barang di nota ini, bukan seluruh katalog.
+	mobil, err := katalog.MobilTeksByProdukMerk(c, h.db, pmIDs)
 	if err != nil {
 		api.Error(c, err)
 		return

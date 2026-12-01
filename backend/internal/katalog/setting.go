@@ -15,24 +15,38 @@ func (h *Handler) listHargaPasaran(c *gin.Context) {
 	storeID, tokoID := api.KatalogID(c), api.StoreID(c)
 	filter, args := cariProduk(strings.TrimSpace(c.Query("q")))
 	// Harga modal = modal tertinggi batch toko ini yang masih ada sisa; kalau sudah habis semua, modal tertinggi yang pernah masuk.
+	// Stok, nilai, modal acuan, dan rata-rata jual dihitung sekali per tabel (agregat/ROW_NUMBER) lalu di-join,
+	// bukan subquery per baris: dengan ribuan produk ini puluhan kali lebih cepat.
 	rows, err := h.db.QueryContext(c, `
 		SELECT pm.id, p.id, np.nama, m.nama, pm.harga_pasaran, pm.harga_pasaran_tanggal,
-		       COALESCE(ROUND(AVG(pi.harga_satuan)), 0), pm.harga_bengkel, pm.harga_pasaran_otomatis,
-		       COALESCE((SELECT s.harga_modal FROM stok_masuk s WHERE s.produk_merk_id = pm.id AND s.store_id = ?
-		                 ORDER BY s.sisa > 0 DESC, s.harga_modal DESC, s.tanggal_masuk DESC LIMIT 1), 0),
-		       (SELECT s.tanggal_masuk FROM stok_masuk s WHERE s.produk_merk_id = pm.id AND s.store_id = ?
-		        ORDER BY s.sisa > 0 DESC, s.harga_modal DESC, s.tanggal_masuk DESC LIMIT 1),
-		       (SELECT COALESCE(SUM(s.sisa), 0) FROM stok_masuk s WHERE s.produk_merk_id = pm.id AND s.store_id = ?),
-		       (SELECT COALESCE(SUM(s.sisa * s.harga_modal), 0) FROM stok_masuk s WHERE s.produk_merk_id = pm.id AND s.store_id = ?)
+		       COALESCE(rj.rata, 0), pm.harga_bengkel, pm.harga_pasaran_otomatis,
+		       COALESCE(mb.harga_modal, 0), mb.tanggal_masuk,
+		       COALESCE(st.stok, 0), COALESCE(st.nilai, 0)
 		FROM produk_merk pm
 		JOIN produk p ON p.id = pm.produk_id
 		JOIN nama_produk np ON np.id = p.nama_produk_id
 		JOIN merk m ON m.id = pm.merk_id
-		LEFT JOIN (penjualan_item pi JOIN penjualan pj ON pj.id = pi.penjualan_id AND pj.deleted_at IS NULL AND pj.status IN ('lunas', 'bon'))
-		       ON pi.produk_merk_id = pm.id AND pi.deleted_at IS NULL
+		LEFT JOIN (
+			SELECT produk_merk_id, harga_modal, tanggal_masuk FROM (
+				SELECT s.produk_merk_id, s.harga_modal, s.tanggal_masuk,
+				       ROW_NUMBER() OVER (PARTITION BY s.produk_merk_id
+				                          ORDER BY s.sisa > 0 DESC, s.harga_modal DESC, s.tanggal_masuk DESC) AS urut
+				FROM stok_masuk s WHERE s.store_id = ?
+			) t WHERE t.urut = 1
+		) mb ON mb.produk_merk_id = pm.id
+		LEFT JOIN (
+			SELECT s.produk_merk_id, SUM(s.sisa) AS stok, SUM(s.sisa * s.harga_modal) AS nilai
+			FROM stok_masuk s WHERE s.store_id = ? GROUP BY s.produk_merk_id
+		) st ON st.produk_merk_id = pm.id
+		LEFT JOIN (
+			SELECT pi.produk_merk_id, ROUND(AVG(pi.harga_satuan)) AS rata
+			FROM penjualan_item pi
+			JOIN penjualan pj ON pj.id = pi.penjualan_id AND pj.deleted_at IS NULL AND pj.status IN ('lunas', 'bon')
+			WHERE pi.deleted_at IS NULL AND pi.produk_merk_id IS NOT NULL
+			GROUP BY pi.produk_merk_id
+		) rj ON rj.produk_merk_id = pm.id
 		WHERE p.store_id = ?`+filter+`
-		GROUP BY pm.id
-		ORDER BY np.nama, m.nama`, append([]any{tokoID, tokoID, tokoID, tokoID, storeID}, args...)...)
+		ORDER BY np.nama, m.nama`, append([]any{tokoID, tokoID, storeID}, args...)...)
 	if err != nil {
 		api.Error(c, err)
 		return
@@ -96,34 +110,60 @@ func (h *Handler) listHargaPasaran(c *gin.Context) {
 func (h *Handler) listStokIdeal(c *gin.Context) {
 	storeID, tokoID := api.KatalogID(c), api.StoreID(c)
 	filter, args := cariProduk(strings.TrimSpace(c.Query("q")))
+	// Stok & modal batch terakhir dihitung sekali per tabel lalu di-join (bukan subquery per baris). st & mp ditulis
+	// sebagai CTE supaya dihitung sekali walau dipakai di dua bagian UNION.
 	rows, err := h.db.QueryContext(c, `
+		WITH st AS (
+			SELECT s.produk_merk_id, SUM(s.sisa) AS stok FROM stok_masuk s WHERE s.store_id = ? GROUP BY s.produk_merk_id
+		), mp AS (
+			SELECT produk_id, kode_barcode FROM (
+				SELECT x.produk_id, mo.kode_barcode,
+				       ROW_NUMBER() OVER (PARTITION BY x.produk_id ORDER BY x.urutan, mo.nama) AS urut
+				FROM produk_mobil x JOIN mobil mo ON mo.id = x.mobil_id
+				WHERE mo.store_id = ?
+			) t WHERE t.urut = 1
+		)
 		SELECT 'merk', pm.id, p.id, np.nama, m.nama, pm.stok_ideal, pm.stok_ideal_otomatis, pm.stok_ideal_tanggal,
-		       (SELECT s.harga_modal FROM stok_masuk s WHERE s.produk_merk_id = pm.id AND s.store_id = ?
-		        ORDER BY s.tanggal_masuk DESC, s.created_at DESC LIMIT 1),
-		       (SELECT COALESCE(SUM(s.sisa), 0) FROM stok_masuk s WHERE s.produk_merk_id = pm.id AND s.store_id = ?),
-		       np.kode_barcode, `+SubqueryMobilPertama+`, m.kode_barcode, COALESCE(pm.rak, '')
+		       lb.harga_modal, COALESCE(st.stok, 0),
+		       np.kode_barcode, COALESCE(mp.kode_barcode, ''), m.kode_barcode, COALESCE(pm.rak, '')
 		FROM produk_merk pm
 		JOIN produk p ON p.id = pm.produk_id
 		JOIN nama_produk np ON np.id = p.nama_produk_id
 		JOIN merk m ON m.id = pm.merk_id
+		LEFT JOIN mp ON mp.produk_id = p.id
+		LEFT JOIN st ON st.produk_merk_id = pm.id
+		LEFT JOIN (
+			SELECT produk_merk_id, harga_modal FROM (
+				SELECT s.produk_merk_id, s.harga_modal,
+				       ROW_NUMBER() OVER (PARTITION BY s.produk_merk_id ORDER BY s.tanggal_masuk DESC, s.created_at DESC) AS urut
+				FROM stok_masuk s WHERE s.store_id = ?
+			) t WHERE t.urut = 1
+		) lb ON lb.produk_merk_id = pm.id
 		WHERE pm.kelompok_id IS NULL AND p.store_id = ?`+filter+`
 		UNION ALL
 		SELECT 'kelompok', k.id, p.id, np.nama,
 		       CONCAT(k.nama, ': ', GROUP_CONCAT(m.nama ORDER BY m.nama SEPARATOR ', ')), k.stok_ideal, k.stok_ideal_otomatis,
 		       k.stok_ideal_tanggal,
-		       (SELECT s.harga_modal FROM stok_masuk s JOIN produk_merk x ON x.id = s.produk_merk_id
-		        WHERE x.kelompok_id = k.id AND s.store_id = ? ORDER BY s.tanggal_masuk DESC, s.created_at DESC LIMIT 1),
-		       (SELECT COALESCE(SUM(s.sisa), 0) FROM stok_masuk s
-		        JOIN produk_merk x ON x.id = s.produk_merk_id WHERE x.kelompok_id = k.id AND s.store_id = ?),
-		       np.kode_barcode, `+SubqueryMobilPertama+`, '', COALESCE(GROUP_CONCAT(DISTINCT pm.rak ORDER BY pm.rak SEPARATOR ','), '')
+		       MAX(lk.harga_modal), COALESCE(SUM(st.stok), 0),
+		       np.kode_barcode, COALESCE(MAX(mp.kode_barcode), ''), '', COALESCE(GROUP_CONCAT(DISTINCT pm.rak ORDER BY pm.rak SEPARATOR ','), '')
 		FROM kelompok_merk k
 		JOIN produk p ON p.id = k.produk_id
 		JOIN nama_produk np ON np.id = p.nama_produk_id
 		JOIN produk_merk pm ON pm.kelompok_id = k.id
 		JOIN merk m ON m.id = pm.merk_id
+		LEFT JOIN mp ON mp.produk_id = p.id
+		LEFT JOIN st ON st.produk_merk_id = pm.id
+		LEFT JOIN (
+			SELECT kelompok_id, harga_modal FROM (
+				SELECT x.kelompok_id, s.harga_modal,
+				       ROW_NUMBER() OVER (PARTITION BY x.kelompok_id ORDER BY s.tanggal_masuk DESC, s.created_at DESC) AS urut
+				FROM stok_masuk s JOIN produk_merk x ON x.id = s.produk_merk_id
+				WHERE x.kelompok_id IS NOT NULL AND s.store_id = ?
+			) t WHERE t.urut = 1
+		) lk ON lk.kelompok_id = k.id
 		WHERE p.store_id = ?`+filter+`
 		GROUP BY k.id
-		ORDER BY 4, 5`, append(append(append([]any{tokoID, tokoID, storeID}, args...), tokoID, tokoID, storeID), args...)...)
+		ORDER BY 4, 5`, append(append(append([]any{tokoID, storeID, tokoID, storeID}, args...), tokoID, storeID), args...)...)
 	if err != nil {
 		api.Error(c, err)
 		return

@@ -86,7 +86,7 @@ class ApiService {
     _dio.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) async {
         options.baseUrl = baseUrl;
-        final token = await _storage.read(key: tokenKey);
+        final token = await getToken();
         if (token != null) options.headers['Authorization'] = 'Bearer $token';
         handler.next(options);
       },
@@ -105,7 +105,7 @@ class ApiService {
   Future<LoginResponse> login(String username, String password) async {
     final data = await post('/auth/login', {'username': username, 'password': password, 'aplikasi': aplikasi.name});
     final resp = LoginResponse.fromJson(data as Map<String, dynamic>);
-    await _storage.write(key: tokenKey, value: resp.token);
+    await _simpanToken(resp.token);
     return resp;
   }
 
@@ -114,16 +114,37 @@ class ApiService {
     return UserResponse.fromJson(data as Map<String, dynamic>);
   }
 
-  Future<void> logout() => _storage.delete(key: tokenKey);
+  Future<void> logout() async {
+    _token = null;
+    _tokenDimuat = true;
+    await _storage.delete(key: tokenKey);
+  }
 
   /// Ganti password sendiri. Server mencabut semua sesi lama akun ini dan memberi token baru untuk perangkat ini.
   Future<void> gantiPassword(String lama, String baru) async {
     final data = await put('/auth/password', {'lama': lama, 'baru': baru});
     final token = (data as Map<String, dynamic>?)?['token'] as String?;
-    if (token != null && token.isNotEmpty) await _storage.write(key: tokenKey, value: token);
+    if (token != null && token.isNotEmpty) await _simpanToken(token);
   }
 
-  Future<String?> getToken() => _storage.read(key: tokenKey);
+  // Token disimpan di memori setelah dibaca sekali: membaca secure storage Windows (DPAPI + file) di setiap
+  // request memperlambat semua layar, apalagi polling Kasir/Layar Pelanggan tiap 1-2 detik.
+  static String? _token;
+  static bool _tokenDimuat = false;
+
+  Future<String?> getToken() async {
+    if (!_tokenDimuat) {
+      _token = await _storage.read(key: tokenKey);
+      _tokenDimuat = true;
+    }
+    return _token;
+  }
+
+  Future<void> _simpanToken(String token) async {
+    _token = token;
+    _tokenDimuat = true;
+    await _storage.write(key: tokenKey, value: token);
+  }
 
   Map<String, dynamic>? _clean(Map<String, dynamic>? q) {
     if (q == null) return null;

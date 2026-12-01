@@ -139,35 +139,141 @@ String barcodeTerbaca(String kode) => kode.length >= 8 && !kode.contains(' ')
     ? '${kode.substring(0, kode.length - 4)} ${kode.substring(kode.length - 4)}'
     : kode;
 
-/// Label barcode 60 x 30 mm, satu halaman per label. Urutan (PDF hal. 54): nama produk, kode barcode, barcode,
-/// nama mobil. No rak tidak dicetak.
-Future<void> cetakLabel(List<LabelBarcode> labels) async {
-  const format = PdfPageFormat(60 * PdfPageFormat.mm, 30 * PdfPageFormat.mm, marginAll: 2 * PdfPageFormat.mm);
+/// Kalibrasi stiker barcode untuk printer di komputer ini. Semua ukuran dalam mm.
+class KalibrasiLabel {
+  final double lebar;
+  final double tinggi;
+
+  /// Geser isi stiker: positif = ke kanan / ke bawah.
+  final double geserX;
+  final double geserY;
+
+  /// Jarak kosong di tepi stiker.
+  final double tepi;
+
+  /// Skala tulisan (1 = normal).
+  final double skalaTulisan;
+
+  /// Putar 180° untuk printer yang mengeluarkan stiker terbalik.
+  final bool putar;
+
+  const KalibrasiLabel({
+    this.lebar = 60,
+    this.tinggi = 30,
+    this.geserX = 0,
+    this.geserY = 0,
+    this.tepi = 2,
+    this.skalaTulisan = 1,
+    this.putar = false,
+  });
+
+  static const bawaan = KalibrasiLabel();
+
+  factory KalibrasiLabel.fromJson(Map<String, dynamic> j) {
+    double d(String k, double awal) => (j[k] as num?)?.toDouble() ?? awal;
+    return KalibrasiLabel(
+      lebar: d('lebar', 60).clamp(20, 120),
+      tinggi: d('tinggi', 30).clamp(10, 100),
+      geserX: d('geser_x', 0).clamp(-10, 10),
+      geserY: d('geser_y', 0).clamp(-10, 10),
+      tepi: d('tepi', 2).clamp(0, 10),
+      skalaTulisan: d('skala_tulisan', 1).clamp(0.5, 2),
+      putar: j['putar'] as bool? ?? false,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'lebar': lebar,
+        'tinggi': tinggi,
+        'geser_x': geserX,
+        'geser_y': geserY,
+        'tepi': tepi,
+        'skala_tulisan': skalaTulisan,
+        'putar': putar,
+      };
+
+  PdfPageFormat get format => PdfPageFormat(lebar * PdfPageFormat.mm, tinggi * PdfPageFormat.mm, marginAll: 0);
+}
+
+/// PDF stiker barcode, satu halaman per stiker, sesuai kalibrasi. Urutan (PDF hal. 54): nama produk, kode barcode,
+/// barcode, nama mobil. No rak tidak dicetak. [tes] menambahkan bingkai dan tanda tengah untuk mengecek posisi.
+Future<Uint8List> pdfLabel(List<LabelBarcode> labels, KalibrasiLabel k, {bool tes = false}) async {
+  const mm = PdfPageFormat.mm;
+  final s = k.skalaTulisan;
+  // Geser dibuat lewat jarak tepi: kanan +x → tepi kiri bertambah, tepi kanan berkurang (minimal 0).
+  double tepi(double v) => v < 0 ? 0 : v * mm;
+  final padding = pw.EdgeInsets.fromLTRB(
+    tepi(k.tepi + k.geserX),
+    tepi(k.tepi + k.geserY),
+    tepi(k.tepi - k.geserX),
+    tepi(k.tepi - k.geserY),
+  );
+
+  pw.Widget isi(LabelBarcode l) => pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.center,
+        children: [
+          pw.Text('${l.nama} ${l.merk}',
+              maxLines: 1, style: pw.TextStyle(fontSize: 7.5 * s, fontWeight: pw.FontWeight.bold)),
+          pw.SizedBox(height: 1),
+          pw.Text(barcodeTerbaca(l.barcode), maxLines: 1, style: pw.TextStyle(fontSize: 6.5 * s, letterSpacing: 0.5)),
+          pw.SizedBox(height: 1),
+          pw.Expanded(
+            child: pw.BarcodeWidget(barcode: pw.Barcode.code128(), data: l.barcode, drawText: false),
+          ),
+          if (l.mobil.isNotEmpty) ...[
+            pw.SizedBox(height: 1),
+            pw.Text(l.mobil, maxLines: 1, style: pw.TextStyle(fontSize: 6 * s)),
+          ],
+        ],
+      );
+
+  pw.Widget halaman(LabelBarcode l) {
+    pw.Widget w = pw.Padding(padding: padding, child: isi(l));
+    if (tes) {
+      w = pw.Stack(children: [
+        // Bingkai tepat di tepi stiker dan garis tengah: harus pas dengan kertas setelah dikalibrasi.
+        pw.Positioned.fill(
+          child: pw.Container(decoration: pw.BoxDecoration(border: pw.Border.all(width: 0.6))),
+        ),
+        pw.Positioned.fill(
+          child: pw.Center(child: pw.Container(width: 3 * mm, height: 0.4, color: PdfColors.black)),
+        ),
+        pw.Positioned.fill(child: w),
+      ]);
+    }
+    if (k.putar) w = pw.Transform.rotateBox(angle: 3.141592653589793, child: w);
+    return pw.SizedBox(width: k.lebar * mm, height: k.tinggi * mm, child: w);
+  }
+
   final doc = pw.Document();
   for (final l in labels) {
     for (var i = 0; i < l.jumlah; i++) {
-      doc.addPage(pw.Page(
-        pageFormat: format,
-        build: (_) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.center,
-          children: [
-            pw.Text('${l.nama} ${l.merk}',
-                maxLines: 1, style: pw.TextStyle(fontSize: 7.5, fontWeight: pw.FontWeight.bold)),
-            pw.SizedBox(height: 1),
-            pw.Text(barcodeTerbaca(l.barcode), maxLines: 1, style: const pw.TextStyle(fontSize: 6.5, letterSpacing: 0.5)),
-            pw.SizedBox(height: 1),
-            pw.Expanded(
-              child: pw.BarcodeWidget(barcode: pw.Barcode.code128(), data: l.barcode, drawText: false),
-            ),
-            pw.SizedBox(height: 1),
-            pw.Text(l.mobil, maxLines: 1, style: const pw.TextStyle(fontSize: 6)),
-          ],
-        ),
-      ));
+      doc.addPage(pw.Page(pageFormat: k.format, build: (_) => halaman(l)));
     }
   }
-  if (doc.document.pdfPageList.pages.isEmpty) return;
-  await _cetak(await doc.save(), nama: 'Label barcode', format: format, printer: Perangkat.printerLabel());
+  return doc.save();
+}
+
+/// Contoh stiker untuk cetak tes dan pratinjau kalibrasi.
+const labelContoh = LabelBarcode(
+  nama: 'Kampas Rem Depan',
+  merk: 'Aspira',
+  mobil: 'SGR 10, AVZ',
+  barcode: 'KY4H4J88J57',
+  jumlah: 1,
+);
+
+/// Cetak stiker barcode memakai kalibrasi komputer ini.
+Future<void> cetakLabel(List<LabelBarcode> labels) async {
+  if (labels.every((l) => l.jumlah <= 0)) return;
+  final k = await Perangkat.kalibrasiLabel();
+  await _cetak(await pdfLabel(labels, k), nama: 'Label barcode', format: k.format, printer: Perangkat.printerLabel());
+}
+
+/// Cetak satu stiker tes (bingkai di tepi stiker) untuk mengecek kalibrasi.
+Future<void> cetakTesLabel(KalibrasiLabel k) async {
+  await _cetak(await pdfLabel(const [labelContoh], k, tes: true),
+      nama: 'Tes label barcode', format: k.format, printer: Perangkat.printerLabel());
 }
 
 /// Daftar nama printer Windows untuk dipilih.

@@ -38,20 +38,23 @@ func (h *Handler) loadMerkAgg(ctx context.Context, katalogID, tokoID string, gab
 		syaratStok, argStok = "s.store_id IN ("+api.TokoKelompokSQL+")", katalogID
 	}
 	filter, args := cariProduk(q)
+	// Stok per merk dijumlah sekali di subquery st (bukan GROUP BY setelah join semua batch), dan kode mobil
+	// pertama di-join (mp) alih-alih subquery per baris: daftar ribuan produk jadi beberapa kali lebih cepat.
 	rows, err := h.db.QueryContext(ctx, `
-		SELECT p.id, np.nama, np.kode_barcode, `+SubqueryMobilPertama+`, pm.id, m.nama, m.kode_barcode, pm.kelompok_id, km.nama,
+		SELECT p.id, np.nama, np.kode_barcode, COALESCE(mp.kode_barcode, ''), pm.id, m.nama, m.kode_barcode, pm.kelompok_id, km.nama,
 		       COALESCE(pm.stok_ideal, 0), COALESCE(km.stok_ideal, 0), pm.rak,
-		       COALESCE(SUM(s.sisa), 0), COALESCE(SUM(s.sisa * s.harga_modal), 0),
-		       GROUP_CONCAT(DISTINCT s.rak)
+		       COALESCE(st.stok, 0), COALESCE(st.nilai, 0), st.rak
 		FROM produk p
-		JOIN nama_produk np ON np.id = p.nama_produk_id
+		JOIN nama_produk np ON np.id = p.nama_produk_id`+JoinMobilPertama+`
 		LEFT JOIN produk_merk pm ON pm.produk_id = p.id
 		LEFT JOIN merk m ON m.id = pm.merk_id
 		LEFT JOIN kelompok_merk km ON km.id = pm.kelompok_id
-		LEFT JOIN stok_masuk s ON s.produk_merk_id = pm.id AND `+syaratStok+`
+		LEFT JOIN (
+			SELECT s.produk_merk_id, SUM(s.sisa) AS stok, SUM(s.sisa * s.harga_modal) AS nilai, GROUP_CONCAT(DISTINCT s.rak) AS rak
+			FROM stok_masuk s WHERE `+syaratStok+` GROUP BY s.produk_merk_id
+		) st ON st.produk_merk_id = pm.id
 		WHERE p.store_id = ?`+filter+`
-		GROUP BY p.id, pm.id
-		ORDER BY np.nama, p.id, m.nama`, append([]any{argStok, katalogID}, args...)...)
+		ORDER BY np.nama, p.id, m.nama`, append([]any{katalogID, argStok, katalogID}, args...)...)
 	if err != nil {
 		return nil, err
 	}

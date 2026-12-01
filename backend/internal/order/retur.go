@@ -41,12 +41,8 @@ func (h *Handler) cariRetur(c *gin.Context) {
 		return
 	}
 	defer rows.Close()
-	mobil, err := katalog.MobilTeksMap(c, h.db, api.KatalogID(c))
-	if err != nil {
-		api.Error(c, err)
-		return
-	}
 	out := []gin.H{}
+	var produkIDs []string
 	for rows.Next() {
 		var id, produkID, nama, merk, barcode, sales string
 		var harga, notaSisa int64
@@ -58,10 +54,24 @@ func (h *Handler) cariRetur(c *gin.Context) {
 			return
 		}
 		out = append(out, gin.H{
-			"stok_masuk_id": id, "nama": nama, "mobil": mobil[produkID], "merk": merk, "harga_satuan": harga,
+			"stok_masuk_id": id, "nama": nama, "merk": merk, "harga_satuan": harga,
 			"barcode": barcode, "sales": sales, "tanggal_masuk": tgl.Format("2006-01-02"), "sisa": sisa,
 			"nota_sales_id": nullS(notaID), "no_nota": nullS(noNota), "nota_sisa": notaSisa,
 		})
+		produkIDs = append(produkIDs, produkID)
+	}
+	if err := rows.Err(); err != nil {
+		api.Error(c, err)
+		return
+	}
+	rows.Close()
+	mobil, err := katalog.MobilTeksByProduk(c, h.db, produkIDs)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	for i, pid := range produkIDs {
+		out[i]["mobil"] = mobil[pid]
 	}
 	api.OK(c, out)
 }

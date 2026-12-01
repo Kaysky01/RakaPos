@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,6 +24,20 @@ class Perangkat {
   static Future<String?> printerLabel() => _storage.read(key: 'printer_label');
   static Future<void> setPrinterLabel(String? nama) =>
       nama == null ? _storage.delete(key: 'printer_label') : _storage.write(key: 'printer_label', value: nama);
+
+  /// Kalibrasi stiker barcode (ukuran, geser posisi, tulisan) untuk printer barcode komputer ini.
+  static Future<KalibrasiLabel> kalibrasiLabel() async {
+    final s = await _storage.read(key: 'kalibrasi_label');
+    if (s == null) return KalibrasiLabel.bawaan;
+    try {
+      return KalibrasiLabel.fromJson(jsonDecode(s) as Map<String, dynamic>);
+    } catch (_) {
+      return KalibrasiLabel.bawaan;
+    }
+  }
+
+  static Future<void> setKalibrasiLabel(KalibrasiLabel k) =>
+      _storage.write(key: 'kalibrasi_label', value: jsonEncode(k.toJson()));
 }
 
 final terminalProvider = StateNotifierProvider<TerminalNotifier, String>((ref) => TerminalNotifier());
