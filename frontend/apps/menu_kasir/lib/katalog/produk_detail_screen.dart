@@ -354,7 +354,6 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
                           m.hargaPasaran == 0 ? '-' : rupiah(m.hargaPasaran),
                           sub: m.hargaPasaranTanggal == null ? null : tanggal(m.hargaPasaranTanggal),
                         ),
-                        _Info('Harga Bengkel', m.hargaBengkel == 0 ? '-' : rupiah(m.hargaBengkel)),
                         _Info(
                           'Harga per Mobil',
                           m.hargaMobil.isEmpty ? '-' : m.hargaMobil.map((h) => '${h.mobil} ${rupiah(h.harga)}').join('  ·  '),

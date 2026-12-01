@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../laporan/ui.dart';
+import '../penjualan/penjualan_dialogs.dart' show PilihKategoriCustomer;
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../util/format.dart';
@@ -194,6 +195,7 @@ class _FormCustomerState extends State<_FormCustomer> {
   late final _alamat = TextEditingController(text: widget.customer?['alamat'] as String?);
   late final _telp = TextEditingController(text: widget.customer?['telp'] as String?);
   late final _catatan = TextEditingController(text: widget.customer?['catatan'] as String?);
+  late String _kategori = widget.customer?['kategori'] as String? ?? 'umum';
   bool _loading = false;
 
   bool get _edit => widget.customer != null;
@@ -212,7 +214,13 @@ class _FormCustomerState extends State<_FormCustomer> {
       return;
     }
     setState(() => _loading = true);
-    final body = {'nama': _nama.text.trim(), 'alamat': _alamat.text, 'telp': _telp.text, 'catatan': _catatan.text};
+    final body = {
+      'nama': _nama.text.trim(),
+      'alamat': _alamat.text,
+      'telp': _telp.text,
+      'catatan': _catatan.text,
+      'kategori': _kategori,
+    };
     try {
       if (_edit) {
         await widget.api.put('/customer/${widget.customer!['id']}', body);
@@ -240,6 +248,10 @@ class _FormCustomerState extends State<_FormCustomer> {
           FieldBaris(label: 'Nama', child: TextField(controller: _nama, autofocus: true, textCapitalization: TextCapitalization.words)),
           FieldBaris(label: 'Alamat', child: TextField(controller: _alamat)),
           FieldBaris(label: 'No Telp', child: TextField(controller: _telp, keyboardType: TextInputType.phone)),
+          FieldBaris(
+            label: 'Kategori',
+            child: PilihKategoriCustomer(nilai: _kategori, onUbah: (k) => setState(() => _kategori = k)),
+          ),
           FieldBaris(label: 'Catatan', child: TextField(controller: _catatan, maxLines: 2, minLines: 1)),
         ],
       ),

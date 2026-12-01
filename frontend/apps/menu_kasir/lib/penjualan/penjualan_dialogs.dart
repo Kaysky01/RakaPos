@@ -497,6 +497,7 @@ class _TambahCustomerDialogState extends State<_TambahCustomerDialog> {
   final _alamat = TextEditingController();
   final _telp = TextEditingController();
   final _catatan = TextEditingController();
+  String _kategori = 'umum';
   bool _loading = false;
 
   @override
@@ -521,6 +522,7 @@ class _TambahCustomerDialogState extends State<_TambahCustomerDialog> {
         'alamat': _isi(_alamat),
         'telp': _isi(_telp),
         'catatan': _isi(_catatan),
+        'kategori': _kategori,
       });
       if (mounted) Navigator.pop(context, Customer.fromJson(data as Map<String, dynamic>));
     } catch (e) {
@@ -543,6 +545,10 @@ class _TambahCustomerDialogState extends State<_TambahCustomerDialog> {
           FieldBaris(label: 'Nama', child: TextField(controller: _nama, autofocus: true)),
           FieldBaris(label: 'Alamat', child: TextField(controller: _alamat)),
           FieldBaris(label: 'No Telp', child: TextField(controller: _telp, keyboardType: TextInputType.phone)),
+          FieldBaris(
+            label: 'Kategori',
+            child: PilihKategoriCustomer(nilai: _kategori, onUbah: (k) => setState(() => _kategori = k)),
+          ),
           FieldBaris(label: 'Catatan', child: TextField(controller: _catatan, maxLines: 2)),
         ],
       ),
@@ -656,4 +662,26 @@ Future<void> detailItemDialog(BuildContext context, ItemJual it, {required bool 
       actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Tutup'))],
     ),
   );
+}
+
+/// Pilihan kategori customer: Umum / Bengkel / Toko.
+class PilihKategoriCustomer extends StatelessWidget {
+  final String nilai;
+  final ValueChanged<String> onUbah;
+
+  const PilihKategoriCustomer({super.key, required this.nilai, required this.onUbah});
+
+  @override
+  Widget build(BuildContext context) {
+    return SegmentedButton<String>(
+      showSelectedIcon: false,
+      segments: const [
+        ButtonSegment(value: 'umum', label: Text('Umum'), icon: Icon(Icons.person_outline, size: 16)),
+        ButtonSegment(value: 'bengkel', label: Text('Bengkel'), icon: Icon(Icons.build_outlined, size: 16)),
+        ButtonSegment(value: 'toko', label: Text('Toko'), icon: Icon(Icons.storefront_outlined, size: 16)),
+      ],
+      selected: {nilai},
+      onSelectionChanged: (s) => onUbah(s.first),
+    );
+  }
 }

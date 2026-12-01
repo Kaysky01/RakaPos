@@ -67,6 +67,9 @@ class Customer {
   final String? telp;
   final String? catatan;
 
+  /// umum / bengkel / toko.
+  final String kategori;
+
   const Customer({
     required this.id,
     required this.nama,
@@ -74,6 +77,7 @@ class Customer {
     this.alamat,
     this.telp,
     this.catatan,
+    this.kategori = 'umum',
   });
 
   factory Customer.fromJson(Map<String, dynamic> j) => Customer(
@@ -83,6 +87,7 @@ class Customer {
         alamat: j['alamat'] as String?,
         telp: j['telp'] as String?,
         catatan: j['catatan'] as String?,
+        kategori: j['kategori'] as String? ?? 'umum',
       );
 }
 
@@ -163,3 +168,10 @@ class Keranjang {
         keterangan: keterangan ?? this.keterangan,
       );
 }
+
+/// Label kategori customer: umum → Umum, bengkel → Bengkel, toko → Toko.
+String labelKategoriCustomer(String? k) => switch (k) {
+      'bengkel' => 'Bengkel',
+      'toko' => 'Toko',
+      _ => 'Umum',
+    };

@@ -21,6 +21,10 @@ class Perangkat {
   static Future<double> zoom() async => double.tryParse(await _storage.read(key: 'zoom') ?? '') ?? 1;
   static Future<void> setZoom(double z) => _storage.write(key: 'zoom', value: '$z');
 
+  /// Mode gelap layar penjualan (per komputer).
+  static Future<bool> modeGelap() async => await _storage.read(key: 'mode_gelap') == '1';
+  static Future<void> setModeGelap(bool gelap) => _storage.write(key: 'mode_gelap', value: gelap ? '1' : '0');
+
   static Future<String?> printerLabel() => _storage.read(key: 'printer_label');
   static Future<void> setPrinterLabel(String? nama) =>
       nama == null ? _storage.delete(key: 'printer_label') : _storage.write(key: 'printer_label', value: nama);

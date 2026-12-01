@@ -6,10 +6,10 @@ import 'package:flutter/services.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../util/cetak.dart';
-import '../util/export_excel.dart';
 import '../util/format.dart';
 import '../widgets/app_table.dart';
 import '../widgets/dialogs.dart';
+import 'template_import.dart';
 import 'ui.dart';
 
 /// Kolom template import (urutan dipakai kalau file tidak punya baris judul yang dikenali).
@@ -25,16 +25,8 @@ const _alias = {
   'harga modal': 'Modal', 'rak': 'No Rak', 'barcode': 'Kode Barcode', 'catatan': 'Note', 'keterangan': 'Note',
 };
 
-/// Download template Excel import katalog ke folder Downloads.
-Future<String> unduhTemplateImport() => exportExcel(
-      nama: 'Template Import Katalog',
-      header: _kolom,
-      rows: const [
-        ['Kampas Rem', 'Sigra, Avanza', '10-15, 12', 'RCA', 7, 'Andika', 45000, 80000, 10, '', '323235', 'A1', 'Depan'],
-        ['Lampu', 'Inova', '', 'YB', 5, 'KTB', 30000, '', '', '', '', 'EW', ''],
-        ['Filter Oli', 'Avanza', '2012-2018', '', '', '', '', '', '', '', '', '', 'Belum ada stok'],
-      ],
-    );
+/// Download template Excel import katalog (berwarna, bertabel, dengan sheet Panduan) ke folder Downloads.
+Future<String> unduhTemplateImport() => unduhTemplateImportRapi();
 
 class _Baris {
   final String namaProduk, mobil, tahunMobil, merk, sales, rak, kodeBarcode, sku, note;
@@ -98,11 +90,25 @@ List<_Baris> _baca(List<int> bytes) {
   if (rows.isEmpty) return [];
 
   String normal(String s) => s.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
-  final judul = rows.first.map((c) {
-    final n = normal(_teks(c));
-    return normal(_alias[n] ?? n);
-  }).toList();
-  final adaJudul = judul.contains('nama produk');
+  List<String> judulBaris(List<Data?> r) => r.map((c) {
+        final n = normal(_teks(c));
+        return normal(_alias[n] ?? n);
+      }).toList();
+  // Baris judul kolom dicari di 10 baris pertama: template baru punya judul & pita grup di atasnya.
+  // Dipilih baris yang paling banyak cocok dengan nama kolom (pita grup "PRODUK" juga cocok ke Nama Produk).
+  final dikenal = {for (final k in _kolom) normal(k)};
+  var barisJudul = -1, skorTerbaik = 0;
+  for (var i = 0; i < rows.length && i < 10; i++) {
+    final j = judulBaris(rows[i]);
+    if (!j.contains('nama produk')) continue;
+    final skor = j.where(dikenal.contains).length;
+    if (skor > skorTerbaik) {
+      barisJudul = i;
+      skorTerbaik = skor;
+    }
+  }
+  final adaJudul = barisJudul >= 0;
+  final judul = adaJudul ? judulBaris(rows[barisJudul]) : const <String>[];
   int posisi(String nama) => adaJudul ? judul.indexOf(normal(nama)) : _kolom.indexOf(nama);
 
   final idx = {for (final k in _kolom) k: posisi(k)};
@@ -112,7 +118,7 @@ List<_Baris> _baca(List<int> bytes) {
   }
 
   final out = <_Baris>[];
-  for (final r in rows.skip(adaJudul ? 1 : 0)) {
+  for (final r in rows.skip(adaJudul ? barisJudul + 1 : 0)) {
     final nama = _teks(sel(r, 'Nama Produk'));
     if (nama.isEmpty && r.every((c) => _teks(c).isEmpty)) continue; // baris kosong
     out.add(_Baris(
@@ -133,6 +139,10 @@ List<_Baris> _baca(List<int> bytes) {
   }
   return out;
 }
+
+/// Untuk tes: nama produk yang terbaca dari file import.
+@visibleForTesting
+List<String> namaTerbacaImport(List<int> bytes) => [for (final b in _baca(bytes)) b.namaProduk];
 
 /// Pilih file Excel → "Input barang & Cetak Barcode" → konfirmasi → masuk katalog/stok & cetak → "Lokasi Barang" → Selesai.
 /// Mengembalikan true kalau ada data yang masuk.

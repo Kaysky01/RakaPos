@@ -5,6 +5,7 @@ import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../util/format.dart';
 import '../widgets/dialogs.dart';
+import 'harga_per_mobil.dart';
 import 'models.dart';
 import 'ui.dart';
 
@@ -377,25 +378,14 @@ class _DialogMerkState extends _FormState<_DialogMerk> {
   List<String> _rakList = const [];
   MasterItem? _merk;
   late final _pasaran = ctrlAngka(widget.merk?.hargaPasaran ?? 0, rupiah: true);
-  late final _bengkel = ctrlAngka(widget.merk?.hargaBengkel ?? 0, rupiah: true);
   late final _ideal = ctrlAngka(widget.merk?.stokIdeal ?? 0);
   late final _sku = TextEditingController(text: widget.merk?.sku);
   late final _rak = TextEditingController(text: widget.merk?.rak);
   late bool _idealOtomatis = widget.merk?.stokIdealOtomatis ?? true;
   late bool _pasaranOtomatis = widget.merk?.hargaPasaranOtomatis ?? false;
 
-  /// Satu isian per mobil (mobil yang sama dengan tahun berbeda memakai satu harga).
-  late final Map<String, (String, TextEditingController)> _hargaMobil = {
-    for (final mo in widget.mobil)
-      if (mo.mobilId.isNotEmpty)
-        mo.mobilId: (
-          mo.namaLayar.isEmpty ? mo.nama : mo.namaLayar,
-          ctrlAngka(
-            widget.merk?.hargaMobil.where((h) => h.mobilId == mo.mobilId).firstOrNull?.harga ?? 0,
-            rupiah: true,
-          ),
-        ),
-  };
+  /// Harga pasaran lain per mobil: pilih mobil dari daftar mobil produk, bisa ditambah.
+  late final _hargaMobil = DaftarHargaMobil(widget.mobil, widget.merk?.hargaMobil ?? const []);
 
   bool get _edit => widget.merk != null;
   bool get _berkelompok => widget.merk?.kelompokId != null;
@@ -424,9 +414,10 @@ class _DialogMerkState extends _FormState<_DialogMerk> {
 
   @override
   void dispose() {
-    for (final c in [_pasaran, _bengkel, _ideal, _sku, _rak, ..._hargaMobil.values.map((e) => e.$2)]) {
+    for (final c in [_pasaran, _ideal, _sku, _rak]) {
       c.dispose();
     }
+    _hargaMobil.dispose();
     super.dispose();
   }
 
@@ -434,14 +425,10 @@ class _DialogMerkState extends _FormState<_DialogMerk> {
     if (!_edit && _merk == null) return gagal('Pilih merk');
     final pasaran = parseRupiah(_pasaran.text);
     final body = <String, dynamic>{
-      'harga_bengkel': parseRupiah(_bengkel.text),
       'harga_pasaran_otomatis': _pasaranOtomatis,
       'sku': _isi(_sku),
       'rak': _isi(_rak)?.toUpperCase(),
-      if (_hargaMobil.isNotEmpty)
-        'harga_mobil': [
-          for (final e in _hargaMobil.entries) {'mobil_id': e.key, 'harga': parseRupiah(e.value.$2.text)},
-        ],
+      if (_hargaMobil.pilihan.isNotEmpty) 'harga_mobil': _hargaMobil.json,
     };
     if (!_edit || pasaran != widget.merk!.hargaPasaran) body['harga_pasaran'] = pasaran;
     if (!_berkelompok) {
@@ -486,14 +473,6 @@ class _DialogMerkState extends _FormState<_DialogMerk> {
                     label: 'Pilih Merk',
                     child: PilihMaster(items: _merkList ?? const [], hint: 'Pilih merk', onChanged: (m) => _merk = m),
                   ),
-                FieldBaris(
-                  label: 'Harga Pasaran',
-                  child: Row(children: [
-                    Expanded(child: IsianAngka(controller: _pasaran, rupiah: true)),
-                    _otomatis(_pasaranOtomatis, (v) => _pasaranOtomatis = v),
-                  ]),
-                ),
-                FieldBaris(label: 'Harga Bengkel', child: IsianAngka(controller: _bengkel, rupiah: true)),
                 if (!_berkelompok)
                   FieldBaris(
                     label: 'Stok Ideal',
@@ -510,16 +489,15 @@ class _DialogMerkState extends _FormState<_DialogMerk> {
                   ),
                 FieldBaris(label: 'SKU', child: TextField(controller: _sku)),
                 FieldBaris(label: 'Rak', child: IsianSaran(controller: _rak, saran: _rakList, hint: 'mis. D8')),
-                if (_hargaMobil.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text('Harga per Mobil', style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary)),
-                  ),
-                  const SizedBox(height: 4),
-                  for (final e in _hargaMobil.values)
-                    FieldBaris(label: e.$1, child: IsianAngka(controller: e.$2, rupiah: true, hint: 'Kosong = tidak diatur')),
-                ],
+                const Divider(height: 20),
+                FieldBaris(
+                  label: 'Harga Pasaran',
+                  child: Row(children: [
+                    Expanded(child: IsianAngka(controller: _pasaran, rupiah: true)),
+                    _otomatis(_pasaranOtomatis, (v) => _pasaranOtomatis = v),
+                  ]),
+                ),
+                IsianHargaMobil(data: _hargaMobil),
               ],
             ),
     );
@@ -543,21 +521,10 @@ class _DialogHarga extends StatefulWidget {
 
 class _DialogHargaState extends _FormState<_DialogHarga> {
   late final _pasaran = ctrlAngka(widget.row.hargaPasaran, rupiah: true);
-  late final _bengkel = ctrlAngka(widget.row.hargaBengkel, rupiah: true);
   late bool _otomatis = widget.row.hargaPasaranOtomatis;
 
-  /// Satu isian per mobil (mobil yang sama dengan tahun berbeda memakai satu harga).
-  late final Map<String, (String, TextEditingController)> _hargaMobil = {
-    for (final mo in widget.row.daftarMobil)
-      if (mo.mobilId.isNotEmpty)
-        mo.mobilId: (
-          mo.namaLayar.isEmpty ? mo.nama : mo.namaLayar,
-          ctrlAngka(
-            widget.row.hargaMobil.where((h) => h.mobilId == mo.mobilId).firstOrNull?.harga ?? 0,
-            rupiah: true,
-          ),
-        ),
-  };
+  /// Harga pasaran lain per mobil: pilih mobil dari daftar mobil produk, bisa ditambah.
+  late final _hargaMobil = DaftarHargaMobil(widget.row.daftarMobil, widget.row.hargaMobil);
 
   /// Batch stok merk ini di toko ini + isian harga modal masing-masing (null = masih dimuat).
   List<(StokBatch, TextEditingController)>? _batch;
@@ -581,9 +548,10 @@ class _DialogHargaState extends _FormState<_DialogHarga> {
 
   @override
   void dispose() {
-    for (final c in [_pasaran, _bengkel, ..._hargaMobil.values.map((e) => e.$2), ...?_batch?.map((b) => b.$2)]) {
+    for (final c in [_pasaran, ...?_batch?.map((b) => b.$2)]) {
       c.dispose();
     }
+    _hargaMobil.dispose();
     super.dispose();
   }
 
@@ -602,11 +570,7 @@ class _DialogHargaState extends _FormState<_DialogHarga> {
       await widget.api.put('/produk-merk/${r.produkMerkId}', {
           if (pasaran != r.hargaPasaran) 'harga_pasaran': pasaran,
           'harga_pasaran_otomatis': _otomatis,
-          'harga_bengkel': parseRupiah(_bengkel.text),
-          if (_hargaMobil.isNotEmpty)
-            'harga_mobil': [
-              for (final e in _hargaMobil.entries) {'mobil_id': e.key, 'harga': parseRupiah(e.value.$2.text)},
-            ],
+          if (_hargaMobil.pilihan.isNotEmpty) 'harga_mobil': _hargaMobil.json,
         });
     });
   }
@@ -671,18 +635,7 @@ class _DialogHargaState extends _FormState<_DialogHarga> {
               padding: EdgeInsets.only(bottom: 8),
               child: TeksKecil('Otomatis: ikut rata-rata harga jual sesuai Setting Harga Pasaran Otomatis.'),
             ),
-          FieldBaris(label: 'Harga Bengkel', child: IsianAngka(controller: _bengkel, rupiah: true)),
-          if (_hargaMobil.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: Text('Harga per Mobil', style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary)),
-            ),
-            const SizedBox(height: 4),
-            for (final e in _hargaMobil.values)
-              FieldBaris(label: e.$1, child: IsianAngka(controller: e.$2, rupiah: true, hint: 'Kosong = tidak diatur')),
-          ] else
-            const TeksKecil('Produk ini belum punya daftar mobil, jadi harga per mobil belum bisa diisi.'),
+          IsianHargaMobil(data: _hargaMobil),
           const SizedBox(height: 12),
           const Align(
             alignment: Alignment.centerLeft,

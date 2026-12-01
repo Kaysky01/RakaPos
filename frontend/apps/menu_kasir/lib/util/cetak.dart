@@ -221,9 +221,8 @@ Future<Uint8List> pdfNota(Map<String, dynamic> nota, Toko toko, SetelanNota s,
         if (s.tampilAlamat && toko.telp.isNotEmpty) pw.Center(child: pw.Text(toko.telp, style: kecil)),
         pw.Divider(thickness: 0.5),
         if (bon) ...[_spanduk('NOTA BON / HUTANG', s), pw.SizedBox(height: 4)],
-        if ((nota['karyawan'] as String? ?? '').isNotEmpty) pw.Text('${nota['karyawan']}', style: kecil),
-        pw.Text(waktu(nota['dibayar_at'] ?? nota['waktu']), style: kecil),
-        pw.Text('${nota['customer'] ?? 'Reguler'}', style: tebal),
+        _barisInfo('${nota['karyawan'] ?? ''}', waktu(nota['dibayar_at'] ?? nota['waktu']),
+            '${nota['customer'] ?? 'Reguler'}', kecil, tebal),
         pw.Divider(thickness: 0.5),
         for (final it in items) ...[
           // Kode barcode di sebelah nama barang; kalau tidak muat, otomatis turun ke baris berikutnya.
@@ -291,9 +290,7 @@ Future<Uint8List> pdfBayarBon(Map<String, dynamic> d, Toko toko, SetelanNota s, 
         pw.Divider(thickness: 0.5),
         _spanduk(lunas ? 'PELUNASAN BON' : 'PEMBAYARAN BON', s),
         pw.SizedBox(height: 4),
-        if ((d['karyawan'] as String? ?? '').isNotEmpty) pw.Text('${d['karyawan']}', style: kecil),
-        pw.Text(waktu(d['waktu']), style: kecil),
-        pw.Text('${d['customer'] ?? 'Reguler'}', style: tebal),
+        _barisInfo('${d['karyawan'] ?? ''}', waktu(d['waktu']), '${d['customer'] ?? 'Reguler'}', kecil, tebal),
         pw.Text('Bon tanggal ${tanggal(d['tanggal_bon'])}', style: kecil),
         pw.Divider(thickness: 0.5),
         for (final it in items) baris('${it['qty']} x ${it['nama']} ${it['merk']}'.trim(), angka((it['total'] as num).toInt()), style: kecil),
@@ -318,6 +315,17 @@ Future<void> cetakBayarBon(Map<String, dynamic> d, Toko toko, {Uint8List? logo})
   await _cetak(await pdfBayarBon(d, toko, s, logo: logo),
       nama: 'Bayar bon ${d['customer'] ?? ''}', format: s.format, printer: Perangkat.printerNota(), pakaiDefault: true);
 }
+
+/// Satu baris: akun penjualan (kiri) · waktu (tengah) · customer (kanan, tebal) — hemat kertas daripada 3 baris.
+pw.Widget _barisInfo(String akun, String waktu, String customer, pw.TextStyle kecil, pw.TextStyle tebal) => pw.Row(
+      crossAxisAlignment: pw.CrossAxisAlignment.end,
+      children: [
+        pw.Expanded(child: pw.Text(akun, style: kecil, maxLines: 1, overflow: pw.TextOverflow.clip)),
+        pw.Text(waktu, style: kecil),
+        pw.Expanded(
+            child: pw.Text(customer, style: tebal, maxLines: 1, overflow: pw.TextOverflow.clip, textAlign: pw.TextAlign.right)),
+      ],
+    );
 
 /// Logo, nama toko, alamat, dan telp di kepala nota/struk.
 List<pw.Widget> _kepalaToko(Toko toko, SetelanNota s, Uint8List? logo, pw.TextStyle kecil) => [

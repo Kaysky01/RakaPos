@@ -13,7 +13,7 @@ import (
 // layar penjualan, maks 50), ini memuat semua customer toko beserta toko & tanggal terdaftar dan sisa hutangnya.
 func (h *Handler) daftarCustomer(c *gin.Context) {
 	query := `
-		SELECT cu.id, cu.nama, cu.no_member, cu.alamat, cu.telp, cu.catatan, s.nama, cu.created_at,
+		SELECT cu.id, cu.nama, cu.no_member, cu.alamat, cu.telp, cu.catatan, cu.kategori, s.nama, cu.created_at,
 		       (SELECT COALESCE(SUM(pj.sisa_hutang), 0) FROM penjualan pj
 		        WHERE pj.customer_id = cu.id AND pj.deleted_at IS NULL AND pj.status = 'bon')
 		FROM customer cu JOIN stores s ON s.id = cu.store_id
@@ -32,16 +32,16 @@ func (h *Handler) daftarCustomer(c *gin.Context) {
 	defer rows.Close()
 	out := []gin.H{}
 	for rows.Next() {
-		var id, nama, member, toko string
+		var id, nama, member, kategori, toko string
 		var alamat, telp, catatan sql.NullString
 		var dibuat time.Time
 		var hutang int64
-		if err := rows.Scan(&id, &nama, &member, &alamat, &telp, &catatan, &toko, &dibuat, &hutang); err != nil {
+		if err := rows.Scan(&id, &nama, &member, &alamat, &telp, &catatan, &kategori, &toko, &dibuat, &hutang); err != nil {
 			api.Error(c, err)
 			return
 		}
 		out = append(out, gin.H{"id": id, "nama": nama, "no_member": member,
-			"alamat": nullStr(alamat), "telp": nullStr(telp), "catatan": nullStr(catatan),
+			"alamat": nullStr(alamat), "telp": nullStr(telp), "catatan": nullStr(catatan), "kategori": kategori,
 			"toko": toko, "terdaftar": dibuat.Format("2006-01-02"), "sisa_hutang": hutang})
 	}
 	if err := rows.Err(); err != nil {
@@ -61,10 +61,20 @@ func (h *Handler) editCustomer(c *gin.Context) {
 		api.Error(c, api.BadRequest("Nama customer wajib diisi"))
 		return
 	}
+	// Kategori kosong (aplikasi versi lama) = tidak diubah.
+	var kategori any
+	if strings.TrimSpace(b.Kategori) != "" {
+		k, err := kategoriCustomer(b.Kategori)
+		if err != nil {
+			api.Error(c, err)
+			return
+		}
+		kategori = k
+	}
 	res, err := h.db.ExecContext(c, `
-		UPDATE customer SET nama = ?, alamat = ?, telp = ?, catatan = ?
+		UPDATE customer SET nama = ?, alamat = ?, telp = ?, catatan = ?, kategori = COALESCE(?, kategori)
 		WHERE id = ? AND store_id = ? AND deleted_at IS NULL`,
-		nama, trimOrNil(b.Alamat), trimOrNil(b.Telp), trimOrNil(b.Catatan), c.Param("id"), api.StoreID(c))
+		nama, trimOrNil(b.Alamat), trimOrNil(b.Telp), trimOrNil(b.Catatan), kategori, c.Param("id"), api.StoreID(c))
 	if err != nil {
 		api.Error(c, err)
 		return

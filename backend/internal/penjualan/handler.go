@@ -72,7 +72,7 @@ func (h *Handler) Register(r gin.IRouter) {
 }
 
 func (h *Handler) listCustomer(c *gin.Context) {
-	query := `SELECT id, nama, no_member, alamat, telp, catatan FROM customer WHERE store_id = ? AND deleted_at IS NULL`
+	query := `SELECT id, nama, no_member, alamat, telp, catatan, kategori FROM customer WHERE store_id = ? AND deleted_at IS NULL`
 	args := []any{api.StoreID(c)}
 	if q := strings.TrimSpace(c.Query("q")); q != "" {
 		like := "%" + q + "%"
@@ -87,14 +87,14 @@ func (h *Handler) listCustomer(c *gin.Context) {
 	defer rows.Close()
 	out := []gin.H{}
 	for rows.Next() {
-		var id, nama, member string
+		var id, nama, member, kategori string
 		var alamat, telp, catatan sql.NullString
-		if err := rows.Scan(&id, &nama, &member, &alamat, &telp, &catatan); err != nil {
+		if err := rows.Scan(&id, &nama, &member, &alamat, &telp, &catatan, &kategori); err != nil {
 			api.Error(c, err)
 			return
 		}
 		out = append(out, gin.H{"id": id, "nama": nama, "no_member": member,
-			"alamat": nullStr(alamat), "telp": nullStr(telp), "catatan": nullStr(catatan)})
+			"alamat": nullStr(alamat), "telp": nullStr(telp), "catatan": nullStr(catatan), "kategori": kategori})
 	}
 	if err := rows.Err(); err != nil {
 		api.Error(c, err)
@@ -104,10 +104,22 @@ func (h *Handler) listCustomer(c *gin.Context) {
 }
 
 type customerBody struct {
-	Nama    string  `json:"nama"`
-	Alamat  *string `json:"alamat"`
-	Telp    *string `json:"telp"`
-	Catatan *string `json:"catatan"`
+	Nama     string  `json:"nama"`
+	Alamat   *string `json:"alamat"`
+	Telp     *string `json:"telp"`
+	Catatan  *string `json:"catatan"`
+	Kategori string  `json:"kategori"`
+}
+
+// kategoriCustomer: umum (bawaan), bengkel, atau toko.
+func kategoriCustomer(k string) (string, error) {
+	switch k = strings.ToLower(strings.TrimSpace(k)); k {
+	case "":
+		return "umum", nil
+	case "umum", "bengkel", "toko":
+		return k, nil
+	}
+	return "", api.BadRequest("Kategori customer harus umum, bengkel, atau toko")
 }
 
 func (h *Handler) tambahCustomer(c *gin.Context) {
@@ -120,13 +132,18 @@ func (h *Handler) tambahCustomer(c *gin.Context) {
 		api.Error(c, api.BadRequest("Nama customer wajib diisi"))
 		return
 	}
+	kategori, err := kategoriCustomer(b.Kategori)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
 	id := uuid.NewString()
 	for coba := 0; ; coba++ {
 		n, _ := rand.Int(rand.Reader, big.NewInt(900000))
 		member := fmt.Sprintf("%06d", n.Int64()+100000)
 		_, err := h.db.ExecContext(c, `
-			INSERT INTO customer (id, store_id, nama, no_member, alamat, telp, catatan) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			id, api.StoreID(c), nama, member, trimOrNil(b.Alamat), trimOrNil(b.Telp), trimOrNil(b.Catatan))
+			INSERT INTO customer (id, store_id, nama, no_member, alamat, telp, catatan, kategori) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, api.StoreID(c), nama, member, trimOrNil(b.Alamat), trimOrNil(b.Telp), trimOrNil(b.Catatan), kategori)
 		var me *mysql.MySQLError
 		if errors.As(err, &me) && me.Number == 1062 && coba < 5 {
 			continue
@@ -136,7 +153,7 @@ func (h *Handler) tambahCustomer(c *gin.Context) {
 			return
 		}
 		api.OK(c, gin.H{"id": id, "nama": nama, "no_member": member,
-			"alamat": trimOrNil(b.Alamat), "telp": trimOrNil(b.Telp), "catatan": trimOrNil(b.Catatan)})
+			"alamat": trimOrNil(b.Alamat), "telp": trimOrNil(b.Telp), "catatan": trimOrNil(b.Catatan), "kategori": kategori})
 		return
 	}
 }

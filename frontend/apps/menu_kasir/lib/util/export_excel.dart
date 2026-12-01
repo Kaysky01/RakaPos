@@ -24,6 +24,11 @@ Future<String> exportExcel({
     sheet.appendRow([...footer]);
   }
 
+  return simpanExcel(excel, nama);
+}
+
+/// Simpan workbook ke Downloads\<nama>_<tanggal-jam>.xlsx lalu tampilkan di Explorer. Mengembalikan path file.
+Future<String> simpanExcel(Excel excel, String nama) async {
   final now = DateTime.now();
   String two(int n) => n.toString().padLeft(2, '0');
   final stamp = '${now.year}${two(now.month)}${two(now.day)}_${two(now.hour)}${two(now.minute)}';
