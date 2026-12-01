@@ -45,6 +45,7 @@ func (h *Handler) Register(r gin.IRouter) {
 	r.GET("/hutang-customer", h.listHutang)
 	r.GET("/hutang-customer/:id", h.detailHutang)
 	r.POST("/hutang-customer/:id/bayar", h.bayarHutang)
+	r.GET("/kasir/cetak-bon", h.cetakBon)
 }
 
 // Kanal: nominal per cara bayar. Total dihitung ulang setiap kali dibuat lewat kanal().

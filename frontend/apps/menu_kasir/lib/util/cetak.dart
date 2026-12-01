@@ -55,32 +55,140 @@ class LabelBarcode {
   });
 }
 
-/// Kirim PDF ke printer tersimpan; kalau belum dipilih atau tidak ketemu, buka dialog cetak Windows.
-Future<void> _cetak(Uint8List bytes, {required String nama, required PdfPageFormat format, required Future<String?> printer}) async {
+/// Kirim PDF ke printer tersimpan. Kalau belum dipilih: [pakaiDefault] langsung ke printer default Windows
+/// (nota kasir: Enter langsung tercetak tanpa dialog), selain itu buka dialog cetak Windows.
+Future<void> _cetak(Uint8List bytes,
+    {required String nama, required PdfPageFormat format, required Future<String?> printer, bool pakaiDefault = false}) async {
   final namaPrinter = await printer;
-  if (namaPrinter != null) {
+  if (namaPrinter != null || pakaiDefault) {
     final daftar = await Printing.listPrinters();
     for (final p in daftar) {
-      if (p.name == namaPrinter && p.isAvailable) {
+      final cocok = namaPrinter != null ? p.name == namaPrinter : p.isDefault;
+      if (cocok && p.isAvailable) {
         final ok = await Printing.directPrintPdf(printer: p, name: nama, format: format, onLayout: (_) async => bytes);
         if (ok) return;
-        throw Exception('Printer "$namaPrinter" menolak pekerjaan cetak');
+        throw Exception('Printer "${p.name}" menolak pekerjaan cetak');
       }
     }
   }
   await Printing.layoutPdf(name: nama, format: format, onLayout: (_) async => bytes);
 }
 
-/// Nota termal 80 mm (PDF hal. 54: logo/nama toko, alamat, telp, kasir, customer, waktu, barang, total, kembalian).
-Future<void> cetakNota(Map<String, dynamic> nota, Toko toko, {bool salinan = false, Uint8List? logo}) async {
+/// Setelan nota (struk) untuk printer nota komputer ini.
+class SetelanNota {
+  /// Lebar kertas struk dalam mm (58 atau 80).
+  final double lebarKertas;
+
+  /// Lebar yang benar-benar bisa dicetak printer: kertas 80 mm umumnya hanya 72 mm, kertas 58 mm ±48 mm.
+  /// Nota dibuat selebar ini; kalau dibuat selebar kertas, sisi kanan terpotong dan isi tampak bergeser.
+  final double lebarCetak;
+
+  /// Jarak kosong kiri & kanan di dalam area cetak.
+  final double tepi;
+
+  /// Geser isi nota: positif = ke kanan, negatif = ke kiri.
+  final double geserX;
+
+  final double ukuranJudul;
+  final double ukuranIsi;
+  final bool tampilLogo;
+  final double tinggiLogo;
+  final bool tampilAlamat;
+  final bool tampilBarcode;
+  final String teksPenutup;
+
+  /// Teks tambahan paling bawah, mis. "Barang yang sudah dibeli tidak dapat ditukar".
+  final String catatanBawah;
+
+  /// Kertas kosong di bawah supaya nota tidak terpotong di tulisan terakhir.
+  final double jarakBawah;
+  final int salinan;
+
+  /// Cetak otomatis setelah kasir mengesahkan pembayaran (Enter).
+  final bool cetakOtomatis;
+
+  const SetelanNota({
+    this.lebarKertas = 80,
+    this.lebarCetak = 72,
+    this.tepi = 1,
+    this.geserX = 0,
+    this.ukuranJudul = 13,
+    this.ukuranIsi = 8.5,
+    this.tampilLogo = true,
+    this.tinggiLogo = 14,
+    this.tampilAlamat = true,
+    this.tampilBarcode = true,
+    this.teksPenutup = 'Terima Kasih',
+    this.catatanBawah = '',
+    this.jarakBawah = 12,
+    this.salinan = 1,
+    this.cetakOtomatis = true,
+  });
+
+  static const bawaan = SetelanNota();
+
+  factory SetelanNota.fromJson(Map<String, dynamic> j) {
+    double d(String k, double awal) => (j[k] as num?)?.toDouble() ?? awal;
+    bool b(String k, bool awal) => j[k] as bool? ?? awal;
+    final kertas = d('lebar_kertas', 80).clamp(40, 120).toDouble();
+    return SetelanNota(
+      lebarKertas: kertas,
+      lebarCetak: d('lebar_cetak', kertas <= 58 ? 48 : 72).clamp(30, kertas),
+      tepi: d('tepi', 1).clamp(0, 15),
+      geserX: d('geser_x', 0).clamp(-15, 15),
+      ukuranJudul: d('ukuran_judul', 13).clamp(6, 30),
+      ukuranIsi: d('ukuran_isi', 8.5).clamp(5, 20),
+      tampilLogo: b('tampil_logo', true),
+      tinggiLogo: d('tinggi_logo', 14).clamp(5, 40),
+      tampilAlamat: b('tampil_alamat', true),
+      tampilBarcode: b('tampil_barcode', true),
+      teksPenutup: j['teks_penutup'] as String? ?? 'Terima Kasih',
+      catatanBawah: j['catatan_bawah'] as String? ?? '',
+      jarakBawah: d('jarak_bawah', 12).clamp(0, 60),
+      salinan: d('salinan', 1).round().clamp(1, 5),
+      cetakOtomatis: b('cetak_otomatis', true),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'lebar_kertas': lebarKertas,
+        'lebar_cetak': lebarCetak,
+        'tepi': tepi,
+        'geser_x': geserX,
+        'ukuran_judul': ukuranJudul,
+        'ukuran_isi': ukuranIsi,
+        'tampil_logo': tampilLogo,
+        'tinggi_logo': tinggiLogo,
+        'tampil_alamat': tampilAlamat,
+        'tampil_barcode': tampilBarcode,
+        'teks_penutup': teksPenutup,
+        'catatan_bawah': catatanBawah,
+        'jarak_bawah': jarakBawah,
+        'salinan': salinan,
+        'cetak_otomatis': cetakOtomatis,
+      };
+
+  SetelanNota salin(Map<String, dynamic> ubah) => SetelanNota.fromJson({...toJson(), ...ubah});
+
+  /// Halaman selebar area cetak printer; geser kanan menambah tepi kiri dan mengurangi tepi kanan (minimal 0).
+  PdfPageFormat get format => PdfPageFormat(lebarCetak * PdfPageFormat.mm, double.infinity,
+      marginLeft: (tepi + geserX).clamp(0, 30) * PdfPageFormat.mm,
+      marginRight: (tepi - geserX).clamp(0, 30) * PdfPageFormat.mm,
+      marginTop: 2 * PdfPageFormat.mm);
+}
+
+/// PDF nota termal (PDF hal. 54: logo/nama toko, alamat, telp, kasir, customer, waktu, barang, total, kembalian)
+/// sesuai setelan nota.
+Future<Uint8List> pdfNota(Map<String, dynamic> nota, Toko toko, SetelanNota s,
+    {bool salinan = false, Uint8List? logo}) async {
   final items = (nota['items'] as List? ?? const []).cast<Map<String, dynamic>>();
   final metode = (nota['metode'] as String? ?? 'cash');
   final bon = nota['status'] == 'bon' || metode == 'bon';
   int n(String k) => (nota[k] as num?)?.toInt() ?? 0;
 
-  const kecil = pw.TextStyle(fontSize: 7.5);
-  const biasa = pw.TextStyle(fontSize: 8.5);
-  final tebal = pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold);
+  final kecil = pw.TextStyle(fontSize: s.ukuranIsi - 1);
+  final biasa = pw.TextStyle(fontSize: s.ukuranIsi);
+  final tebal = pw.TextStyle(fontSize: s.ukuranIsi + 0.5, fontWeight: pw.FontWeight.bold);
 
   pw.Widget baris(String kiri, String kanan, {pw.TextStyle? style}) => pw.Row(children: [
         pw.Expanded(child: pw.Text(kiri, style: style ?? biasa)),
@@ -89,23 +197,38 @@ Future<void> cetakNota(Map<String, dynamic> nota, Toko toko, {bool salinan = fal
 
   final doc = pw.Document();
   doc.addPage(pw.Page(
-    pageFormat: PdfPageFormat.roll80.copyWith(marginLeft: 4 * PdfPageFormat.mm, marginRight: 4 * PdfPageFormat.mm),
+    pageFormat: s.format,
     build: (_) => pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.stretch,
       children: [
         if (salinan) pw.Center(child: pw.Text('-- SALINAN --', style: tebal)),
-        if (logo != null)
-          pw.Center(child: pw.Image(pw.MemoryImage(logo), height: 14 * PdfPageFormat.mm, fit: pw.BoxFit.contain)),
-        pw.Center(child: pw.Text(toko.nama, style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold))),
-        if (toko.alamat.isNotEmpty) pw.Center(child: pw.Text(toko.alamat, style: kecil, textAlign: pw.TextAlign.center)),
-        if (toko.telp.isNotEmpty) pw.Center(child: pw.Text('Telp ${toko.telp}', style: kecil)),
+        // Kepala nota: logo (tinggi sesuai setelan) dan nama toko, alamat, telp toko, akun penjualan yang membuat
+        // nota, waktu, lalu nama customer tanpa label. No nota & nama kasir tidak dicetak.
+        if (logo != null && s.tampilLogo)
+          pw.Center(
+              child: pw.Image(pw.MemoryImage(logo), height: s.tinggiLogo * PdfPageFormat.mm, fit: pw.BoxFit.contain)),
+        pw.Center(
+            child: pw.Text(toko.nama,
+                textAlign: pw.TextAlign.center,
+                style: pw.TextStyle(fontSize: s.ukuranJudul, fontWeight: pw.FontWeight.bold))),
+        if (s.tampilAlamat && toko.alamat.isNotEmpty)
+          pw.Center(child: pw.Text(toko.alamat, style: kecil, textAlign: pw.TextAlign.center)),
+        if (s.tampilAlamat && toko.telp.isNotEmpty) pw.Center(child: pw.Text(toko.telp, style: kecil)),
         pw.Divider(thickness: 0.5),
-        baris('No: ${nota['no_nota'] ?? '-'}', waktu(nota['dibayar_at'] ?? nota['waktu']), style: kecil),
-        baris('Kasir: ${nota['kasir'] ?? nota['karyawan'] ?? '-'}', 'Customer: ${nota['customer'] ?? 'Reguler'}', style: kecil),
+        if (bon) ...[_spanduk('NOTA BON / HUTANG', s), pw.SizedBox(height: 4)],
+        if ((nota['karyawan'] as String? ?? '').isNotEmpty) pw.Text('${nota['karyawan']}', style: kecil),
+        pw.Text(waktu(nota['dibayar_at'] ?? nota['waktu']), style: kecil),
+        pw.Text('${nota['customer'] ?? 'Reguler'}', style: tebal),
         pw.Divider(thickness: 0.5),
         for (final it in items) ...[
-          pw.Text('${it['nama']} ${it['merk']}', style: tebal),
-          if ((it['barcode'] as String? ?? '').isNotEmpty) pw.Text('${it['barcode']}', style: kecil),
+          // Kode barcode di sebelah nama barang; kalau tidak muat, otomatis turun ke baris berikutnya.
+          pw.RichText(
+            text: pw.TextSpan(children: [
+              pw.TextSpan(text: '${it['nama']} ${it['merk']}'.trim(), style: tebal),
+              if (s.tampilBarcode && (it['barcode'] as String? ?? '').isNotEmpty)
+                pw.TextSpan(text: '  ${it['barcode']}', style: kecil),
+            ]),
+          ),
           baris('${it['qty']} x ${angka((it['harga_satuan'] as num).toInt())}', angka((it['total'] as num).toInt())),
           pw.SizedBox(height: 2),
         ],
@@ -123,14 +246,122 @@ Future<void> cetakNota(Map<String, dynamic> nota, Toko toko, {bool salinan = fal
           pw.SizedBox(height: 4),
           pw.Text('Catatan: ${nota['keterangan']}', style: kecil),
         ],
-        pw.SizedBox(height: 8),
-        pw.Center(child: pw.Text('Terima Kasih', style: tebal)),
-        pw.SizedBox(height: 12),
+        if (s.teksPenutup.trim().isNotEmpty) ...[
+          pw.SizedBox(height: 8),
+          pw.Center(child: pw.Text(s.teksPenutup.trim(), style: tebal, textAlign: pw.TextAlign.center)),
+        ],
+        if (s.catatanBawah.trim().isNotEmpty) ...[
+          pw.SizedBox(height: 4),
+          pw.Center(child: pw.Text(s.catatanBawah.trim(), style: kecil, textAlign: pw.TextAlign.center)),
+        ],
+        pw.SizedBox(height: s.jarakBawah * PdfPageFormat.mm),
       ],
     ),
   ));
-  await _cetak(await doc.save(),
-      nama: 'Nota ${nota['no_nota'] ?? ''}', format: PdfPageFormat.roll80, printer: Perangkat.printerNota());
+  return doc.save();
+}
+
+/// Struk pembayaran bon (dicetak di komputer kasir walau bon dibayar dari layar penjualan).
+/// Data dari GET /kasir/cetak-bon: customer, tanggal_bon, total, jumlah, metode, sisa_hutang, karyawan, waktu, items.
+Future<Uint8List> pdfBayarBon(Map<String, dynamic> d, Toko toko, SetelanNota s, {Uint8List? logo}) async {
+  int n(String k) => (d[k] as num?)?.toInt() ?? 0;
+  final items = (d['items'] as List? ?? const []).cast<Map<String, dynamic>>();
+  final lunas = n('sisa_hutang') <= 0;
+  final kecil = pw.TextStyle(fontSize: s.ukuranIsi - 1);
+  final biasa = pw.TextStyle(fontSize: s.ukuranIsi);
+  final tebal = pw.TextStyle(fontSize: s.ukuranIsi + 0.5, fontWeight: pw.FontWeight.bold);
+
+  pw.Widget baris(String kiri, String kanan, {pw.TextStyle? style}) => pw.Row(children: [
+        pw.Expanded(child: pw.Text(kiri, style: style ?? biasa)),
+        pw.Text(kanan, style: style ?? biasa),
+      ]);
+
+  final doc = pw.Document();
+  doc.addPage(pw.Page(
+    pageFormat: s.format,
+    build: (_) => pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [
+        ..._kepalaToko(toko, s, logo, kecil),
+        pw.Divider(thickness: 0.5),
+        _spanduk(lunas ? 'PELUNASAN BON' : 'PEMBAYARAN BON', s),
+        pw.SizedBox(height: 4),
+        if ((d['karyawan'] as String? ?? '').isNotEmpty) pw.Text('${d['karyawan']}', style: kecil),
+        pw.Text(waktu(d['waktu']), style: kecil),
+        pw.Text('${d['customer'] ?? 'Reguler'}', style: tebal),
+        pw.Text('Bon tanggal ${tanggal(d['tanggal_bon'])}', style: kecil),
+        pw.Divider(thickness: 0.5),
+        for (final it in items) baris('${it['qty']} x ${it['nama']} ${it['merk']}'.trim(), angka((it['total'] as num).toInt()), style: kecil),
+        if (items.isNotEmpty) pw.Divider(thickness: 0.5),
+        baris('Total Bon', angka(n('total'))),
+        baris('Dibayar (${d['metode'] == 'transfer' ? 'Transfer' : 'Cash'})', angka(n('jumlah')), style: tebal),
+        baris('Sisa Hutang', lunas ? 'LUNAS' : angka(n('sisa_hutang')), style: tebal),
+        if (s.teksPenutup.trim().isNotEmpty) ...[
+          pw.SizedBox(height: 8),
+          pw.Center(child: pw.Text(s.teksPenutup.trim(), style: tebal, textAlign: pw.TextAlign.center)),
+        ],
+        pw.SizedBox(height: s.jarakBawah * PdfPageFormat.mm),
+      ],
+    ),
+  ));
+  return doc.save();
+}
+
+/// Cetak struk pembayaran bon di printer nota komputer ini.
+Future<void> cetakBayarBon(Map<String, dynamic> d, Toko toko, {Uint8List? logo}) async {
+  final s = await Perangkat.setelanNota();
+  await _cetak(await pdfBayarBon(d, toko, s, logo: logo),
+      nama: 'Bayar bon ${d['customer'] ?? ''}', format: s.format, printer: Perangkat.printerNota(), pakaiDefault: true);
+}
+
+/// Logo, nama toko, alamat, dan telp di kepala nota/struk.
+List<pw.Widget> _kepalaToko(Toko toko, SetelanNota s, Uint8List? logo, pw.TextStyle kecil) => [
+      if (logo != null && s.tampilLogo)
+        pw.Center(child: pw.Image(pw.MemoryImage(logo), height: s.tinggiLogo * PdfPageFormat.mm, fit: pw.BoxFit.contain)),
+      pw.Center(
+          child: pw.Text(toko.nama,
+              textAlign: pw.TextAlign.center, style: pw.TextStyle(fontSize: s.ukuranJudul, fontWeight: pw.FontWeight.bold))),
+      if (s.tampilAlamat && toko.alamat.isNotEmpty)
+        pw.Center(child: pw.Text(toko.alamat, style: kecil, textAlign: pw.TextAlign.center)),
+      if (s.tampilAlamat && toko.telp.isNotEmpty) pw.Center(child: pw.Text(toko.telp, style: kecil)),
+    ];
+
+/// Tulisan putih di kotak hitam selebar nota, supaya nota bon / struk bon langsung terlihat beda.
+pw.Widget _spanduk(String teks, SetelanNota s) => pw.Container(
+      color: PdfColors.black,
+      padding: const pw.EdgeInsets.symmetric(vertical: 3),
+      alignment: pw.Alignment.center,
+      child: pw.Text(teks,
+          style: pw.TextStyle(fontSize: s.ukuranIsi + 3, fontWeight: pw.FontWeight.bold, color: PdfColors.white)),
+    );
+
+/// Contoh nota untuk cetak tes & pratinjau setelan nota.
+Map<String, dynamic> notaContoh() => {
+      'no_nota': 'TES',
+      'waktu': DateTime.now().toIso8601String(),
+      'karyawan': 'Adit',
+      'customer': 'Reguler',
+      'metode': 'cash',
+      'items': [
+        {'nama': 'Kampas Rem Depan', 'merk': 'Aspira', 'barcode': 'KY4H4J8', 'qty': 2, 'harga_satuan': 75000, 'total': 150000},
+        {'nama': 'Busi', 'merk': 'NGK', 'barcode': 'BS1N2K3', 'qty': 1, 'harga_satuan': 25000, 'total': 25000},
+      ],
+      'subtotal': 175000,
+      'total': 175000,
+      'bayar': 200000,
+      'kembalian': 25000,
+    };
+
+/// Cetak nota memakai setelan nota komputer ini (atau [setelan] untuk cetak tes sebelum disimpan).
+Future<void> cetakNota(Map<String, dynamic> nota, Toko toko,
+    {bool salinan = false, Uint8List? logo, SetelanNota? setelan}) async {
+  final s = setelan ?? await Perangkat.setelanNota();
+  final bytes = await pdfNota(nota, toko, s, salinan: salinan, logo: logo);
+  // Salinan nota hanya dicetak satu kali; nota asli sebanyak setelan.
+  for (var i = 0; i < (salinan ? 1 : s.salinan); i++) {
+    await _cetak(bytes,
+        nama: 'Nota ${nota['no_nota'] ?? ''}', format: s.format, printer: Perangkat.printerNota(), pakaiDefault: true);
+  }
 }
 
 /// Tulisan kode di stiker diberi spasi supaya mudah dibaca: bagian nota (produk+mobil+merk) lalu 4 karakter

@@ -225,7 +225,7 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                         onChanged: _pilihPrinter,
                       ),
                       const SizedBox(height: 16),
-                      const _Judul('Setingan dipakai'),
+                      const JudulKecil('Setingan dipakai'),
                       Row(
                         children: [
                           Expanded(
@@ -265,41 +265,41 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                         onChanged: (v) => _ubah({'nama': v}),
                       ),
                       const SizedBox(height: 14),
-                      const _Judul('Ukuran stiker'),
-                      _Angka(label: 'Lebar', nilai: k.lebar, satuan: 'mm', langkah: 1, onUbah: (v) => _ubah({'lebar': v})),
-                      _Angka(label: 'Tinggi', nilai: k.tinggi, satuan: 'mm', langkah: 1, onUbah: (v) => _ubah({'tinggi': v})),
-                      _Angka(
+                      const JudulKecil('Ukuran stiker'),
+                      InputAngka(label: 'Lebar', nilai: k.lebar, satuan: 'mm', langkah: 1, onUbah: (v) => _ubah({'lebar': v})),
+                      InputAngka(label: 'Tinggi', nilai: k.tinggi, satuan: 'mm', langkah: 1, onUbah: (v) => _ubah({'tinggi': v})),
+                      InputAngka(
                           label: 'Jumlah line (stiker berjajar)',
                           nilai: k.kolom.toDouble(),
                           satuan: 'line',
                           langkah: 1,
                           onUbah: (v) => _ubah({'kolom': v})),
                       if (k.kolom > 1)
-                        _Angka(
+                        InputAngka(
                             label: 'Jarak antar stiker',
                             nilai: k.jarakKolom,
                             satuan: 'mm',
                             langkah: 0.5,
                             onUbah: (v) => _ubah({'jarak_kolom': v})),
                       const SizedBox(height: 10),
-                      const _Judul('Posisi cetakan'),
-                      _Angka(label: 'Geser kanan (−kiri)', nilai: k.geserX, satuan: 'mm', langkah: 0.5, onUbah: (v) => _ubah({'geser_x': v})),
-                      _Angka(label: 'Geser bawah (−atas)', nilai: k.geserY, satuan: 'mm', langkah: 0.5, onUbah: (v) => _ubah({'geser_y': v})),
-                      _Angka(label: 'Jarak tepi', nilai: k.tepi, satuan: 'mm', langkah: 0.5, onUbah: (v) => _ubah({'tepi': v})),
+                      const JudulKecil('Posisi cetakan'),
+                      InputAngka(label: 'Geser kanan (−kiri)', nilai: k.geserX, satuan: 'mm', langkah: 0.5, onUbah: (v) => _ubah({'geser_x': v})),
+                      InputAngka(label: 'Geser bawah (−atas)', nilai: k.geserY, satuan: 'mm', langkah: 0.5, onUbah: (v) => _ubah({'geser_y': v})),
+                      InputAngka(label: 'Jarak tepi', nilai: k.tepi, satuan: 'mm', langkah: 0.5, onUbah: (v) => _ubah({'tepi': v})),
                       const SizedBox(height: 10),
-                      const _Judul('Ukuran tulisan'),
-                      _Angka(label: 'Nama produk', nilai: k.ukuranNama, satuan: 'pt', langkah: 0.5, onUbah: (v) => _ubah({'ukuran_nama': v})),
-                      _Angka(label: 'Kode barcode', nilai: k.ukuranKode, satuan: 'pt', langkah: 0.5, onUbah: (v) => _ubah({'ukuran_kode': v})),
-                      _Angka(label: 'Nama mobil', nilai: k.ukuranMobil, satuan: 'pt', langkah: 0.5, onUbah: (v) => _ubah({'ukuran_mobil': v})),
+                      const JudulKecil('Ukuran tulisan'),
+                      InputAngka(label: 'Nama produk', nilai: k.ukuranNama, satuan: 'pt', langkah: 0.5, onUbah: (v) => _ubah({'ukuran_nama': v})),
+                      InputAngka(label: 'Kode barcode', nilai: k.ukuranKode, satuan: 'pt', langkah: 0.5, onUbah: (v) => _ubah({'ukuran_kode': v})),
+                      InputAngka(label: 'Nama mobil', nilai: k.ukuranMobil, satuan: 'pt', langkah: 0.5, onUbah: (v) => _ubah({'ukuran_mobil': v})),
                       const SizedBox(height: 10),
-                      const _Judul('Ukuran barcode'),
-                      _Angka(
+                      const JudulKecil('Ukuran barcode'),
+                      InputAngka(
                           label: k.tinggiBarcode <= 0 ? 'Tinggi (0 = otomatis)' : 'Tinggi',
                           nilai: k.tinggiBarcode,
                           satuan: 'mm',
                           langkah: 1,
                           onUbah: (v) => _ubah({'tinggi_barcode': v})),
-                      _Angka(label: 'Lebar', nilai: k.lebarBarcode, satuan: '%', langkah: 5, onUbah: (v) => _ubah({'lebar_barcode': v})),
+                      InputAngka(label: 'Lebar', nilai: k.lebarBarcode, satuan: '%', langkah: 5, onUbah: (v) => _ubah({'lebar_barcode': v})),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         dense: true,
@@ -366,7 +366,7 @@ class _Pratinjau extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _Judul('Pratinjau (bingkai = pinggir stiker)'),
+        const JudulKecil('Pratinjau (bingkai = pinggir stiker)'),
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(color: const Color(0xFFF1F1F1), borderRadius: BorderRadius.circular(8)),
@@ -392,10 +392,10 @@ class _Pratinjau extends StatelessWidget {
   }
 }
 
-class _Judul extends StatelessWidget {
+class JudulKecil extends StatelessWidget {
   final String teks;
 
-  const _Judul(this.teks);
+  const JudulKecil(this.teks, {super.key});
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -405,14 +405,15 @@ class _Judul extends StatelessWidget {
 }
 
 /// Baris angka dengan tombol −/+ dan kolom ketik.
-class _Angka extends StatefulWidget {
+class InputAngka extends StatefulWidget {
   final String label;
   final double nilai;
   final String satuan;
   final double langkah;
   final ValueChanged<double> onUbah;
 
-  const _Angka({
+  const InputAngka({
+    super.key,
     required this.label,
     required this.nilai,
     required this.satuan,
@@ -421,10 +422,10 @@ class _Angka extends StatefulWidget {
   });
 
   @override
-  State<_Angka> createState() => _AngkaState();
+  State<InputAngka> createState() => _InputAngkaState();
 }
 
-class _AngkaState extends State<_Angka> {
+class _InputAngkaState extends State<InputAngka> {
   late final _c = TextEditingController(text: _fmt(widget.nilai));
   final _fokus = FocusNode();
 
@@ -437,7 +438,7 @@ class _AngkaState extends State<_Angka> {
   }
 
   @override
-  void didUpdateWidget(_Angka old) {
+  void didUpdateWidget(InputAngka old) {
     super.didUpdateWidget(old);
     if (!_fokus.hasFocus && _c.text != _fmt(widget.nilai)) _c.text = _fmt(widget.nilai);
   }

@@ -10,7 +10,8 @@ import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../pelanggan/layar_pelanggan.dart' show layarPelangganTerbuka;
-import '../util/cetak.dart' show Toko;
+import '../tampilan/logo.dart';
+import '../util/cetak.dart' show Toko, cetakNota;
 import '../util/format.dart';
 import '../util/perangkat.dart';
 import '../widgets/app_table.dart';
@@ -368,6 +369,8 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
       _notifier.selesai();
       setState(() => _isiDariKeranjang(ref.read(keranjangProvider).sekarang));
       tampilkanInfo(context, 'Nota ${data['no_nota']} dikirim ke kasir · ${rupiah(k.total)}');
+      // Cash/transfer: nota langsung keluar di komputer penjualan ini. Bon dicetak di komputer kasir.
+      if (!bon) unawaited(_cetakNotaPenjualan(k, data));
     } on ApiException catch (e) {
       if (e.status != null) _kunciKirim = null;
       if (mounted) tampilkanError(context, e);
@@ -376,6 +379,48 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
     } finally {
       if (mounted) setState(() => _prosesCheckout = false);
       _fokusScan();
+    }
+  }
+
+  /// Nota cash/transfer dicetak di komputer penjualan saat dikirim, memakai uang yang diisi di layar ini.
+  Future<void> _cetakNotaPenjualan(Keranjang k, Map<String, dynamic> data) async {
+    final setelan = await Perangkat.setelanNota();
+    if (!setelan.cetakOtomatis) return;
+    final nota = {
+      'no_nota': data['no_nota'],
+      'waktu': DateTime.now().toIso8601String(),
+      'karyawan': ref.read(authProvider).user?.nama ?? '',
+      'customer': k.customer?.nama ?? 'Reguler',
+      'metode': k.metode.name,
+      'status': 'lunas',
+      'items': [
+        for (final b in k.baris)
+          {
+            'nama': b.item.nama,
+            'merk': b.item.merk,
+            'barcode': b.item.barcodeNota,
+            'qty': b.qty,
+            'harga_satuan': b.harga,
+            'total': b.total,
+          },
+      ],
+      'subtotal': k.subtotal,
+      'jasa': k.totalJasa,
+      'jasa_keterangan': k.jasa.isEmpty ? null : k.jasa.map((j) => j.keterangan).join(', '),
+      'total': k.total,
+      'bayar': k.uang > 0 ? k.uang : k.total,
+      'kembalian': k.uang > k.total ? k.uang - k.total : 0,
+      'keterangan': k.keterangan.trim().isEmpty ? null : k.keterangan.trim(),
+    };
+    try {
+      final toko = await ref.read(tokoProvider.future);
+      Uint8List? logo;
+      try {
+        logo = await ref.read(logoProvider.future);
+      } catch (_) {}
+      await cetakNota(nota, toko, logo: logo, setelan: setelan);
+    } catch (e) {
+      if (mounted) tampilkanError(context, 'Nota ${data['no_nota']} sudah terkirim ke kasir, tapi gagal dicetak: $e');
     }
   }
 

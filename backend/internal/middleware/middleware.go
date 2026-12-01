@@ -105,6 +105,7 @@ var izinNonAdmin = map[string][]string{
 	"GET /api/v1/kasir/antrian":    {auth.RoleKasir},
 	"POST /api/v1/kasir/:id/bayar": {auth.RoleKasir},
 	"POST /api/v1/kasir/:id/batal": {auth.RoleKasir},
+	"GET /api/v1/kasir/cetak-bon":  {auth.RoleKasir},
 	"GET /api/v1/penjualan/:id":    {auth.RoleKasir},
 	"GET /api/v1/pengeluaran":      {auth.RoleKasir},
 	"POST /api/v1/pengeluaran":     {auth.RoleKasir},

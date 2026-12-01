@@ -47,6 +47,20 @@ class Perangkat {
   static Future<void> setSetinganLabel(SetinganLabel s) =>
       _storage.write(key: 'setingan_label', value: jsonEncode(s.toJson()));
 
+  /// Setelan nota (lebar kertas, tulisan, logo, salinan, cetak otomatis) untuk printer nota komputer ini.
+  static Future<SetelanNota> setelanNota() async {
+    final s = await _storage.read(key: 'setelan_nota');
+    if (s == null) return SetelanNota.bawaan;
+    try {
+      return SetelanNota.fromJson(jsonDecode(s) as Map<String, dynamic>);
+    } catch (_) {
+      return SetelanNota.bawaan;
+    }
+  }
+
+  static Future<void> setSetelanNota(SetelanNota s) =>
+      _storage.write(key: 'setelan_nota', value: jsonEncode(s.toJson()));
+
   /// Setingan stiker yang sedang dipakai untuk mencetak.
   static Future<KalibrasiLabel> kalibrasiLabel() async => (await setinganLabel()).aktif;
 

@@ -35,6 +35,8 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
   int _jumlahKomputer = 4;
   Toko _toko = const Toko(nama: 'Toko');
   Timer? _timerInfo;
+  Timer? _timerBon;
+  bool _cetakBonJalan = false;
 
   ApiService get _api => ref.read(apiServiceProvider);
 
@@ -46,12 +48,15 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
     _timer = Timer.periodic(const Duration(seconds: 2), (_) => _muat());
     // Jumlah komputer diatur dari aplikasi Admin; kasir mengikutinya tanpa perlu dibuka ulang.
     _timerInfo = Timer.periodic(const Duration(seconds: 20), (_) => _muatInfo());
+    // Bon yang dibayar di layar penjualan: struknya dicetak di komputer kasir ini.
+    _timerBon = Timer.periodic(const Duration(seconds: 3), (_) => _cetakBon());
   }
 
   @override
   void dispose() {
     _timer?.cancel();
     _timerInfo?.cancel();
+    _timerBon?.cancel();
     super.dispose();
   }
 
@@ -88,6 +93,52 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
     }
   }
 
+  /// Ambil struk pembayaran bon yang belum dicetak (dibayar dari layar penjualan) lalu cetak di sini.
+  Future<void> _cetakBon() async {
+    if (_cetakBonJalan) return;
+    _cetakBonJalan = true;
+    try {
+      final daftar = (await _api.get('/kasir/cetak-bon') as List).cast<Map<String, dynamic>>();
+      for (final d in daftar) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: _hijau,
+          duration: const Duration(seconds: 5),
+          content: Text(
+            'Bayar bon ${d['customer']} ${rupiah((d['jumlah'] as num).toInt())} · '
+            '${(d['sisa_hutang'] as num) <= 0 ? 'LUNAS' : 'sisa ${rupiah((d['sisa_hutang'] as num).toInt())}'}',
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+        ));
+        try {
+          await cetakBayarBon(d, _toko, logo: ref.read(logoProvider).valueOrNull);
+        } catch (e) {
+          if (mounted) _gagalCetakBon(d, e);
+        }
+      }
+    } catch (_) {
+      // Server tidak terjangkau: dicoba lagi di putaran berikutnya.
+    } finally {
+      _cetakBonJalan = false;
+    }
+  }
+
+  void _gagalCetakBon(Map<String, dynamic> d, Object e) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: _merah,
+      duration: const Duration(seconds: 15),
+      content: Text('Struk bayar bon ${d['customer']} gagal dicetak: $e'),
+      action: SnackBarAction(
+        label: 'Cetak ulang',
+        textColor: Colors.white,
+        onPressed: () => cetakBayarBon(d, _toko, logo: ref.read(logoProvider).valueOrNull)
+            .catchError((Object e) => _gagalCetakBon(d, e)),
+      ),
+    ));
+  }
+
   void _popupBaru(List<Map<String, dynamic>> baru) {
     SystemSound.play(SystemSoundType.alert);
     for (final n in baru) {
@@ -115,17 +166,29 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
       await _muat();
       if (!mounted) return;
       final bon = hasil['status'] == 'bon';
+      // Cash/transfer sudah dicetak di komputer penjualan saat dikirim; kasir hanya mencetak nota bon.
+      final otomatis = bon && (await Perangkat.setelanNota()).cetakOtomatis;
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         behavior: SnackBarBehavior.floating,
         backgroundColor: _hijau,
-        duration: const Duration(seconds: 5),
+        duration: Duration(seconds: otomatis ? 5 : 10),
         content: Text(
           'Nota ${hasil['no_nota']} ${bon ? 'dicatat sebagai bon · sisa ${rupiah((hasil['sisa_hutang'] as num).toInt())}' : 'lunas · kembalian ${rupiah((hasil['kembalian'] as num).toInt())}'}',
           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
         ),
+        // Nota cash/transfer (sudah dicetak di penjualan) atau cetak otomatis dimatikan: cetak manual dari sini.
+        action: otomatis
+            ? null
+            : SnackBarAction(
+                label: 'Cetak nota',
+                textColor: Colors.white,
+                onPressed: () => cetakNota(hasil, _toko, logo: ref.read(logoProvider).valueOrNull)
+                    .catchError((Object e) => _gagalCetak(hasil, e)),
+              ),
       ));
       try {
-        await cetakNota(hasil, _toko, logo: ref.read(logoProvider).valueOrNull);
+        if (otomatis) await cetakNota(hasil, _toko, logo: ref.read(logoProvider).valueOrNull);
       } catch (e) {
         if (mounted) _gagalCetak(hasil, e);
       }
@@ -176,7 +239,7 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
         children: [
           SimpleDialogOption(
             onPressed: () => Navigator.pop(ctx, ''),
-            child: Text('Tanya setiap cetak${sekarang == null ? '  ✓' : ''}'),
+            child: Text('Printer default Windows${sekarang == null ? '  ✓' : ''}'),
           ),
           for (final p in daftar)
             SimpleDialogOption(onPressed: () => Navigator.pop(ctx, p), child: Text('$p${p == sekarang ? '  ✓' : ''}')),
@@ -185,7 +248,7 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
     );
     if (pilih == null) return;
     await Perangkat.setPrinterNota(pilih.isEmpty ? null : pilih);
-    if (mounted) tampilkanInfo(context, pilih.isEmpty ? 'Printer nota: tanya setiap cetak' : 'Printer nota: $pilih');
+    if (mounted) tampilkanInfo(context, pilih.isEmpty ? 'Printer nota: printer default Windows' : 'Printer nota: $pilih');
   }
 
   @override
