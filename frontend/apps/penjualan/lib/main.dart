@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:menu_kasir/pelanggan/layar_pelanggan.dart';
+import 'package:menu_kasir/pengaturan/setting_print_screen.dart' show dialogSettingNota;
 import 'package:menu_kasir/penjualan/penjualan_screen.dart';
 import 'package:menu_kasir/providers/auth_provider.dart';
 import 'package:menu_kasir/screens/login_screen.dart';
@@ -77,6 +78,13 @@ class _HalamanPenjualan extends ConsumerWidget {
                 const SizedBox(width: 14),
                 const StatusServer(),
                 const Spacer(),
+                // Setelan printer nota komputer penjualan ini (nota cash/transfer keluar di sini saat Kirim).
+                IconButton(
+                  tooltip: 'Setting printer nota',
+                  onPressed: () => dialogSettingNota(context),
+                  icon: const Icon(Icons.print_outlined, color: Colors.white),
+                ),
+                const SizedBox(width: 8),
                 const TombolZoom(gelap: true),
                 const SizedBox(width: 16),
                 const JamTanggal(),

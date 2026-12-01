@@ -51,6 +51,9 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
 
   // Diatur dari Pengaturan Umum > Mode Tampilan (Admin), bukan tombol di layar ini.
   bool get _blurModal => ref.read(tokoProvider).valueOrNull?.sembunyikanModal ?? true;
+
+  /// Setting Penjualan: pcs tidak bisa diketik, tambah jumlah harus scan barcode lagi.
+  bool get _kunciPcs => ref.read(tokoProvider).valueOrNull?.kunciPcs ?? false;
   Timer? _tokoTimer;
   bool _prosesCheckout = false;
   Map<int, String> _errorBaris = {};
@@ -92,7 +95,8 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
       if (lama == null ||
           lama.nama != baru.nama ||
           lama.logoVersi != baru.logoVersi ||
-          lama.sembunyikanModal != baru.sembunyikanModal) {
+          lama.sembunyikanModal != baru.sembunyikanModal ||
+          lama.kunciPcs != baru.kunciPcs) {
         ref.invalidate(tokoProvider);
       }
     } catch (_) {}
@@ -558,6 +562,7 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
                       nomor: i + 1,
                       baris: b,
                       blurModal: _blurModal,
+                      kunciPcs: _kunciPcs,
                       error: _errorBaris[b.uid],
                       onQty: (q) {
                         _notifier.ubahQty(b.uid, q);
@@ -956,6 +961,7 @@ class _BarisKeranjangWidget extends StatefulWidget {
   final int nomor;
   final BarisKeranjang baris;
   final bool blurModal;
+  final bool kunciPcs;
   final String? error;
   final ValueChanged<int> onQty;
   final ValueChanged<int> onHarga;
@@ -968,6 +974,7 @@ class _BarisKeranjangWidget extends StatefulWidget {
     required this.nomor,
     required this.baris,
     required this.blurModal,
+    this.kunciPcs = false,
     required this.error,
     required this.onQty,
     required this.onHarga,
@@ -1138,6 +1145,9 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
                   child: TextField(
                     controller: _qty,
                     focusNode: _qtyFocus,
+                    // Pcs dikunci (Setting Penjualan): tidak bisa diketik, tambah jumlah dengan scan barcode lagi.
+                    readOnly: widget.kunciPcs,
+                    canRequestFocus: !widget.kunciPcs,
                     textAlign: TextAlign.center,
                     style: _angkaBaris.copyWith(color: lebihStok ? _merah : null),
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(5)],
@@ -1145,7 +1155,11 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
                       _simpanQty();
                       widget.hargaFocus.requestFocus();
                     },
-                    decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 8)),
+                    decoration: InputDecoration(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                      filled: widget.kunciPcs,
+                      fillColor: AppColors.surfaceAlt,
+                    ),
                   ),
                 ),
                 Text(

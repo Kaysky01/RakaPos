@@ -11,6 +11,7 @@ import '../theme/app_theme.dart';
 import '../util/cetak.dart';
 import '../util/format.dart';
 import '../util/perangkat.dart';
+import '../pengaturan/setting_print_screen.dart' show dialogSettingNota;
 import '../widgets/dialogs.dart';
 
 const _hijau = Color(0xFF16A34A);
@@ -228,28 +229,8 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
     if (ok == true && mounted) tampilkanInfo(context, 'Pengeluaran dicatat');
   }
 
-  Future<void> _pilihPrinter() async {
-    final daftar = await daftarPrinter();
-    final sekarang = await Perangkat.printerNota();
-    if (!mounted) return;
-    final pilih = await showDialog<String>(
-      context: context,
-      builder: (ctx) => SimpleDialog(
-        title: const Text('Printer nota'),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(ctx, ''),
-            child: Text('Printer default Windows${sekarang == null ? '  ✓' : ''}'),
-          ),
-          for (final p in daftar)
-            SimpleDialogOption(onPressed: () => Navigator.pop(ctx, p), child: Text('$p${p == sekarang ? '  ✓' : ''}')),
-        ],
-      ),
-    );
-    if (pilih == null) return;
-    await Perangkat.setPrinterNota(pilih.isEmpty ? null : pilih);
-    if (mounted) tampilkanInfo(context, pilih.isEmpty ? 'Printer nota: printer default Windows' : 'Printer nota: $pilih');
-  }
+  /// Setelan printer nota komputer kasir ini (printer, lebar kertas, geser, cetak otomatis, ...).
+  Future<void> _pilihPrinter() => dialogSettingNota(context);
 
   @override
   Widget build(BuildContext context) {
@@ -276,7 +257,7 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
                   label: Text('Server terputus — antrian tidak diperbarui'),
                 ),
               const Spacer(),
-              IconButton(tooltip: 'Pilih printer nota', onPressed: _pilihPrinter, icon: const Icon(Icons.print_outlined)),
+              IconButton(tooltip: 'Setting printer nota', onPressed: _pilihPrinter, icon: const Icon(Icons.print_outlined)),
               const SizedBox(width: 8),
               FilledButton.icon(
                 style: FilledButton.styleFrom(backgroundColor: const Color(0xFF475569)),

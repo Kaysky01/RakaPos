@@ -50,6 +50,7 @@ func (h *Handler) Register(r gin.IRouter) {
 	r.GET("/toko", h.getToko)
 	r.PUT("/toko", h.putToko)
 	r.PUT("/toko/komputer", h.putKomputer)
+	r.PUT("/toko/penjualan", h.putSettingPenjualan)
 	r.GET("/toko/logo", h.getLogo)
 	r.PUT("/toko/logo", h.putLogo)
 	r.DELETE("/toko/logo", h.hapusLogo)

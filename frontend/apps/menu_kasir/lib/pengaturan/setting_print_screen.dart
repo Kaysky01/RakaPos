@@ -26,7 +26,7 @@ class SettingPrintScreen extends StatelessWidget {
       children: const [
         PageHeader(title: 'Setting Print'),
         SizedBox(height: 16),
-        _KartuPrinterNota(),
+        KartuPrinterNota(),
         SizedBox(height: 16),
         KartuKalibrasiLabel(),
       ],
@@ -34,14 +34,44 @@ class SettingPrintScreen extends StatelessWidget {
   }
 }
 
-class _KartuPrinterNota extends ConsumerStatefulWidget {
-  const _KartuPrinterNota();
+/// Popup setelan printer nota untuk aplikasi Kasir & Penjualan (setelan tersimpan per aplikasi di komputer itu).
+Future<void> dialogSettingNota(BuildContext context) => showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 8, 0),
+                child: Row(
+                  children: [
+                    const Expanded(
+                        child: Text('Setting Printer Nota', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+                    IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
+                  ],
+                ),
+              ),
+              const Flexible(
+                child: SingleChildScrollView(padding: EdgeInsets.all(16), child: KartuPrinterNota()),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+class KartuPrinterNota extends ConsumerStatefulWidget {
+  const KartuPrinterNota({super.key});
 
   @override
-  ConsumerState<_KartuPrinterNota> createState() => _KartuPrinterNotaState();
+  ConsumerState<KartuPrinterNota> createState() => _KartuPrinterNotaState();
 }
 
-class _KartuPrinterNotaState extends ConsumerState<_KartuPrinterNota> {
+class _KartuPrinterNotaState extends ConsumerState<KartuPrinterNota> {
   List<String>? _daftar;
   String? _printer;
   SetelanNota? _s;

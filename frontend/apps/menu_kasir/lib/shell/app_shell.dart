@@ -128,7 +128,10 @@ class _Sidebar extends StatelessWidget {
                   ),
                 ),
                 for (final m in pengaturanMenu)
-                  _NavItem(entry: m, active: m.path == activePath, onNavigate: onNavigate),
+                  if (m.anak.isNotEmpty)
+                    _NavGrup(entry: m, activePath: activePath, onNavigate: onNavigate)
+                  else
+                    _NavItem(entry: m, active: m.path == activePath, onNavigate: onNavigate),
               ],
             ),
           ),
@@ -169,12 +172,96 @@ class _Brand extends ConsumerWidget {
   }
 }
 
+/// Grup menu yang bisa dibuka-tutup (mis. Pengaturan Umum → Setting Kode, Daftar Akun, Print, ...).
+/// Otomatis terbuka kalau halaman yang aktif ada di dalamnya.
+class _NavGrup extends StatefulWidget {
+  final MenuEntry entry;
+  final String? activePath;
+  final VoidCallback onNavigate;
+
+  const _NavGrup({required this.entry, required this.activePath, required this.onNavigate});
+
+  @override
+  State<_NavGrup> createState() => _NavGrupState();
+}
+
+class _NavGrupState extends State<_NavGrup> {
+  late bool _buka = _adaAktif;
+
+  bool get _adaAktif => widget.entry.anak.any((m) => m.path == widget.activePath);
+
+  @override
+  void didUpdateWidget(_NavGrup old) {
+    super.didUpdateWidget(old);
+    if (_adaAktif && !_buka) _buka = true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final e = widget.entry;
+    final fg = _adaAktif ? Colors.white : AppColors.sidebarText;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 2),
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              hoverColor: AppColors.sidebarHover,
+              onTap: () => setState(() => _buka = !_buka),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  children: [
+                    Icon(e.icon, size: 19, color: fg),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(e.label,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13.5, color: fg, fontWeight: _adaAktif ? FontWeight.w600 : FontWeight.w400)),
+                    ),
+                    AnimatedRotation(
+                      turns: _buka ? 0.5 : 0,
+                      duration: const Duration(milliseconds: 150),
+                      child: Icon(Icons.expand_more, size: 18, color: fg),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 150),
+          alignment: Alignment.topCenter,
+          child: _buka
+              ? Padding(
+                  padding: const EdgeInsets.only(left: 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final m in e.anak)
+                        _NavItem(entry: m, active: m.path == widget.activePath, onNavigate: widget.onNavigate, kecil: true),
+                    ],
+                  ),
+                )
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
+    );
+  }
+}
+
 class _NavItem extends StatelessWidget {
   final MenuEntry entry;
   final bool active;
   final VoidCallback onNavigate;
+  final bool kecil;
 
-  const _NavItem({required this.entry, required this.active, required this.onNavigate});
+  const _NavItem({required this.entry, required this.active, required this.onNavigate, this.kecil = false});
 
   @override
   Widget build(BuildContext context) {
@@ -192,17 +279,17 @@ class _NavItem extends StatelessWidget {
             onNavigate();
           },
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            padding: EdgeInsets.symmetric(horizontal: 12, vertical: kecil ? 8 : 10),
             child: Row(
               children: [
-                Icon(entry.icon, size: 19, color: fg),
+                Icon(entry.icon, size: kecil ? 17 : 19, color: fg),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     entry.label,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13.5,
+                      fontSize: kecil ? 13 : 13.5,
                       color: fg,
                       fontWeight: active ? FontWeight.w600 : FontWeight.w400,
                     ),

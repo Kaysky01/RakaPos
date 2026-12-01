@@ -16,6 +16,9 @@ class Toko {
   final int logoVersi;
   final bool sembunyikanModal;
 
+  /// Setting Penjualan: jumlah (pcs) di layar penjualan tidak bisa diketik, bertambah hanya lewat scan.
+  final bool kunciPcs;
+
   const Toko({
     required this.nama,
     this.alamat = '',
@@ -24,6 +27,7 @@ class Toko {
     this.adaLogo = false,
     this.logoVersi = 0,
     this.sembunyikanModal = true,
+    this.kunciPcs = false,
   });
 
   factory Toko.fromJson(Map<String, dynamic> j) => Toko(
@@ -34,6 +38,7 @@ class Toko {
         adaLogo: j['ada_logo'] as bool? ?? false,
         logoVersi: (j['logo_versi'] as num?)?.toInt() ?? 0,
         sembunyikanModal: j['sembunyikan_modal'] as bool? ?? true,
+        kunciPcs: j['kunci_pcs'] as bool? ?? false,
       );
 }
 

@@ -334,19 +334,35 @@ func (h *Handler) getToko(c *gin.Context) {
 	var nama string
 	var alamat, telp sql.NullString
 	var komputer, logoVersi int
-	var adaLogo, sembunyiModal bool
+	var adaLogo, sembunyiModal, kunciPcs bool
 	var tipe string
 	var kelompok sql.NullString
 	if err := h.db.QueryRowContext(c, `SELECT s.nama, s.alamat, s.telp, s.jumlah_komputer, s.logo IS NOT NULL, s.logo_versi,
-		s.sembunyikan_modal, s.tipe, k.nama
+		s.sembunyikan_modal, s.tipe, k.nama, s.kunci_pcs
 		FROM stores s LEFT JOIN kelompok_toko k ON k.id = s.kelompok_id WHERE s.id = ?`, api.StoreID(c)).
-		Scan(&nama, &alamat, &telp, &komputer, &adaLogo, &logoVersi, &sembunyiModal, &tipe, &kelompok); err != nil {
+		Scan(&nama, &alamat, &telp, &komputer, &adaLogo, &logoVersi, &sembunyiModal, &tipe, &kelompok, &kunciPcs); err != nil {
 		api.Error(c, err)
 		return
 	}
 	api.OK(c, gin.H{"nama": nama, "alamat": nullStr(alamat), "telp": nullStr(telp), "jumlah_komputer": komputer,
 		"ada_logo": adaLogo, "logo_versi": logoVersi, "sembunyikan_modal": sembunyiModal,
-		"tipe": tipe, "kelompok": nullStr(kelompok)})
+		"tipe": tipe, "kelompok": nullStr(kelompok), "kunci_pcs": kunciPcs})
+}
+
+// putSettingPenjualan: Setting Penjualan (admin). kunci_pcs = jumlah di layar penjualan hanya bertambah lewat scan.
+func (h *Handler) putSettingPenjualan(c *gin.Context) {
+	var b struct {
+		KunciPcs *bool `json:"kunci_pcs"`
+	}
+	if !api.Bind(c, &b) {
+		return
+	}
+	if _, err := h.db.ExecContext(c, `UPDATE stores SET kunci_pcs = COALESCE(?, kunci_pcs) WHERE id = ?`,
+		b.KunciPcs, api.StoreID(c)); err != nil {
+		api.Error(c, err)
+		return
+	}
+	h.getToko(c)
 }
 
 func (h *Handler) putToko(c *gin.Context) {
