@@ -25,6 +25,9 @@ const _merah = Color(0xFFDC2626);
 const _hijau = Color(0xFF16A34A);
 const _angkaStyle = TextStyle(fontSize: 13, fontFeatures: [FontFeature.tabularFigures()]);
 
+/// Angka di tabel keranjang: besar dan tebal supaya mudah dibaca dari jarak layar kasir.
+const _angkaBaris = TextStyle(fontSize: 16, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()]);
+
 class PenjualanScreen extends ConsumerStatefulWidget {
   const PenjualanScreen({super.key});
 
@@ -684,8 +687,26 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _BarisRingkas('Subtotal', rupiah(k.subtotal)),
-          if (k.totalJasa > 0) _BarisRingkas('Jasa', rupiah(k.totalJasa)),
+          // Langsung Total (tanpa Subtotal); jasa sudah termasuk di dalamnya.
+          Row(
+            children: [
+              const Text('Total', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+              const Spacer(),
+              Text(
+                rupiah(k.total),
+                style: const TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.accent,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+          if (k.totalJasa > 0)
+            Text('Termasuk jasa ${rupiah(k.totalJasa)}',
+                textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+          const Divider(height: 18),
           if (bon)
             _BarisRingkas('Bon (${k.bonHari} hari)', rupiah(k.total))
           else ...[
@@ -721,23 +742,7 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
                 ],
               ),
           ],
-          const Divider(height: 18),
-          Row(
-            children: [
-              const Text('Total', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-              const Spacer(),
-              Text(
-                rupiah(k.total),
-                style: const TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.accent,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
           const Text('Uang disahkan di komputer kasir',
               style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
           const Spacer(),
@@ -865,7 +870,7 @@ class _HeaderKeranjang extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const s = TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white);
+    const s = TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Colors.white);
     Widget sel(String t, int flex, {TextAlign align = TextAlign.left}) => Expanded(
           flex: flex,
           child: Padding(
@@ -874,7 +879,7 @@ class _HeaderKeranjang extends StatelessWidget {
           ),
         );
     return Container(
-      height: 38,
+      height: 42,
       color: const Color(0xFF1E293B),
       child: Row(
         children: [
@@ -1004,8 +1009,9 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(it.modalKode ?? '-', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: 0.5)),
-        Text(tanggal(it.modalTanggal), style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+        Text(it.modalKode ?? '-', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, letterSpacing: 0.5)),
+        Text(tanggal(it.modalTanggal),
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
       ],
     );
 
@@ -1019,7 +1025,9 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
         children: [
           SizedBox(
             width: _lebarNo,
-            child: Center(child: Text('${widget.nomor}', style: const TextStyle(fontSize: 13, color: AppColors.textMuted))),
+            child: Center(
+                child: Text('${widget.nomor}',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
           ),
           sel(
             _flexNama,
@@ -1031,25 +1039,27 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
               children: [
                 Text.rich(
                   TextSpan(children: [
-                    TextSpan(text: it.nama, style: const TextStyle(fontWeight: FontWeight.w600)),
-                    TextSpan(text: '  |  ${it.barcode}', style: const TextStyle(color: AppColors.textSecondary)),
+                    TextSpan(text: it.nama, style: const TextStyle(fontWeight: FontWeight.w800)),
+                    TextSpan(
+                        text: '  |  ${it.barcode}',
+                        style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textSecondary)),
                   ]),
-                  style: const TextStyle(fontSize: 13),
+                  style: const TextStyle(fontSize: 16.5),
                   overflow: TextOverflow.ellipsis,
                 ),
                 Text(
                   '${it.merk}  |  ${it.mobil}',
-                  style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                  style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: AppColors.textSecondary),
                   overflow: TextOverflow.ellipsis,
                 ),
                 if (it.hargaMobil.isNotEmpty)
                   Text(
                     'Harga per mobil: ${it.hargaMobil.map((h) => '${h.$1} ${angka(h.$2)}').join('  ·  ')}',
-                    style: const TextStyle(fontSize: 12, color: AppColors.accent, fontWeight: FontWeight.w600),
+                    style: const TextStyle(fontSize: 14, color: AppColors.accent, fontWeight: FontWeight.w700),
                     overflow: TextOverflow.ellipsis,
                   ),
                 if (adaError)
-                  Text(widget.error!, style: const TextStyle(fontSize: 12, color: _merah, fontWeight: FontWeight.w600)),
+                  Text(widget.error!, style: const TextStyle(fontSize: 14, color: _merah, fontWeight: FontWeight.w700)),
               ],
             ),
             ),
@@ -1066,8 +1076,9 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
               crossAxisAlignment: CrossAxisAlignment.end,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(angka(it.hargaPasaran), style: _angkaStyle),
-                Text(tanggal(it.hargaPasaranTanggal), style: const TextStyle(fontSize: 10, color: AppColors.textMuted)),
+                Text(angka(it.hargaPasaran), style: _angkaBaris),
+                Text(tanggal(it.hargaPasaranTanggal),
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
               ],
             ),
             align: Alignment.centerRight,
@@ -1078,12 +1089,12 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox(
-                  width: 72,
+                  width: 80,
                   child: TextField(
                     controller: _qty,
                     focusNode: _qtyFocus,
                     textAlign: TextAlign.center,
-                    style: _angkaStyle.copyWith(color: lebihStok ? _merah : null, fontWeight: FontWeight.w600),
+                    style: _angkaBaris.copyWith(color: lebihStok ? _merah : null),
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(5)],
                     onSubmitted: (_) {
                       _simpanQty();
@@ -1094,7 +1105,8 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
                 ),
                 Text(
                   'stok ${it.stok}',
-                  style: TextStyle(fontSize: 11, color: lebihStok ? _merah : AppColors.textMuted),
+                  style: TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w600, color: lebihStok ? _merah : AppColors.textSecondary),
                 ),
               ],
             ),
@@ -1106,7 +1118,7 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
               controller: _harga,
               focusNode: widget.hargaFocus,
               textAlign: TextAlign.right,
-              style: _angkaStyle.copyWith(fontWeight: FontWeight.w600),
+              style: _angkaBaris,
               inputFormatters: [RibuanFormatter()],
               onSubmitted: (_) {
                 _simpanHarga();
@@ -1114,6 +1126,7 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
               },
               decoration: InputDecoration(
                 prefixText: 'Rp ',
+                prefixStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
                 hintText: '0',
                 contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
                 enabledBorder: b.harga <= 0 && adaError
@@ -1125,7 +1138,7 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
           ),
           sel(
             _flexTotal,
-            Text(rupiah(b.total), style: _angkaStyle.copyWith(fontWeight: FontWeight.w600)),
+            Text(rupiah(b.total), style: _angkaBaris),
             align: Alignment.centerRight,
           ),
           SizedBox(
@@ -1161,7 +1174,9 @@ class _BarisJasa extends StatelessWidget {
         children: [
           SizedBox(
             width: _lebarNo,
-            child: Center(child: Text('$nomor', style: const TextStyle(fontSize: 13, color: AppColors.textMuted))),
+            child: Center(
+                child: Text('$nomor',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
           ),
           Expanded(
             flex: _flexNama + _flexModal + _flexPasaran + _flexPcs + _flexHarga,
@@ -1171,10 +1186,11 @@ class _BarisJasa extends StatelessWidget {
                 children: [
                   const Icon(Icons.build_outlined, size: 16, color: AppColors.accent),
                   const SizedBox(width: 8),
-                  const Text('Jasa', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                  const Text('  |  ', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
+                  const Text('Jasa', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
+                  const Text('  |  ', style: TextStyle(fontSize: 16.5, color: AppColors.textMuted)),
                   Expanded(
-                    child: Text(jasa.keterangan, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
+                    child: Text(jasa.keterangan,
+                        style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
                   ),
                 ],
               ),
@@ -1187,7 +1203,7 @@ class _BarisJasa extends StatelessWidget {
               child: Text(
                 rupiah(jasa.nominal),
                 textAlign: TextAlign.right,
-                style: _angkaStyle.copyWith(fontWeight: FontWeight.w600),
+                style: _angkaBaris,
               ),
             ),
           ),

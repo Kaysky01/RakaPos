@@ -25,19 +25,58 @@ class Perangkat {
   static Future<void> setPrinterLabel(String? nama) =>
       nama == null ? _storage.delete(key: 'printer_label') : _storage.write(key: 'printer_label', value: nama);
 
-  /// Kalibrasi stiker barcode (ukuran, geser posisi, tulisan) untuk printer barcode komputer ini.
-  static Future<KalibrasiLabel> kalibrasiLabel() async {
-    final s = await _storage.read(key: 'kalibrasi_label');
-    if (s == null) return KalibrasiLabel.bawaan;
-    try {
-      return KalibrasiLabel.fromJson(jsonDecode(s) as Map<String, dynamic>);
-    } catch (_) {
-      return KalibrasiLabel.bawaan;
+  /// Setingan stiker barcode komputer ini: daftar setingan bernama (mis. "5x4", "4x3") dan yang sedang dipakai.
+  static Future<SetinganLabel> setinganLabel() async {
+    final s = await _storage.read(key: 'setingan_label');
+    if (s != null) {
+      try {
+        return SetinganLabel.fromJson(jsonDecode(s) as Map<String, dynamic>);
+      } catch (_) {}
     }
+    // Pindahan dari versi lama yang hanya punya satu kalibrasi.
+    final lama = await _storage.read(key: 'kalibrasi_label');
+    if (lama != null) {
+      try {
+        final k = KalibrasiLabel.fromJson(jsonDecode(lama) as Map<String, dynamic>);
+        return SetinganLabel([k.salin({'nama': '${_cm(k.lebar)}x${_cm(k.tinggi)}'})], 0);
+      } catch (_) {}
+    }
+    return const SetinganLabel([KalibrasiLabel.bawaan], 0);
   }
 
-  static Future<void> setKalibrasiLabel(KalibrasiLabel k) =>
-      _storage.write(key: 'kalibrasi_label', value: jsonEncode(k.toJson()));
+  static Future<void> setSetinganLabel(SetinganLabel s) =>
+      _storage.write(key: 'setingan_label', value: jsonEncode(s.toJson()));
+
+  /// Setingan stiker yang sedang dipakai untuk mencetak.
+  static Future<KalibrasiLabel> kalibrasiLabel() async => (await setinganLabel()).aktif;
+
+  static String _cm(double mm) {
+    final cm = mm / 10;
+    return cm == cm.roundToDouble() ? cm.toStringAsFixed(0) : cm.toStringAsFixed(1);
+  }
+}
+
+/// Kumpulan setingan stiker bernama dan indeks yang sedang dipakai.
+class SetinganLabel {
+  final List<KalibrasiLabel> daftar;
+  final int indeksAktif;
+
+  const SetinganLabel(this.daftar, this.indeksAktif);
+
+  KalibrasiLabel get aktif => daftar[indeksAktif.clamp(0, daftar.length - 1)];
+
+  factory SetinganLabel.fromJson(Map<String, dynamic> j) {
+    final daftar = [
+      for (final e in (j['daftar'] as List? ?? const [])) KalibrasiLabel.fromJson(e as Map<String, dynamic>),
+    ];
+    if (daftar.isEmpty) daftar.add(KalibrasiLabel.bawaan);
+    return SetinganLabel(daftar, ((j['aktif'] as num?)?.toInt() ?? 0).clamp(0, daftar.length - 1));
+  }
+
+  Map<String, dynamic> toJson() => {
+        'aktif': indeksAktif,
+        'daftar': [for (final k in daftar) k.toJson()],
+      };
 }
 
 final terminalProvider = StateNotifierProvider<TerminalNotifier, String>((ref) => TerminalNotifier());

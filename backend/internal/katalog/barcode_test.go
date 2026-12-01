@@ -1,24 +1,52 @@
 package katalog
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestKodeDasar(t *testing.T) {
+	// Bagian huruf dari nama, sisanya angka 2-9 yang tetap untuk nama yang sama.
 	cases := []struct {
-		nama string
-		n    int
-		want string
+		nama  string
+		n     int
+		huruf string
 	}{
-		{"Kampas Rem", 3, "KRA"},
-		{"Kampas Rem Depan", 3, "KRD"},
-		{"Avanza", 2, "AV"},
-		{"ALL NEW AVANZA", 2, "AN"},
-		{"@555", 2, "55"},
-		{"Tiga Berlian", 2, "TB"},
-		{"X", 3, "X00"},
+		{"Kampas Rem", 3, "KR"},
+		{"Kampas Rem Depan", 3, "KR"},
+		{"Avanza", 2, "A"},
+		{"ALL NEW AVANZA", 2, "A"},
+		{"Tiga Berlian", 4, "TB"},
+		{"X", 3, "X"},
+		{"Grand Max", 1, "G"},
 	}
 	for _, c := range cases {
-		if got := kodeDasar(c.nama, c.n); got != c.want {
-			t.Errorf("kodeDasar(%q, %d) = %q, want %q", c.nama, c.n, got, c.want)
+		got := kodeDasar(c.nama, c.n)
+		if len(got) != c.n || !strings.HasPrefix(got, c.huruf) {
+			t.Errorf("kodeDasar(%q, %d) = %q, mau %d karakter berawalan %q", c.nama, c.n, got, c.n, c.huruf)
+			continue
+		}
+		for _, r := range got[len(c.huruf):] {
+			if r < '2' || r > '9' {
+				t.Errorf("kodeDasar(%q, %d) = %q, belakangnya harus angka 2-9", c.nama, c.n, got)
+			}
+		}
+		if again := kodeDasar(c.nama, c.n); again != got {
+			t.Errorf("kodeDasar(%q) tidak tetap: %q lalu %q", c.nama, got, again)
+		}
+	}
+	if k := kodeDasar("@555", 2); len(k) != 2 || k[0] != '5' {
+		t.Errorf("nama angka saja: %q", kodeDasar("@555", 2))
+	}
+}
+
+func TestKodeAcakCampur(t *testing.T) {
+	for i := 0; i < 500; i++ {
+		k := kodeAcak(2)
+		angka := strings.IndexAny(k, "23456789") >= 0
+		huruf := strings.IndexAny(k, "ABCDEFGHJKLMNPQRSTUVWXYZ") >= 0
+		if len(k) != 2 || !angka || !huruf {
+			t.Fatalf("kodeAcak(2) = %q harus campur huruf & angka", k)
 		}
 	}
 }

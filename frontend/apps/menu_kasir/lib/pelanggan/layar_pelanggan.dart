@@ -205,21 +205,15 @@ class _LayarPelangganState extends State<_LayarPelanggan> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // Iklan memenuhi sisa layar; daftar belanja cukup panel sempit di kanan.
                   Expanded(
-                    flex: 8,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        // Iklan dibatasi 16:9 supaya tidak memakan layar; sisanya kosong.
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.topCenter,
-                            child: AspectRatio(aspectRatio: 16 / 9, child: _panelIklan()),
-                          ),
-                        ),
+                        Expanded(child: _panelIklan()),
                         const SizedBox(height: 12),
                         Container(
-                          padding: const EdgeInsets.all(16),
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
                           child: Column(
                             children: [
@@ -234,8 +228,8 @@ class _LayarPelangganState extends State<_LayarPelanggan> {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  Expanded(
-                    flex: 12,
+                  SizedBox(
+                    width: 460,
                     child: Container(
                       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
                       clipBehavior: Clip.antiAlias,
@@ -247,10 +241,10 @@ class _LayarPelangganState extends State<_LayarPelanggan> {
                             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                             child: const Row(
                               children: [
-                                SizedBox(width: 32, child: Text('#', style: _kepala)),
-                                Expanded(child: Text('Nama Produk', style: _kepala)),
-                                SizedBox(width: 70, child: Text('Jumlah', style: _kepala, textAlign: TextAlign.center)),
-                                SizedBox(width: 140, child: Text('Harga', style: _kepala, textAlign: TextAlign.right)),
+                                SizedBox(width: 26, child: Text('#', style: _kepala)),
+                                Expanded(child: Text('Barang', style: _kepala)),
+                                SizedBox(width: 44, child: Text('Jml', style: _kepala, textAlign: TextAlign.center)),
+                                SizedBox(width: 120, child: Text('Harga', style: _kepala, textAlign: TextAlign.right)),
                               ],
                             ),
                           ),
@@ -263,23 +257,23 @@ class _LayarPelangganState extends State<_LayarPelanggan> {
                                       final it = items[i];
                                       return Container(
                                         color: i.isEven ? AppColors.accentLight.withValues(alpha: 0.5) : Colors.white,
-                                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                                         child: Row(
                                           children: [
-                                            SizedBox(width: 32, child: Text('${i + 1}', style: const TextStyle(fontSize: 16))),
+                                            SizedBox(width: 26, child: Text('${i + 1}', style: const TextStyle(fontSize: 15))),
                                             Expanded(
                                               child: Text.rich(TextSpan(children: [
                                                 TextSpan(text: '${it['nama']} ${it['merk']}',
                                                     style: const TextStyle(fontWeight: FontWeight.w700)),
                                                 if ((it['barcode'] as String? ?? '').isNotEmpty)
                                                   TextSpan(text: '  |  ${it['barcode']}', style: const TextStyle(color: AppColors.textSecondary)),
-                                              ]), style: const TextStyle(fontSize: 16)),
+                                              ]), style: const TextStyle(fontSize: 15), maxLines: 2, overflow: TextOverflow.ellipsis),
                                             ),
-                                            SizedBox(width: 70, child: Text('${it['qty']}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 16))),
+                                            SizedBox(width: 44, child: Text('${it['qty']}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 15))),
                                             SizedBox(
-                                              width: 140,
+                                              width: 120,
                                               child: Text(rupiah((it['total'] as num).toInt()),
-                                                  textAlign: TextAlign.right, style: const TextStyle(fontSize: 16)),
+                                                  textAlign: TextAlign.right, style: const TextStyle(fontSize: 15)),
                                             ),
                                           ],
                                         ),
@@ -356,8 +350,13 @@ class _LayarPelangganState extends State<_LayarPelanggan> {
                 position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(anim),
                 child: child,
               ),
+              // Iklan memenuhi seluruh panel (cover); buat gambar iklan kira-kira 16:9 supaya tidak banyak terpotong.
               child: Image.memory(_iklan[_iklanIds[_iklanKe]]!,
-                  key: ValueKey(_iklanIds[_iklanKe]), fit: BoxFit.contain, width: double.infinity),
+                  key: ValueKey(_iklanIds[_iklanKe]),
+                  fit: BoxFit.cover,
+                  width: double.infinity,
+                  height: double.infinity,
+                  gaplessPlayback: true),
             ),
     );
   }

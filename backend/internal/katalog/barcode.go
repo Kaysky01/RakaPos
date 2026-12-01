@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"fmt"
+	"hash/fnv"
 	"math/big"
 	"strings"
 	"unicode"
@@ -110,8 +111,9 @@ func pas(kode string, n int) string {
 	return string(r)
 }
 
-// kodeDasar: kode n karakter dari nama — huruf depan tiap kata, lalu sisa huruf kata pertama
-// ("Kampas Rem" → KRA, "Avanza" → AV, "Tiga Berlian" → TB).
+// kodeDasar: kode n karakter dari nama, campuran huruf dan angka. Bagian depan huruf dari nama (huruf depan tiap
+// kata, lalu sisa huruf kata pertama), bagian belakang angka 2-9 yang tetap untuk nama yang sama
+// ("Kampas Rem" → KR + 1 angka, "Avanza" → A + 1 angka). Panjang 1 hanya huruf.
 func kodeDasar(nama string, n int) string {
 	var kata [][]rune
 	for _, w := range strings.Fields(nama) {
@@ -119,17 +121,28 @@ func kodeDasar(nama string, n int) string {
 			kata = append(kata, r)
 		}
 	}
+	jumlahHuruf := n - n/2 // n=2 → 1 huruf + 1 angka, n=3 → 2+1, n=4 → 2+2
 	var out []rune
 	for _, w := range kata {
-		out = append(out, w[0])
+		if len(out) < jumlahHuruf {
+			out = append(out, w[0])
+		}
 	}
 	for _, w := range kata {
 		for _, r := range w[1:] {
-			if len(out) >= n {
+			if len(out) >= jumlahHuruf {
 				break
 			}
 			out = append(out, r)
 		}
+	}
+	// Angka penutup dari hash nama: nama sama → kode sama; bentrok diatasi varianKode.
+	f := fnv.New32a()
+	f.Write([]byte(strings.ToUpper(strings.TrimSpace(nama))))
+	h := f.Sum32()
+	for len(out) < n {
+		out = append(out, rune('2'+h%8))
+		h /= 8
 	}
 	return pas(string(out), n)
 }
@@ -147,16 +160,33 @@ func varianKode(dasar string, i int) (string, bool) {
 	return dasar[:len(dasar)-len(suf)] + string(suf), true
 }
 
+// kodeAcak: n karakter acak campuran huruf dan angka. Tiap karakter 50:50 huruf atau angka (bukan dipilih dari
+// gabungan 24 huruf + 8 angka yang membuat hasilnya hampir selalu huruf), dan untuk n ≥ 2 dijamin ada keduanya.
 func kodeAcak(n int) string {
-	b := make([]byte, n)
-	for i := range b {
-		x, err := rand.Int(rand.Reader, big.NewInt(int64(len(hurufKode))))
+	const angka, huruf = "23456789", "ABCDEFGHJKLMNPQRSTUVWXYZ"
+	acak := func(max int) int {
+		x, err := rand.Int(rand.Reader, big.NewInt(int64(max)))
 		if err != nil {
 			panic(err)
 		}
-		b[i] = hurufKode[x.Int64()]
+		return int(x.Int64())
 	}
-	return string(b)
+	for {
+		b := make([]byte, n)
+		var adaAngka, adaHuruf bool
+		for i := range b {
+			if acak(2) == 0 {
+				b[i] = angka[acak(len(angka))]
+				adaAngka = true
+			} else {
+				b[i] = huruf[acak(len(huruf))]
+				adaHuruf = true
+			}
+		}
+		if n < 2 || (adaAngka && adaHuruf) {
+			return string(b)
+		}
+	}
 }
 
 // BarcodeNota memotong barcode stok menjadi bagian yang boleh dilihat customer.
