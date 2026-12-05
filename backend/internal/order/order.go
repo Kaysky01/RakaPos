@@ -133,6 +133,8 @@ type orderJSON struct {
 	TanggalOrder string          `json:"tanggal_order"`
 	Pembayaran   string          `json:"pembayaran"`
 	TempoHari    *int            `json:"tempo_hari"`
+	UntukTokoID  *string         `json:"untuk_toko_id"`
+	UntukToko    *string         `json:"untuk_toko"` // cabang tujuan barang (order pusat untuk cabang)
 	JumlahJenis  int             `json:"jumlah_jenis"`
 	JumlahBarang int             `json:"jumlah_barang"`
 	Total        int64           `json:"total"`
@@ -142,8 +144,9 @@ type orderJSON struct {
 func (h *Handler) listOrder(c *gin.Context) {
 	storeID := api.StoreID(c)
 	rows, err := h.db.QueryContext(c, `
-		SELECT o.id, o.sales_id, sa.nama, o.created_at, o.pembayaran, o.tempo_hari
+		SELECT o.id, o.sales_id, sa.nama, o.created_at, o.pembayaran, o.tempo_hari, o.untuk_store_id, ut.nama
 		FROM order_sales o JOIN sales sa ON sa.id = o.sales_id
+		LEFT JOIN stores ut ON ut.id = o.untuk_store_id
 		WHERE o.store_id = ? AND o.status = 'order' ORDER BY o.created_at DESC`, storeID)
 	if err != nil {
 		api.Error(c, err)
@@ -155,12 +158,16 @@ func (h *Handler) listOrder(c *gin.Context) {
 		o := &orderJSON{Items: []orderItemJSON{}}
 		var waktu time.Time
 		var tempo sql.NullInt64
-		if err := rows.Scan(&o.ID, &o.SalesID, &o.Sales, &waktu, &o.Pembayaran, &tempo); err != nil {
+		var untukID, untuk sql.NullString
+		if err := rows.Scan(&o.ID, &o.SalesID, &o.Sales, &waktu, &o.Pembayaran, &tempo, &untukID, &untuk); err != nil {
 			rows.Close()
 			api.Error(c, err)
 			return
 		}
 		o.TanggalOrder = waktu.Format("2006-01-02")
+		if untukID.Valid {
+			o.UntukTokoID, o.UntukToko = &untukID.String, &untuk.String
+		}
 		if tempo.Valid {
 			v := int(tempo.Int64)
 			o.TempoHari = &v
@@ -257,6 +264,8 @@ func (h *Handler) buatOrder(c *gin.Context) {
 		Pembayaran string     `json:"pembayaran"`
 		TempoHari  *int       `json:"tempo_hari"`
 		Items      []itemBody `json:"items"`
+		// Cabang tujuan barang; kosong = untuk toko ini sendiri.
+		UntukStoreID string `json:"untuk_store_id"`
 	}
 	if !api.Bind(c, &b) {
 		return
@@ -270,6 +279,14 @@ func (h *Handler) buatOrder(c *gin.Context) {
 		return
 	}
 	storeID, id := api.StoreID(c), uuid.NewString()
+	var untuk any
+	if b.UntukStoreID != "" && b.UntukStoreID != storeID {
+		if err := CabangTujuan(c, h.db, b.UntukStoreID); err != nil {
+			api.Error(c, err)
+			return
+		}
+		untuk = b.UntukStoreID
+	}
 	err := h.tx(c, func(tx *sql.Tx) error {
 		var n int
 		if err := tx.QueryRowContext(c, `SELECT COUNT(*) FROM sales WHERE id = ? AND store_id = ?`, b.SalesID, api.KatalogID(c)).Scan(&n); err != nil {
@@ -282,8 +299,8 @@ func (h *Handler) buatOrder(c *gin.Context) {
 		if b.Pembayaran == "tempo" {
 			tempo = *b.TempoHari
 		}
-		if _, err := tx.ExecContext(c, `INSERT INTO order_sales (id, store_id, sales_id, pembayaran, tempo_hari, created_by)
-			VALUES (?, ?, ?, ?, ?, ?)`, id, storeID, b.SalesID, b.Pembayaran, tempo, api.UserID(c)); err != nil {
+		if _, err := tx.ExecContext(c, `INSERT INTO order_sales (id, store_id, untuk_store_id, sales_id, pembayaran, tempo_hari, created_by)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`, id, storeID, untuk, b.SalesID, b.Pembayaran, tempo, api.UserID(c)); err != nil {
 			return err
 		}
 		for _, it := range b.Items {
@@ -424,10 +441,11 @@ func (h *Handler) terima(c *gin.Context) {
 	notaID := uuid.NewString()
 	var labels []label
 	err = h.tx(c, func(tx *sql.Tx) error {
-		var salesID, status string
+		var salesID, status, tokoStok string
 		var tglOrder time.Time
-		err := tx.QueryRowContext(c, `SELECT sales_id, status, created_at FROM order_sales WHERE id = ? AND store_id = ? FOR UPDATE`,
-			orderID, storeID).Scan(&salesID, &status, &tglOrder)
+		err := tx.QueryRowContext(c, `SELECT sales_id, status, created_at, COALESCE(untuk_store_id, store_id)
+			FROM order_sales WHERE id = ? AND store_id = ? FOR UPDATE`,
+			orderID, storeID).Scan(&salesID, &status, &tglOrder, &tokoStok)
 		if err == sql.ErrNoRows {
 			return api.NotFound("Orderan tidak ditemukan")
 		}
@@ -494,7 +512,7 @@ func (h *Handler) terima(c *gin.Context) {
 			if _, err := tx.ExecContext(c, `
 				INSERT INTO stok_masuk (id, store_id, produk_merk_id, sales_id, harga_modal, jumlah, sisa, tanggal_masuk, barcode, rak, nota_sales_id)
 				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				uuid.NewString(), storeID, pmID, salesID, it.HargaSatuan, it.Qty, it.Qty, hari, barcode, rakVal, notaID); err != nil {
+				uuid.NewString(), tokoStok, pmID, salesID, it.HargaSatuan, it.Qty, it.Qty, hari, barcode, rakVal, notaID); err != nil {
 				return err
 			}
 			if rak != "" && !rakMerk.Valid {

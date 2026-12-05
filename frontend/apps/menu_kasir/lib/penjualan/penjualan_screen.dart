@@ -12,6 +12,7 @@ import '../theme/app_theme.dart';
 import '../pelanggan/layar_pelanggan.dart' show layarPelangganTerbuka;
 import '../tampilan/logo.dart';
 import '../tampilan/mode_gelap.dart';
+import '../shell/pemilih_toko.dart';
 import '../util/cetak.dart' show Toko, cetakNota;
 import '../util/format.dart';
 import '../util/perangkat.dart';
@@ -87,7 +88,10 @@ const _mono = 'Consolas';
 
 /// Scanner barcode ON/OFF dan poin karyawan: dipakai layar penjualan dan bar atas aplikasi Penjualan.
 final scannerOnProvider = StateProvider<bool>((ref) => true);
-final poinSayaProvider = StateProvider<Map<String, dynamic>?>((ref) => null);
+final poinSayaProvider = StateProvider<Map<String, dynamic>?>((ref) {
+  ref.watch(tokoAktifProvider);
+  return null;
+});
 
 /// Angka di tabel keranjang: besar dan tebal supaya mudah dibaca dari jarak layar kasir.
 const _angkaBaris = TextStyle(fontSize: 16, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()]);
@@ -1843,6 +1847,8 @@ class HeaderPenjualan extends ConsumerWidget {
           ),
           const SizedBox(width: 16),
           status,
+          const SizedBox(width: 14),
+          PemilihToko(gelap: gelap, sebelumPindah: () => _bolehPindahToko(context, ref)),
           const Spacer(),
           IconButton(
             tooltip: 'Setting printer nota',
@@ -1903,4 +1909,22 @@ class HeaderPenjualan extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Pindah toko mengosongkan semua keranjang (barang & harga milik toko lama): tanya dulu kalau masih ada isinya.
+Future<bool> _bolehPindahToko(BuildContext context, WidgetRef ref) async {
+  final isi = ref.read(keranjangProvider).tabs.any((k) => k.baris.isNotEmpty || k.jasa.isNotEmpty);
+  if (!isi) return true;
+  final ya = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text('Pindah toko?'),
+      content: const Text('Semua keranjang yang belum dikirim ke kasir akan dikosongkan.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Batal')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Pindah')),
+      ],
+    ),
+  );
+  return ya ?? false;
 }

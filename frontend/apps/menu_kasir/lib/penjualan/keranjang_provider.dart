@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../providers/auth_provider.dart';
 import 'models.dart';
 
 class KeranjangState {
@@ -12,7 +13,11 @@ class KeranjangState {
   Keranjang get sekarang => tabs[aktif];
 }
 
-final keranjangProvider = StateNotifierProvider<KeranjangNotifier, KeranjangState>((ref) => KeranjangNotifier());
+/// Keranjang dikosongkan saat pindah toko (barang & harga milik toko lain).
+final keranjangProvider = StateNotifierProvider<KeranjangNotifier, KeranjangState>((ref) {
+  ref.watch(tokoAktifProvider);
+  return KeranjangNotifier();
+});
 
 class KeranjangNotifier extends StateNotifier<KeranjangState> {
   KeranjangNotifier() : super(const KeranjangState(tabs: [Keranjang(no: 1)], aktif: 0, nomorBerikut: 2));

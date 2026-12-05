@@ -30,6 +30,10 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
   Object? _error;
   List<KatalogRow> _rows = const [];
   Ringkasan _ringkasan = const Ringkasan();
+
+  /// Tampilan stok per lokasi: satu kolom stok untuk tiap toko satu regional (pusat + cabang).
+  bool _perToko = false;
+  List<({String id, String nama, String tipe})> _kolomToko = const [];
   int _perHalaman = 25;
   int _halaman = 0;
 
@@ -45,13 +49,18 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
       _error = null;
     });
     try {
-      final data = await ref.read(apiServiceProvider).get('/katalog', query: {'tampilan': _tampilan.name, 'q': _q})
-          as Map<String, dynamic>;
+      final data = await ref
+          .read(apiServiceProvider)
+          .get('/katalog', query: {'tampilan': _tampilan.name, 'q': _q, if (_perToko) 'stok': 'per-toko'}) as Map<String, dynamic>;
       if (!mounted) return;
       setState(() {
         _rows = (data['rows'] as List? ?? const []).map((e) => KatalogRow.fromJson(e as Map<String, dynamic>)).toList();
         _halaman = _halaman.clamp(0, Paginasi.jumlahHalaman(_rows.length, _perHalaman) - 1);
         _ringkasan = Ringkasan.fromJson(data['ringkasan'] as Map<String, dynamic>?);
+        _kolomToko = [
+          for (final t in (data['toko'] as List? ?? const []).cast<Map<String, dynamic>>())
+            (id: t['id'] as String, nama: t['nama'] as String, tipe: t['tipe'] as String),
+        ];
         _loading = false;
       });
     } catch (e) {
@@ -144,7 +153,20 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
     }
   }
 
-  List<Kolom> get _kolom => [
+  String? get _tokoIni => ref.read(authProvider).user?.storeId;
+
+  List<Kolom> get _kolom => _perToko
+      ? [
+          const Kolom('Nama', flex: 4),
+          const Kolom('Mobil', flex: 3),
+          if (_tampilan == _Tampilan.perjelas) const Kolom('Merk', flex: 2),
+          for (final t in _kolomToko) Kolom(t.id == _tokoIni ? '${t.nama} (ini)' : t.nama, flex: 2, align: TextAlign.right),
+          const Kolom('Total', flex: 2, align: TextAlign.right),
+          const Kolom('Aksi', flex: 2, align: TextAlign.center),
+        ]
+      : _kolomBiasa;
+
+  List<Kolom> get _kolomBiasa => [
         const Kolom('Nama', flex: 4),
         const Kolom('Mobil', flex: 4),
         if (_tampilan == _Tampilan.perjelas) const Kolom('Merk', flex: 2),
@@ -158,20 +180,37 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
         const Kolom('Aksi', flex: 3, align: TextAlign.center),
       ];
 
-  List<Widget> _sel(KatalogRow r, int _) => [
+  Widget _selMerk(KatalogRow r) => r.isKelompok
+      ? Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Sel(r.merk),
+            Text('Kelompok ${r.kelompok}', style: const TextStyle(fontSize: 11.5, color: Color(0xFFB45309))),
+          ],
+        )
+      : Sel(r.merk.isEmpty ? '-' : r.merk);
+
+  List<Widget> _sel(KatalogRow r, int i) => _perToko ? _selPerToko(r) : _selBiasa(r, i);
+
+  /// Baris tampilan stok per toko: stok kosong di suatu toko diberi warna merah supaya mudah dilihat
+  /// toko mana yang perlu dikirimi barang.
+  List<Widget> _selPerToko(KatalogRow r) => [
         Sel(r.nama, tebal: true),
         Sel(r.mobil.isEmpty ? '-' : r.mobil),
-        if (_tampilan == _Tampilan.perjelas)
-          r.isKelompok
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Sel(r.merk),
-                    Text('Kelompok ${r.kelompok}', style: const TextStyle(fontSize: 11.5, color: Color(0xFFB45309))),
-                  ],
-                )
-              : Sel(r.merk.isEmpty ? '-' : r.merk),
+        if (_tampilan == _Tampilan.perjelas) _selMerk(r),
+        for (final t in _kolomToko)
+          Sel(angka(r.stokToko[t.id] ?? 0),
+              tebal: t.id == _tokoIni,
+              warna: (r.stokToko[t.id] ?? 0) == 0 ? AppColors.error : (t.id == _tokoIni ? AppColors.accent : null)),
+        Sel(angka(r.stokToko.values.fold(0, (a, b) => a + b)), tebal: true),
+        TombolAksi(onBuka: () => _aksi(r, 'buka')),
+      ];
+
+  List<Widget> _selBiasa(KatalogRow r, int _) => [
+        Sel(r.nama, tebal: true),
+        Sel(r.mobil.isEmpty ? '-' : r.mobil),
+        if (_tampilan == _Tampilan.perjelas) _selMerk(r),
         Sel(angka(r.totalStok)),
         Sel(angka(r.stokIdeal)),
         BadgePersen(r.persenKosong),
@@ -253,6 +292,17 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
                               _tampilan = s.first;
                               _halaman = 0;
                             });
+                            _muat();
+                          },
+                        ),
+                        const SizedBox(width: 10),
+                        // Stok per lokasi: pusat + semua cabang satu regional berdampingan.
+                        FilterChip(
+                          avatar: const Icon(Icons.store_mall_directory_outlined, size: 16),
+                          label: const Text('Stok per toko'),
+                          selected: _perToko,
+                          onSelected: (v) {
+                            setState(() => _perToko = v);
                             _muat();
                           },
                         ),

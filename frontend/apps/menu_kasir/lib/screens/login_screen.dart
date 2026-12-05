@@ -42,7 +42,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 child: Center(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(32),
-                    child: SizedBox(width: 360, child: _form(authState, pesan)),
+                    child: SizedBox(
+                      width: authState.pilihanToko != null ? 420 : 360,
+                      child: authState.pilihanToko != null ? _pilihToko(authState) : _form(authState, pesan),
+                    ),
                   ),
                 ),
               ),
@@ -60,7 +63,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       children: [
         const Text('Masuk', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
         const SizedBox(height: 4),
-        Text('Pakai akun ${app.label.toLowerCase()} atau admin',
+        Text('Pakai akun yang punya akses ${app.label}',
             style: const TextStyle(fontSize: 14, color: AppColors.textSecondary)),
         const SizedBox(height: 32),
         TextField(
@@ -136,12 +139,108 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             TextButton(onPressed: _aturServer, child: const Text('Ubah')),
           ],
         ),
+        Row(
+          children: [
+            const Icon(Icons.wifi_off_outlined, size: 16, color: AppColors.textMuted),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                ApiService.adaCadangan ? 'Cadangan offline ${ApiService.cadangan}' : 'Cadangan offline belum diatur',
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+              ),
+            ),
+            TextButton(onPressed: _aturCadangan, child: const Text('Atur')),
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// Akun dengan beberapa toko: pilih toko yang dibuka di komputer ini (diingat untuk login berikutnya).
+  Widget _pilihToko(AuthState authState) {
+    final daftar = authState.pilihanToko!;
+    final kelompok = <String, List<TokoAkses>>{};
+    for (final t in daftar) {
+      kelompok.putIfAbsent(t.kelompokNama, () => []).add(t);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('Pilih Toko', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+        const SizedBox(height: 4),
+        const Text('Toko yang dibuka di komputer ini. Bisa dipindah kapan saja dari bar atas.',
+            style: TextStyle(fontSize: 14, color: AppColors.textSecondary)),
+        const SizedBox(height: 20),
+        if (authState.error != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(authState.error!, style: const TextStyle(color: AppColors.error, fontSize: 13)),
+          ),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 420),
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final e in kelompok.entries) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 8, bottom: 6),
+                  child: Text(e.key.isEmpty ? 'Toko' : e.key,
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.textMuted)),
+                ),
+                for (final t in e.value)
+                  Padding(
+                    padding: EdgeInsets.only(bottom: 6, left: t.pusat ? 0 : 18),
+                    child: Material(
+                      color: AppColors.surface,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10), side: const BorderSide(color: AppColors.border)),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: authState.isLoading ? null : () => ref.read(authProvider.notifier).pilihToko(t),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          child: Row(
+                            children: [
+                              Icon(t.pusat ? Icons.storefront : Icons.store_outlined, size: 20, color: AppColors.accent),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(t.nama,
+                                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+                              ),
+                              Text(t.pusat ? 'Pusat' : 'Cabang',
+                                  style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                              const SizedBox(width: 8),
+                              const Icon(Icons.chevron_right, size: 18, color: AppColors.textMuted),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (authState.isLoading) const LinearProgressIndicator(),
+        TextButton(
+          onPressed: authState.isLoading ? null : () => ref.read(authProvider.notifier).logout(),
+          child: const Text('Kembali ke login'),
+        ),
       ],
     );
   }
 
   void _bersihkanPesan() {
     if (_kosong != null) setState(() => _kosong = null);
+  }
+
+  Future<void> _aturCadangan() async {
+    final hasil = await showDialog<String>(context: context, builder: (_) => const _DialogCadangan());
+    if (hasil == null) return;
+    await ApiService.simpanCadangan(hasil);
+    if (mounted) setState(() {});
   }
 
   Future<void> _aturServer() async {
@@ -330,6 +429,93 @@ class _DialogServerState extends State<_DialogServer> {
       actions: [
         TextButton(onPressed: () => _c.text = ApiService.serverBawaan, child: const Text('Server online')),
         TextButton(onPressed: () => _c.text = ApiService.serverLokal, child: const Text('Pakai komputer ini')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
+        FilledButton(
+          onPressed: _cek ? null : _simpan,
+          child: _cek
+              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              : const Text('Tes & simpan'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Server cadangan saat internet mati: server lokal di komputer kasir toko ini (installer Kasir + Server lokal).
+/// Dicek harus benar-benar server lokal RAKA POS (bukan server online).
+class _DialogCadangan extends StatefulWidget {
+  const _DialogCadangan();
+
+  @override
+  State<_DialogCadangan> createState() => _DialogCadanganState();
+}
+
+class _DialogCadanganState extends State<_DialogCadangan> {
+  final _c = TextEditingController(text: ApiService.cadangan ?? '');
+  String? _pesan;
+  bool _cek = false;
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  Future<void> _simpan() async {
+    var alamat = _c.text.trim().replaceFirst(RegExp(r'^https?://'), '').replaceAll(RegExp(r'/.*$'), '');
+    if (alamat.isEmpty) return Navigator.pop(context, '');
+    if (!alamat.contains(':')) alamat = '$alamat:8080';
+    setState(() {
+      _cek = true;
+      _pesan = null;
+    });
+    final status = await ApiService.cekCadangan(alamat);
+    if (!mounted) return;
+    if (status != null) {
+      Navigator.pop(context, alamat);
+    } else {
+      setState(() {
+        _cek = false;
+        _pesan = 'Di $alamat tidak ada server lokal RAKA POS. Cek IP komputer kasir, pastikan komputernya menyala '
+            'dan dipasang "Kasir + Server lokal".';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Server cadangan (offline)'),
+      content: SizedBox(
+        width: 400,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Saat internet mati, aplikasi otomatis pindah ke server lokal di komputer kasir toko ini. '
+              'Isi IP komputer kasir di jaringan toko, mis. 192.168.1.20:8080. Di komputer kasir itu sendiri: 127.0.0.1:8080.',
+              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _c,
+              autofocus: true,
+              onSubmitted: (_) => _simpan(),
+              decoration: const InputDecoration(labelText: 'IP:port komputer kasir (kosongkan = matikan)'),
+            ),
+            if (_pesan != null) ...[
+              const SizedBox(height: 12),
+              Text(_pesan!, style: const TextStyle(fontSize: 13, color: AppColors.error)),
+            ],
+            const SizedBox(height: 10),
+            const Text('Setelah diatur, login sekali saat internet nyala supaya mode offline siap dipakai.',
+                style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => _c.text = ApiService.serverLokal, child: const Text('Komputer ini')),
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
         FilledButton(
           onPressed: _cek ? null : _simpan,

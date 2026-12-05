@@ -30,3 +30,20 @@ Hasilnya di `installer\output\`. Pakai `-    TanpaInstaller` untuk hanya build a
    *Server* dan isi IP komputer utama, mis. `192.168.1.10:8080`.
 
 Konfigurasi server ada di `C:\Program Files\RAKA POS\Admin\server\.env` (hanya bisa dibaca Administrator).
+
+## Server lokal (cadangan saat internet mati)
+
+Satu komputer per toko (biasanya komputer kasir, MySQL sudah terpasang) menyimpan salinan data toko itu dan
+dipakai otomatis saat server online tidak terjangkau (tanda **MODE OFFLINE**). Saat offline hanya Penjualan,
+Kasir, Bayar Bon, dan Pengeluaran; transaksinya dikirim ke server online begitu internet kembali, dengan nomor
+nota (`L...`) dan waktu aslinya.
+
+1. Aplikasi Admin, buka toko itu: **Pengaturan Umum > Server Lokal > Buat Kunci** (kunci hanya tampil sekali).
+2. Pasang di komputer kasir: ekstrak `RakaPOS-ServerLokal.zip`, klik dua kali `pasang.bat`, tempel kuncinya.
+   MySQL sudah ikut di paket (port 3307, hanya untuk komputer itu, password acak) dan dipasang sebagai layanan
+   Windows; server lokal hidup otomatis saat komputer menyala dan dinyalakan ulang kalau sempat mati.
+   (Alternatif: installer Kasir tipe *Kasir + Server lokal*, butuh MySQL yang sudah terpasang.)
+3. Setiap komputer toko: layar login > **Cadangan offline > Atur** = IP komputer kasir, mis. `192.168.1.20:8080`,
+   lalu login sekali saat internet nyala.
+
+Transaksi offline yang ditolak server online dan stok yang jadi minus muncul di Admin: **Pengaturan Umum > Data Offline**.

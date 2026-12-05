@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog"
@@ -20,6 +21,8 @@ import (
 	"github.com/rakapos/backend/internal/middleware"
 	"github.com/rakapos/backend/internal/order"
 	"github.com/rakapos/backend/internal/penjualan"
+	"github.com/rakapos/backend/internal/riwayat"
+	"github.com/rakapos/backend/internal/sinkron"
 	"github.com/rakapos/backend/internal/toko"
 )
 
@@ -30,7 +33,13 @@ func main() {
 		log.Info().Str("file", envFile).Msg("Konfigurasi dimuat")
 	}
 
+	// Saat komputer toko baru menyala, MySQL bisa belum siap: tunggu sampai 3 menit sebelum menyerah.
 	db, err := config.NewDatabase()
+	for coba := 1; err != nil && coba < 36; coba++ {
+		log.Warn().Err(err).Msg("Database belum siap, coba lagi dalam 5 detik")
+		time.Sleep(5 * time.Second)
+		db, err = config.NewDatabase()
+	}
 	if err != nil {
 		log.Fatal().Err(err).Msg("Gagal terhubung ke database")
 	}
@@ -49,7 +58,21 @@ func main() {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go katalog.JadwalStokIdeal(ctx, db)
+	if config.ModeLokal() {
+		// Server lokal: salin data toko dari server online secara berkala; tidak menjalankan jadwal yang mengubah data.
+		server, kunci, jeda := config.Sinkron()
+		if server == "" || kunci == "" {
+			log.Fatal().Msg("MODE=lokal butuh SINKRON_URL dan SINKRON_KUNCI di .env (kunci dibuat di Menu Admin > Server Lokal)")
+		}
+		if strings.HasPrefix(strings.ToLower(server), "http://") {
+			log.Warn().Str("server", server).Msg("SINKRON_URL memakai http (tanpa enkripsi): kunci & data bisa disadap, pakai https")
+		}
+		log.Info().Str("server", server).Dur("jeda", jeda).Msg("Mode server lokal: sinkron dari server online")
+		go sinkron.Jalankan(ctx, db, server, kunci, jeda)
+	} else {
+		go auth.PeringatanPasswordBawaan(ctx, db)
+		go katalog.JadwalStokIdeal(ctx, db)
+	}
 
 	router := setupRouter(db)
 
@@ -72,6 +95,9 @@ func setupRouter(db *sql.DB) *gin.Engine {
 		log.Fatal().Err(err).Msg("trusted proxies")
 	}
 	router.Use(middleware.HeaderKeamanan(), middleware.CORS(), middleware.BatasBody(16<<20), middleware.Gzip())
+	if config.ModeLokal() {
+		router.Use(middleware.ModeLokal(db))
+	}
 	router.GET("/health", func(c *gin.Context) { c.JSON(200, gin.H{"status": "ok"}) })
 
 	// Rate limit per IP: API umum longgar (beberapa komputer toko di VPS bisa berbagi satu IP publik),
@@ -79,15 +105,31 @@ func setupRouter(db *sql.DB) *gin.Engine {
 	v1 := router.Group("/api/v1", middleware.RateLimit(30, 300))
 	authHandler := auth.NewHandler(db)
 	v1.POST("/auth/login", middleware.RateLimit(20.0/60, 20), authHandler.Login)
+	// Server lokal: status sinkron (tanpa login) dan tarik data dengan kunci server lokal.
+	v1.GET("/lokal/status", sinkron.StatusHandler)
+	sinkronServer := sinkron.NewServer(db)
+	sinkronServer.RegisterTarik(v1)
 
-	// Semua route di bawah ini wajib login; middleware.Izin menutup route untuk peran yang tidak berhak.
-	api := v1.Group("", middleware.AuthMiddleware(db), middleware.Izin())
+	// Semua route di bawah ini wajib login; middleware.Izin menutup route yang panelnya tidak dimiliki akun
+	// di toko yang sedang aktif (pemilik boleh semua).
+	// riwayat.Middleware mencatat siapa mengubah data apa (nilai lama -> baru) untuk route edit/hapus.
+	api := v1.Group("", middleware.AuthMiddleware(db), middleware.Izin(), riwayat.Middleware(db))
 	authHandler.RegisterAkun(api)
+	authHandler.RegisterAkses(api)
 	katalog.NewHandler(db).Register(api)
 	penjualan.NewHandler(db).Register(api)
-	order.NewHandler(db).Register(api)
-	toko.NewHandler(db).Register(api)
+	orderHandler := order.NewHandler(db)
+	orderHandler.Register(api)
+	orderHandler.RegisterAntarToko(api)
+	tokoHandler := toko.NewHandler(db)
+	tokoHandler.Register(api)
+	tokoHandler.RegisterKelola(api)
 	laporan.NewHandler(db).Register(api)
+	riwayat.NewHandler(db).Register(api)
+	sinkronServer.RegisterKunci(api)
+	sinkronServer.RegisterMasalah(api)
+	// Putar ulang transaksi offline lewat router ini sendiri (aturan bisnis yang sama dengan transaksi biasa).
+	sinkronServer.Mesin = router
 	return router
 }
 

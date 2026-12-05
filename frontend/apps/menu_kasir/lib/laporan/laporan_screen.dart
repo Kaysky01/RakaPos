@@ -166,6 +166,12 @@ class _LaporanScreenState extends ConsumerState<LaporanScreen> {
         ),
         const SizedBox(width: 8),
         OutlinedButton.icon(
+          onPressed: () => showDialog(context: context, builder: (_) => PerTokoDialog(rentang: _rentang)),
+          icon: const Icon(Icons.store_mall_directory_outlined, size: 17),
+          label: const Text('Per Toko'),
+        ),
+        const SizedBox(width: 8),
+        OutlinedButton.icon(
           onPressed: () => showDialog(context: context, builder: (_) => KinerjaDialog(rentang: _rentang)),
           icon: const Icon(Icons.groups_outlined, size: 17),
           label: const Text('Kinerja Karyawan'),

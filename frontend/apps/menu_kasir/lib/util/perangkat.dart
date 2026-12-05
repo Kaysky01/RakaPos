@@ -117,11 +117,13 @@ String kunciUnik() => List.generate(16, (_) => _rng.nextInt(256).toRadixString(1
 
 /// Jumlah komputer penjualan yang diatur owner di layar Kasir (disimpan di server per toko).
 final jumlahKomputerProvider = FutureProvider<int>((ref) async {
+  ref.watch(tokoAktifProvider);
   final d = await ref.read(apiServiceProvider).get('/toko') as Map<String, dynamic>;
   return (d['jumlah_komputer'] as num?)?.toInt() ?? 4;
 });
 /// Identitas toko (nama, alamat, telp) untuk header aplikasi Kasir/Penjualan.
 final tokoProvider = FutureProvider<Toko>((ref) async {
+  ref.watch(tokoAktifProvider);
   final d = await ref.read(apiServiceProvider).get('/toko') as Map<String, dynamic>;
   return Toko.fromJson(d);
 });

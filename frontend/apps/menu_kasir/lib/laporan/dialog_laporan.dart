@@ -476,3 +476,150 @@ String _persen(Object? v) {
 }
 
 String persenTeks(Object? v) => _persen(v);
+
+// ---------------------------------------------------------------- Per toko
+
+/// Perbandingan antar toko + total gabungan untuk rentang tanggal yang sama dengan Menu Laporan.
+/// Regional = pusat & cabang toko yang sedang dibuka; Semua toko hanya untuk pemilik.
+class PerTokoDialog extends ConsumerStatefulWidget {
+  final DateTimeRange rentang;
+
+  const PerTokoDialog({super.key, required this.rentang});
+
+  @override
+  ConsumerState<PerTokoDialog> createState() => _PerTokoDialogState();
+}
+
+class _PerTokoDialogState extends ConsumerState<PerTokoDialog> {
+  String _lingkup = 'regional';
+  Map<String, dynamic>? _data;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _muat();
+  }
+
+  Future<void> _muat() async {
+    setState(() {
+      _data = null;
+      _error = null;
+    });
+    try {
+      final d = await ref.read(apiServiceProvider).get('/laporan/per-toko', query: {
+        'dari': isoTanggal(widget.rentang.start),
+        'sampai': isoTanggal(widget.rentang.end),
+        'lingkup': _lingkup,
+      }) as Map<String, dynamic>;
+      if (mounted) setState(() => _data = d);
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = widget.rentang;
+    final periode = r.start == r.end ? tanggal(r.start) : '${tanggal(r.start)} – ${tanggal(r.end)}';
+    final pemilik = ref.watch(authProvider).user?.pemilik ?? false;
+    final d = _data;
+    final baris = d == null
+        ? <Map<String, dynamic>>[]
+        : [
+            ...daftar(d['toko']),
+            {...(d['total'] as Map<String, dynamic>), 'nama': 'Total gabungan', '_total': true},
+          ];
+    int n(Map<String, dynamic> m, String k) => (m[k] as num?)?.toInt() ?? 0;
+    Widget uang(Map<String, dynamic> m, String k, {bool tebal = false, bool tanda = false}) {
+      final v = n(m, k);
+      return Sel(rupiah(v),
+          tebal: tebal || m['_total'] == true,
+          warna: tanda && v < 0 ? AppColors.error : (tanda && v > 0 ? AppColors.success : null));
+    }
+
+    return _PopupLaporan(
+      judul: 'Laporan Per Toko  ·  $periode',
+      lebar: 1250,
+      aksi: pemilik
+          ? SegmentedButton<String>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: 'regional', label: Text('Regional ini')),
+                ButtonSegment(value: 'semua', label: Text('Semua toko')),
+              ],
+              selected: {_lingkup},
+              onSelectionChanged: (s) {
+                _lingkup = s.first;
+                _muat();
+              },
+            )
+          : null,
+      child: _error != null
+          ? Text(_error!)
+          : d == null
+              ? const Padding(padding: EdgeInsets.all(40), child: Center(child: CircularProgressIndicator()))
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Panel(
+                      child: AppTable<Map<String, dynamic>>(
+                        shrinkWrap: true,
+                        kosong: 'Tidak ada toko yang laporannya boleh Anda lihat',
+                        warnaBaris: (m) => m['_total'] == true ? AppColors.accentLight : null,
+                        kolom: const [
+                          Kolom('Toko', flex: 4),
+                          Kolom('Pendapatan', flex: 3, align: TextAlign.right),
+                          Kolom('Laba kotor', flex: 3, align: TextAlign.right),
+                          Kolom('Pengeluaran', flex: 3, align: TextAlign.right),
+                          Kolom('Laba bersih', flex: 3, align: TextAlign.right),
+                          Kolom('Nota', flex: 1, align: TextAlign.right),
+                          Kolom('Item', flex: 1, align: TextAlign.right),
+                          Kolom('Bon belum lunas', flex: 3, align: TextAlign.right),
+                          Kolom('Saldo kas', flex: 3, align: TextAlign.right),
+                          Kolom('Nilai stok', flex: 3, align: TextAlign.right),
+                        ],
+                        rows: baris,
+                        sel: (m, _) => [
+                          m['_total'] == true
+                              ? Sel('${m['nama']}', tebal: true)
+                              : Padding(
+                                  padding: EdgeInsets.only(left: m['tipe'] == 'cabang' ? 16 : 0),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Sel('${m['nama']}', tebal: true),
+                                      Text(
+                                        [
+                                          m['tipe'] == 'cabang' ? 'Cabang' : 'Pusat',
+                                          if ('${m['kelompok']}'.isNotEmpty) '${m['kelompok']}',
+                                        ].join(' · '),
+                                        style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                          uang(m, 'pendapatan'),
+                          uang(m, 'laba_kotor', tanda: true),
+                          uang(m, 'pengeluaran'),
+                          uang(m, 'laba_bersih', tebal: true, tanda: true),
+                          Sel(angka(n(m, 'jumlah_nota')), tebal: m['_total'] == true),
+                          Sel(angka(n(m, 'jumlah_item')), tebal: m['_total'] == true),
+                          uang(m, 'piutang_bon'),
+                          uang(m, 'saldo_kas'),
+                          uang(m, 'nilai_stok'),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Angka tiap toko dihitung sama seperti Menu Laporan toko itu. Saldo kas dan nilai stok adalah posisi saat ini, '
+                      'bukan per periode. Hanya toko yang Anda punya akses Laporan-nya yang ikut dihitung.',
+                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    ),
+                  ],
+                ),
+    );
+  }
+}

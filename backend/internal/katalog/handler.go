@@ -21,6 +21,7 @@ func (h *Handler) Register(r gin.IRouter) {
 	r.DELETE("/master/:jenis/:id", h.hapusMaster)
 
 	r.GET("/katalog", h.listKatalog)
+	r.GET("/semua-toko/stok", h.semuaStok)
 	r.POST("/katalog/import", h.importKatalog)
 
 	r.POST("/produk", h.simpanProduk)

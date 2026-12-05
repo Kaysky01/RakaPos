@@ -72,6 +72,26 @@ const TokoKelompokSQL = `SELECT t.id FROM stores t JOIN stores k ON k.id = ?
 
 func UserID(c *gin.Context) string { return c.GetString("user_id") }
 
+// Pemilik: akun pemilik, boleh semua toko & semua panel.
+func Pemilik(c *gin.Context) bool { return c.GetBool("pemilik") }
+
+// PunyaPanel: akun boleh membuka panel ini di toko yang sedang aktif (pemilik selalu boleh).
+func PunyaPanel(c *gin.Context, panel string) bool {
+	if Pemilik(c) {
+		return true
+	}
+	p, _ := c.Get("panel")
+	m, _ := p.(map[string]bool)
+	return m[panel]
+}
+
+// PanelAktif: panel akun di toko yang sedang aktif (kosong untuk pemilik: artinya semua).
+func PanelAktif(c *gin.Context) map[string]bool {
+	p, _ := c.Get("panel")
+	m, _ := p.(map[string]bool)
+	return m
+}
+
 // Bind membaca body JSON; pesan error generik karena detail validasi Go tidak berguna bagi kasir.
 func Bind(c *gin.Context, v any) bool {
 	if err := c.ShouldBindJSON(v); err != nil {

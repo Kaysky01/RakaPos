@@ -10,7 +10,6 @@ import '../theme/app_theme.dart';
 import '../util/perangkat.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/page_header.dart';
-import 'kelompok_toko.dart';
 import 'pengaturan_toko.dart';
 import 'setting_kode_screen.dart';
 
@@ -80,8 +79,6 @@ class _PengaturanScreenState extends ConsumerState<PengaturanScreen> {
         const PageHeader(title: 'Pengaturan Umum'),
         const SizedBox(height: 16),
         const KartuIdentitasToko(),
-        const SizedBox(height: 16),
-        const KartuKelompokToko(),
         const SizedBox(height: 16),
         const AturanBarcode(),
         const SizedBox(height: 16),

@@ -660,6 +660,22 @@ class _DialogKeranjangState extends ConsumerState<_DialogKeranjang> {
   final _tempo = TextEditingController(text: '30');
   bool _loading = false;
 
+  /// Cabang satu regional (hanya terisi di toko pusat): pusat bisa mengorder untuk cabang.
+  /// Barang masuk ke stok cabang, hutang ke sales tetap di toko ini.
+  List<({String id, String nama})> _cabang = const [];
+  String? _untuk;
+
+  @override
+  void initState() {
+    super.initState();
+    ref.read(apiServiceProvider).get('/antar-toko/tujuan').then((d) {
+      if (!mounted) return;
+      setState(() => _cabang = [
+            for (final t in (d as List).cast<Map<String, dynamic>>()) (id: t['id'] as String, nama: t['nama'] as String),
+          ]);
+    }).catchError((_) {});
+  }
+
   @override
   void dispose() {
     _tempo.dispose();
@@ -680,6 +696,7 @@ class _DialogKeranjangState extends ConsumerState<_DialogKeranjang> {
         'sales_id': widget.sales.id,
         'pembayaran': _pembayaran,
         'tempo_hari': _pembayaran == 'tempo' ? tempo : null,
+        if (_untuk != null) 'untuk_store_id': _untuk,
         'items': [for (final x in isi) {'produk_merk_id': x.produkMerkId, 'qty': x.qty, 'harga_satuan': x.harga}],
       });
       ref.read(keranjangOrderProvider.notifier).kosongkan(widget.sales.id);
@@ -745,6 +762,33 @@ class _DialogKeranjangState extends ConsumerState<_DialogKeranjang> {
           const SizedBox(height: 6),
           Text('Jumlah jenis barang: ${isi.length}   ·   Jumlah total barang: $barang',
               style: const TextStyle(color: AppColors.textSecondary)),
+          if (_cabang.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const Text('Barang masuk ke:', style: TextStyle(color: AppColors.textSecondary)),
+                const SizedBox(width: 10),
+                SizedBox(
+                  width: 280,
+                  child: DropdownButtonFormField<String?>(
+                    initialValue: _untuk,
+                    isDense: true,
+                    items: [
+                      const DropdownMenuItem<String?>(value: null, child: Text('Toko ini (pusat)')),
+                      for (final c in _cabang) DropdownMenuItem<String?>(value: c.id, child: Text('Cabang ${c.nama}')),
+                    ],
+                    onChanged: (v) => setState(() => _untuk = v),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                if (_untuk != null)
+                  const Expanded(
+                    child: Text('Stok masuk ke cabang saat barang sampai; nota & hutang sales tetap di toko ini.',
+                        style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                  ),
+              ],
+            ),
+          ],
           const SizedBox(height: 12),
           Row(
             children: [

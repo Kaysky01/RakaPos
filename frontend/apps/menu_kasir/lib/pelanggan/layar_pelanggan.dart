@@ -89,6 +89,7 @@ class _LayarPelangganState extends State<_LayarPelanggan> {
   int _logoVersi = -1;
   bool _putus = false;
   Timer? _info;
+  Timer? _token;
 
   @override
   void initState() {
@@ -101,6 +102,15 @@ class _LayarPelangganState extends State<_LayarPelanggan> {
       _muatIklan();
     });
     _poll = Timer.periodic(const Duration(seconds: 1), (_) => _ambil());
+    // Komputer penjualan pindah toko → token berganti: muat ulang identitas toko, logo, dan iklan toko baru.
+    _token = Timer.periodic(const Duration(seconds: 5), (_) async {
+      if (await _api.bacaUlangToken() && mounted) {
+        _logoVersi = -1;
+        _iklanIds = [];
+        _muatToko();
+        _muatIklan();
+      }
+    });
     _slide = Timer.periodic(const Duration(seconds: 30), (_) {
       if (_iklanIds.length > 1) setState(() => _iklanKe = (_iklanKe + 1) % _iklanIds.length);
     });
@@ -111,6 +121,7 @@ class _LayarPelangganState extends State<_LayarPelanggan> {
     _poll?.cancel();
     _slide?.cancel();
     _info?.cancel();
+    _token?.cancel();
     super.dispose();
   }
 

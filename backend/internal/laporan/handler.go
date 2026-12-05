@@ -26,6 +26,8 @@ func (h *Handler) Register(r gin.IRouter) {
 	r.GET("/laporan", h.laporan)
 	r.GET("/laporan/kinerja", h.kinerja)
 	r.GET("/laporan/keseluruhan", h.keseluruhan)
+	r.GET("/laporan/per-toko", h.perToko)
+	r.GET("/semua-toko/ringkasan", h.semuaToko)
 
 	r.GET("/pembukuan", h.pembukuan)
 	r.DELETE("/pengeluaran/:id", h.hapusPengeluaran)

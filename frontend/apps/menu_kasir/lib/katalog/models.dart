@@ -72,6 +72,9 @@ class KatalogRow {
   final String? kelompok;
   final List<({String produkMerkId, String merk, int totalStok})> anggota;
 
+  /// Sisa stok per toko satu regional (hanya saat tampilan "Stok per toko"): store id -> jumlah.
+  final Map<String, int> stokToko;
+
   bool get isKelompok => kelompokId != null;
 
   KatalogRow.fromJson(Map<String, dynamic> j)
@@ -92,7 +95,10 @@ class KatalogRow {
         jumlahMerk = _i(j['jumlah_merk']),
         rak = _s(j['rak']),
         barcode = _s(j['barcode']),
-        totalNilai = _i(j['total_nilai']);
+        totalNilai = _i(j['total_nilai']),
+        stokToko = {
+          for (final e in ((j['stok_toko'] as Map?) ?? const {}).entries) e.key as String: (e.value as num).toInt(),
+        };
 }
 
 class Ringkasan {

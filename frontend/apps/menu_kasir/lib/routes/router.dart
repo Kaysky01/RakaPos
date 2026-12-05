@@ -13,11 +13,18 @@ import '../katalog/setting_nama_screen.dart';
 import '../katalog/stok_ideal_screen.dart';
 import '../katalog/stok_opname_screen.dart';
 import '../akun/akun_screen.dart';
+import '../antar_toko/antar_toko_screen.dart';
+import '../semua_toko/semua_toko_screen.dart';
 import '../order/nota_sales_screen.dart';
 import '../order/order_produk_screen.dart';
 import '../order/sudah_diorder_screen.dart';
 import '../pengaturan/pengaturan_screen.dart';
+import '../pengaturan/pengaturan_umum_screen.dart';
 import '../pengaturan/kode_harga_screen.dart';
+import '../pengaturan/kelola_toko_screen.dart';
+import '../pengaturan/riwayat_screen.dart';
+import '../pengaturan/server_lokal_screen.dart';
+import '../pengaturan/data_offline_screen.dart';
 import '../pengaturan/setting_penjualan_screen.dart';
 import '../pengaturan/setting_print_screen.dart';
 import '../providers/auth_provider.dart';
@@ -26,8 +33,6 @@ import '../screens/login_screen.dart';
 import '../shell/app_shell.dart';
 import '../shell/menu.dart';
 import '../transaksi/transaksi_screen.dart';
-
-const _halamanAwal = '/transaksi';
 
 Page<void> _page(Widget child) => NoTransitionPage(child: child);
 
@@ -43,7 +48,11 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       final onAuthPage = loc == '/login' || loc == '/loading';
 
       if (!authState.isLoggedIn) return loc == '/login' ? null : '/login';
-      if (onAuthPage) return _halamanAwal;
+      final awal = halamanAwal(authState.user);
+      if (onAuthPage) return awal;
+      // Halaman yang panelnya tidak dimiliki di toko ini (mis. setelah pindah toko) → halaman pertama yang boleh.
+      final m = menuForLocation(loc);
+      if (m != null && !m.boleh(authState.user)) return awal;
       return null;
     },
     routes: [
@@ -52,10 +61,17 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       ShellRoute(
         builder: (context, state, child) => AppShell(location: state.matchedLocation, child: child),
         routes: [
+          GoRoute(path: '/pengaturan-umum', pageBuilder: (_, __) => _page(const PengaturanUmumScreen())),
           GoRoute(path: '/pengaturan', pageBuilder: (_, __) => _page(const PengaturanScreen())),
           GoRoute(path: '/setting-penjualan', pageBuilder: (_, __) => _page(const SettingPenjualanScreen())),
           GoRoute(path: '/setting-print', pageBuilder: (_, __) => _page(const SettingPrintScreen())),
-          GoRoute(path: '/setting-akun',pageBuilder: (_, __) => _page(const AkunScreen())),
+          GoRoute(path: '/setting-akun', pageBuilder: (_, __) => _page(const AkunScreen())),
+          GoRoute(path: '/data-offline', pageBuilder: (_, __) => _page(const DataOfflineScreen())),
+          GoRoute(path: '/server-lokal', pageBuilder: (_, __) => _page(const ServerLokalScreen())),
+          GoRoute(path: '/riwayat', pageBuilder: (_, __) => _page(const RiwayatScreen())),
+          GoRoute(path: '/kelola-toko', pageBuilder: (_, __) => _page(const KelolaTokoScreen())),
+          GoRoute(path: '/semua-toko', pageBuilder: (_, __) => _page(const SemuaTokoScreen())),
+          GoRoute(path: '/antar-toko', pageBuilder: (_, __) => _page(const AntarTokoScreen())),
           GoRoute(path: '/transaksi', pageBuilder: (_, __) => _page(const TransaksiScreen())),
           GoRoute(path: '/order-produk', pageBuilder: (_, __) => _page(const OrderProdukScreen())),
           GoRoute(path: '/sudah-diorder', pageBuilder: (_, __) => _page(const SudahDiorderScreen())),
@@ -92,7 +108,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
           for (final m in allMenu)
-            if (!const {'/pengaturan', '/setting-penjualan', '/setting-print', '/setting-akun', '/transaksi', '/katalog', '/order-produk', '/sudah-diorder', '/nota-sales', '/karyawan', '/setting-kode', '/laporan', '/pembukuan', '/hutang-customer'}
+            if (!const {'/pengaturan-umum', '/data-offline', '/server-lokal', '/riwayat', '/semua-toko', '/antar-toko', '/kelola-toko', '/pengaturan', '/setting-penjualan', '/setting-print', '/setting-akun', '/transaksi', '/katalog', '/order-produk', '/sudah-diorder', '/nota-sales', '/karyawan', '/setting-kode', '/laporan', '/pembukuan', '/hutang-customer'}
                 .contains(m.path))
               GoRoute(path: m.path, pageBuilder: (_, __) => _page(BelumDibuatScreen(judul: m.label))),
         ],

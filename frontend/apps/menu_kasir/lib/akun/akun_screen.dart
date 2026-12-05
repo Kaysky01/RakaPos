@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../widgets/app_table.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/page_header.dart';
+import 'dialog_akses.dart';
 
 class Akun {
   final String id;
@@ -16,6 +17,14 @@ class Akun {
   final bool aktif;
   final String dibuat;
   final bool saya;
+  final bool pemilik;
+
+  /// Toko asal akun & semua toko yang boleh dibuka.
+  final String tokoAsal;
+  final String aksesToko;
+
+  /// Peran template di toko yang sedang dibuka ('khusus' kalau panelnya diubah manual; kosong = tidak punya akses).
+  final String peranDiSini;
 
   const Akun({
     required this.id,
@@ -25,6 +34,10 @@ class Akun {
     required this.aktif,
     required this.dibuat,
     required this.saya,
+    this.pemilik = false,
+    this.tokoAsal = '',
+    this.aksesToko = '',
+    this.peranDiSini = '',
   });
 
   factory Akun.fromJson(Map<String, dynamic> j) => Akun(
@@ -35,14 +48,18 @@ class Akun {
         aktif: j['aktif'] as bool,
         dibuat: j['dibuat'] as String? ?? '',
         saya: j['saya'] as bool? ?? false,
+        pemilik: j['pemilik'] as bool? ?? false,
+        tokoAsal: j['toko_asal'] as String? ?? '',
+        aksesToko: j['akses_toko'] as String? ?? '',
+        peranDiSini: j['peran_di_sini'] as String? ?? '',
       );
 }
 
 /// Peran = aplikasi yang boleh dibuka. Keterangannya ditampilkan supaya admin paham akibat pilihannya.
 const _peran = [
-  ('admin', 'Admin', 'Semua menu: katalog, transaksi, order, laporan, akun. Bisa membuka aplikasi Kasir & Penjualan.'),
-  ('kasir', 'Kasir', 'Hanya aplikasi Kasir: menerima nota, pembayaran, batal nota, pengeluaran.'),
-  ('penjualan', 'Penjualan', 'Hanya aplikasi Penjualan: cari barang, susun keranjang, kirim ke kasir.'),
+  ('admin', 'Admin', 'Semua panel di toko ini: katalog, transaksi, order, laporan, akun, juga aplikasi Kasir & Penjualan.'),
+  ('kasir', 'Kasir', 'Panel Kasir: menerima nota, pembayaran, batal nota, pengeluaran.'),
+  ('penjualan', 'Penjualan', 'Panel Penjualan: cari barang, susun keranjang, kirim ke kasir, bayar bon.'),
 ];
 
 class AkunScreen extends ConsumerStatefulWidget {
@@ -57,7 +74,17 @@ class _AkunScreenState extends ConsumerState<AkunScreen> {
   bool _loading = true;
   Object? _error;
 
+  /// Pemilik: tampilkan akun semua toko, bukan hanya toko yang sedang dibuka.
+  bool _semua = false;
+
   ApiService get _api => ref.read(apiServiceProvider);
+
+  Future<void> _akses(Akun a) async {
+    if (await dialogAturAkses(context, akunId: a.id, nama: a.nama)) {
+      _muat();
+      if (mounted) tampilkanInfo(context, 'Akses ${a.nama} disimpan');
+    }
+  }
 
   @override
   void initState() {
@@ -71,7 +98,7 @@ class _AkunScreenState extends ConsumerState<AkunScreen> {
       _error = null;
     });
     try {
-      final d = (await _api.get('/akun') as List).cast<Map<String, dynamic>>();
+      final d = (await _api.get('/akun', query: {if (_semua) 'semua': '1'}) as List).cast<Map<String, dynamic>>();
       if (mounted) setState(() => _akun = d.map(Akun.fromJson).toList());
     } catch (e) {
       if (mounted) setState(() => _error = e);
@@ -116,6 +143,17 @@ class _AkunScreenState extends ConsumerState<AkunScreen> {
             action: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (ref.watch(authProvider).user?.pemilik ?? false) ...[
+                  FilterChip(
+                    label: const Text('Semua toko'),
+                    selected: _semua,
+                    onSelected: (v) {
+                      setState(() => _semua = v);
+                      _muat();
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 OutlinedButton.icon(
                   onPressed: () => showDialog<void>(context: context, builder: (_) => _DialogPassword(api: _api)),
                   icon: const Icon(Icons.key_outlined, size: 18),
@@ -144,9 +182,9 @@ class _AkunScreenState extends ConsumerState<AkunScreen> {
                             Kolom('Nama', flex: 3),
                             Kolom('Username', flex: 3),
                             Kolom('Peran', flex: 2),
+                            Kolom('Akses Toko', flex: 4),
                             Kolom('Status', flex: 2),
-                            Kolom('Dibuat', flex: 2),
-                            Kolom('Aksi', flex: 2, align: TextAlign.center),
+                            Kolom('Aksi', flex: 3, align: TextAlign.center),
                           ],
                           rows: _akun,
                           kosong: 'Belum ada akun',
@@ -161,7 +199,11 @@ class _AkunScreenState extends ConsumerState<AkunScreen> {
                               ],
                             ),
                             Sel(a.username),
-                            Align(alignment: Alignment.centerLeft, child: _BadgePeran(a.role)),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: _BadgePeran(a.pemilik ? 'pemilik' : (a.peranDiSini.isEmpty ? a.role : a.peranDiSini)),
+                            ),
+                            Sel(a.pemilik ? 'Semua toko' : (a.aksesToko.isEmpty ? 'Tidak ada akses' : a.aksesToko)),
                             Align(
                               alignment: Alignment.centerLeft,
                               child: Text(a.aktif ? 'Aktif' : 'Nonaktif',
@@ -170,8 +212,18 @@ class _AkunScreenState extends ConsumerState<AkunScreen> {
                                       fontWeight: FontWeight.w600,
                                       color: a.aktif ? AppColors.success : AppColors.textMuted)),
                             ),
-                            Sel(a.dibuat),
-                            TombolAksi(onEdit: () => _form(a), onHapus: a.saya ? null : () => _hapus(a)),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                TextButton.icon(
+                                  onPressed: a.pemilik || a.saya ? null : () => _akses(a),
+                                  icon: const Icon(Icons.admin_panel_settings_outlined, size: 16),
+                                  label: const Text('Akses'),
+                                ),
+                                TombolAksi(
+                                    onEdit: () => _form(a), onHapus: a.saya || a.pemilik ? null : () => _hapus(a), kecil: true),
+                              ],
+                            ),
                           ],
                         ),
             ),
@@ -223,11 +275,17 @@ class _BadgePeran extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (fg, bg) = switch (role) {
+      'pemilik' => (const Color(0xFF7C2D12), const Color(0xFFFFEDD5)),
+      'khusus' => (const Color(0xFF6D28D9), const Color(0xFFEDE9FE)),
       'admin' => (const Color(0xFF1D4ED8), const Color(0xFFDBEAFE)),
       'kasir' => (const Color(0xFF15803D), const Color(0xFFDCFCE7)),
       _ => (const Color(0xFFB45309), AppColors.warningLight),
     };
-    final label = _peran.firstWhere((p) => p.$1 == role, orElse: () => (role, role, '')).$2;
+    final label = switch (role) {
+      'pemilik' => 'Pemilik',
+      'khusus' => 'Khusus',
+      _ => _peran.firstWhere((p) => p.$1 == role, orElse: () => (role, role, '')).$2,
+    };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(4)),
@@ -331,7 +389,8 @@ class _DialogAkunState extends State<_DialogAkun> {
           ),
           const Padding(
             padding: EdgeInsets.only(bottom: 8),
-            child: Text('Peran', style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary)),
+            child: Text('Peran (template panel di toko ini; bisa diubah lagi lewat tombol Akses)',
+                style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary)),
           ),
           RadioGroup<String>(
             groupValue: _role,

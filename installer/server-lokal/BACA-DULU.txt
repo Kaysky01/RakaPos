@@ -1,0 +1,26 @@
+RAKA POS - SERVER LOKAL (cadangan saat internet mati)
+=====================================================
+
+Pasang di SATU komputer per toko (biasanya komputer kasir). Tidak perlu memasang MySQL /
+Laragon: MySQL sudah ikut di paket ini.
+
+1. Di aplikasi Admin (internet nyala), buka toko ini:
+   Pengaturan Umum > Server Lokal > Buat Kunci. Salin kuncinya (RKS-...), hanya tampil sekali.
+
+2. Klik dua kali "pasang.bat" (izin Administrator diminta otomatis), lalu tempel kuncinya.
+   Selesai: semua dipasang ke C:\RakaPOS\ServerLokal dan hidup otomatis setiap komputer menyala
+   (kalau sempat mati, dinyalakan ulang otomatis dalam 1 menit).
+
+3. Di SETIAP komputer toko (kasir, penjualan, admin): layar login > "Cadangan offline" > Atur,
+   isi alamat yang ditampilkan di akhir pemasangan (mis. 192.168.1.20:8080; di komputer kasir
+   ini sendiri 127.0.0.1:8080). Lalu login sekali saat internet nyala.
+
+Cek kapan saja: http://127.0.0.1:8080/api/v1/lokal/status
+"terakhir_ok" = kapan terakhir berhasil menyalin data dari server online.
+
+Saat internet mati: aplikasi otomatis pindah ke server lokal (tanda MODE OFFLINE).
+Penjualan, Kasir, Bayar Bon, Pengeluaran tetap jalan. Begitu internet kembali, semua transaksi
+offline otomatis dikirim ke server online dengan nomor nota (L...) dan waktu aslinya.
+
+Memperbarui: klik dua kali "pasang.bat" dari paket versi baru (data & pengaturan tetap).
+Melepas: klik dua kali C:\RakaPOS\ServerLokal\hapus.bat, lalu cabut kuncinya di Admin.

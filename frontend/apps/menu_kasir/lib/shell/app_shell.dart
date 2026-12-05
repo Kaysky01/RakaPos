@@ -5,11 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../providers/auth_provider.dart';
+import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../tampilan/logo.dart';
 import '../tampilan/zoom.dart';
 import '../util/perangkat.dart';
 import 'menu.dart';
+import 'pemilih_toko.dart';
+import '../pengaturan/data_offline_screen.dart';
 
 class AppShell extends ConsumerStatefulWidget {
   final String location;
@@ -56,9 +59,10 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
             axis: Axis.horizontal,
             alignment: Alignment.centerLeft,
             child: _Sidebar(
+              user: user,
               activePath: active?.path,
               username: user?.nama ?? '-',
-              role: user?.role ?? '',
+              role: user?.labelPeran ?? '',
               onLogout: _logout,
               onNavigate: () => _sidebar.reverse(),
             ),
@@ -68,14 +72,17 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _Topbar(
+                  location: widget.location,
+                  induk: indukDari(active),
                   title: active?.label ?? '',
                   ikon: active?.icon,
                   nama: user?.nama ?? '-',
-                  role: user?.role ?? '',
+                  role: user?.labelPeran ?? '',
                   onToggleSidebar: _toggleSidebar,
                   onLogout: _logout,
                 ),
-                Expanded(child: widget.child),
+                // Kunci per toko: pindah toko membuang isi halaman lama (filter, data, dialog) milik toko sebelumnya.
+                Expanded(child: KeyedSubtree(key: ValueKey(user?.storeId), child: widget.child)),
               ],
             ),
           ),
@@ -86,6 +93,7 @@ class _AppShellState extends ConsumerState<AppShell> with SingleTickerProviderSt
 }
 
 class _Sidebar extends StatelessWidget {
+  final UserResponse? user;
   final String? activePath;
   final String username;
   final String role;
@@ -93,6 +101,7 @@ class _Sidebar extends StatelessWidget {
   final VoidCallback onNavigate;
 
   const _Sidebar({
+    required this.user,
     required this.activePath,
     required this.username,
     required this.role,
@@ -102,6 +111,15 @@ class _Sidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Hanya menu yang panelnya dimiliki akun di toko ini.
+    final operasional = [
+      for (final m in operasionalMenu)
+        if (m.boleh(user)) m
+    ];
+    final pengaturan = [
+      for (final m in pengaturanMenu)
+        if (m.boleh(user)) m
+    ];
     return Container(
       width: 240,
       color: AppColors.sidebar,
@@ -113,25 +131,20 @@ class _Sidebar extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               children: [
-                for (final m in operasionalMenu)
-                  _NavItem(entry: m, active: m.path == activePath, onNavigate: onNavigate),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(12, 16, 12, 8),
-                  child: Text(
-                    'PENGATURAN',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.8,
-                      color: AppColors.sidebarMuted,
-                    ),
+                for (final m in operasional) _NavItem(entry: m, active: m.path == activePath, onNavigate: onNavigate),
+                // Pemisah tipis antara menu operasional dan menu pengaturan (tanpa tulisan).
+                if (operasional.isNotEmpty && pengaturan.isNotEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    child: Divider(height: 1, color: AppColors.sidebarHover),
                   ),
-                ),
-                for (final m in pengaturanMenu)
-                  if (m.anak.isNotEmpty)
-                    _NavGrup(entry: m, activePath: activePath, onNavigate: onNavigate)
-                  else
-                    _NavItem(entry: m, active: m.path == activePath, onNavigate: onNavigate),
+                // Pengaturan Umum tetap menyala saat salah satu isinya dibuka.
+                for (final m in pengaturan)
+                  _NavItem(
+                    entry: m,
+                    active: m.path == activePath || m.anak.any((a) => a.path == activePath),
+                    onNavigate: onNavigate,
+                  ),
               ],
             ),
           ),
@@ -172,96 +185,11 @@ class _Brand extends ConsumerWidget {
   }
 }
 
-/// Grup menu yang bisa dibuka-tutup (mis. Pengaturan Umum → Setting Kode, Daftar Akun, Print, ...).
-/// Otomatis terbuka kalau halaman yang aktif ada di dalamnya.
-class _NavGrup extends StatefulWidget {
-  final MenuEntry entry;
-  final String? activePath;
-  final VoidCallback onNavigate;
-
-  const _NavGrup({required this.entry, required this.activePath, required this.onNavigate});
-
-  @override
-  State<_NavGrup> createState() => _NavGrupState();
-}
-
-class _NavGrupState extends State<_NavGrup> {
-  late bool _buka = _adaAktif;
-
-  bool get _adaAktif => widget.entry.anak.any((m) => m.path == widget.activePath);
-
-  @override
-  void didUpdateWidget(_NavGrup old) {
-    super.didUpdateWidget(old);
-    if (_adaAktif && !_buka) _buka = true;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final e = widget.entry;
-    final fg = _adaAktif ? Colors.white : AppColors.sidebarText;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(bottom: 2),
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              hoverColor: AppColors.sidebarHover,
-              onTap: () => setState(() => _buka = !_buka),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                child: Row(
-                  children: [
-                    Icon(e.icon, size: 19, color: fg),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(e.label,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 13.5, color: fg, fontWeight: _adaAktif ? FontWeight.w600 : FontWeight.w400)),
-                    ),
-                    AnimatedRotation(
-                      turns: _buka ? 0.5 : 0,
-                      duration: const Duration(milliseconds: 150),
-                      child: Icon(Icons.expand_more, size: 18, color: fg),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 150),
-          alignment: Alignment.topCenter,
-          child: _buka
-              ? Padding(
-                  padding: const EdgeInsets.only(left: 14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final m in e.anak)
-                        _NavItem(entry: m, active: m.path == widget.activePath, onNavigate: widget.onNavigate, kecil: true),
-                    ],
-                  ),
-                )
-              : const SizedBox(width: double.infinity),
-        ),
-      ],
-    );
-  }
-}
-
 class _NavItem extends StatelessWidget {
   final MenuEntry entry;
   final bool active;
   final VoidCallback onNavigate;
-  final bool kecil;
-
-  const _NavItem({required this.entry, required this.active, required this.onNavigate, this.kecil = false});
+  const _NavItem({required this.entry, required this.active, required this.onNavigate});
 
   @override
   Widget build(BuildContext context) {
@@ -275,21 +203,21 @@ class _NavItem extends StatelessWidget {
           borderRadius: BorderRadius.circular(8),
           hoverColor: AppColors.sidebarHover,
           onTap: () {
-            if (!active) context.go(entry.path);
+            if (GoRouterState.of(context).matchedLocation != entry.path) context.go(entry.path);
             onNavigate();
           },
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 12, vertical: kecil ? 8 : 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(
               children: [
-                Icon(entry.icon, size: kecil ? 17 : 19, color: fg),
+                Icon(entry.icon, size: 19, color: fg),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
                     entry.label,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: kecil ? 13 : 13.5,
+                      fontSize: 13.5,
                       color: fg,
                       fontWeight: active ? FontWeight.w600 : FontWeight.w400,
                     ),
@@ -338,8 +266,7 @@ class _UserFooter extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
                 ),
-                if (role.isNotEmpty)
-                  Text(role, style: const TextStyle(color: AppColors.sidebarMuted, fontSize: 11.5)),
+                if (role.isNotEmpty) Text(role, style: const TextStyle(color: AppColors.sidebarMuted, fontSize: 11.5)),
               ],
             ),
           ),
@@ -354,7 +281,11 @@ class _UserFooter extends StatelessWidget {
   }
 }
 
-class _Topbar extends StatelessWidget {
+class _Topbar extends ConsumerWidget {
+  final String location;
+
+  /// Halaman induk yang bisa diklik untuk kembali (mis. Pengaturan Umum › Setting Kode).
+  final MenuEntry? induk;
   final String title;
   final IconData? ikon;
   final String nama;
@@ -363,6 +294,8 @@ class _Topbar extends StatelessWidget {
   final VoidCallback onLogout;
 
   const _Topbar({
+    required this.location,
+    this.induk,
     required this.title,
     required this.ikon,
     required this.nama,
@@ -372,7 +305,8 @@ class _Topbar extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final router = GoRouter.of(context);
     return Container(
       height: 64,
       padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -401,9 +335,34 @@ class _Topbar extends StatelessWidget {
             const Text('/', style: TextStyle(color: AppColors.textMuted)),
             const SizedBox(width: 6),
           ],
+          if (induk != null) ...[
+            InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: () => context.go(induk!.path),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                child: Text(induk!.label,
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: AppColors.accent)),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 4),
+              child: Icon(Icons.chevron_right, size: 18, color: AppColors.textMuted),
+            ),
+          ],
           Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
           const SizedBox(width: 12),
           const StatusServer(),
+          const SizedBox(width: 16),
+          const TandaDataOffline(),
+          PemilihToko(
+            onSemuaToko: () => context.go(semuaTokoMenu.path),
+            semuaAktif: location == semuaTokoMenu.path,
+            // Dari Semua Toko pilih satu toko → buka halaman toko itu.
+            sesudahPilih: () {
+              if (location == semuaTokoMenu.path) router.go(halamanAwal(ref.read(authProvider).user));
+            },
+          ),
           const Spacer(),
           const TombolZoom(),
           const SizedBox(width: 16),
@@ -424,10 +383,9 @@ class _Topbar extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(nama, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
-              if (role.isNotEmpty)
-                Text(role[0].toUpperCase() + role.substring(1),
-                    style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              Text(nama,
+                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+              if (role.isNotEmpty) Text(role, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
             ],
           ),
           const SizedBox(width: 8),
@@ -475,20 +433,43 @@ class _StatusServerState extends ConsumerState<StatusServer> {
 
   @override
   Widget build(BuildContext context) {
-    if (_online == null) return const SizedBox.shrink();
-    final (warna, bg, teks) = _online!
-        ? (const Color(0xFF15803D), const Color(0xFFDCFCE7), 'Online')
-        : (const Color(0xFFDC2626), const Color(0xFFFEE2E2), 'Server terputus');
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(width: 8, height: 8, decoration: BoxDecoration(color: warna, shape: BoxShape.circle)),
-          const SizedBox(width: 6),
-          Text(teks, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: warna)),
-        ],
+    return ValueListenableBuilder<bool>(
+      valueListenable: ApiService.offline,
+      builder: (context, offline, _) => ValueListenableBuilder<bool>(
+        valueListenable: ApiService.perluLoginUlang,
+        builder: (context, loginUlang, _) => _chip(offline, loginUlang),
+      ),
+    );
+  }
+
+  Widget _chip(bool offline, bool loginUlang) {
+    if (_online == null && !offline) return const SizedBox.shrink();
+    // MODE OFFLINE: internet/server online mati, aplikasi memakai server lokal toko (transaksi harian saja).
+    final (warna, bg, teks) = offline
+        ? (
+            const Color(0xFFB45309),
+            const Color(0xFFFFEDD5),
+            loginUlang ? 'MODE OFFLINE · online tersedia, keluar & login lagi' : 'MODE OFFLINE · server lokal'
+          )
+        : _online!
+            ? (const Color(0xFF15803D), const Color(0xFFDCFCE7), 'Online')
+            : (const Color(0xFFDC2626), const Color(0xFFFEE2E2), 'Server terputus');
+    return Tooltip(
+      message: offline
+          ? 'Server online tidak terjangkau. Penjualan, Kasir, Bayar Bon, dan Pengeluaran tetap jalan di server lokal '
+              '${ApiService.cadangan ?? ''}; dikirim ke server online setelah internet kembali.'
+          : '',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(20)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(width: 8, height: 8, decoration: BoxDecoration(color: warna, shape: BoxShape.circle)),
+            const SizedBox(width: 6),
+            Text(teks, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: warna)),
+          ],
+        ),
       ),
     );
   }
@@ -511,7 +492,7 @@ class _JamTanggalState extends State<JamTanggal> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => setState(() => _now = DateTime.now()));
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) => setState(() => _now = DateTime.now()));
   }
 
   @override
@@ -525,7 +506,7 @@ class _JamTanggalState extends State<JamTanggal> {
   @override
   Widget build(BuildContext context) {
     final date = '${_hari[_now.weekday - 1]}, ${_now.day} ${_bulan[_now.month - 1]} ${_now.year}';
-    final time = '${_two(_now.hour)}:${_two(_now.minute)}:${_two(_now.second)}';
+    final time = '${_two(_now.hour)}:${_two(_now.minute)}';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(

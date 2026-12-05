@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/rakapos/backend/internal/api"
+	"github.com/rakapos/backend/internal/config"
 	"github.com/rakapos/backend/internal/katalog"
 )
 
@@ -165,6 +166,10 @@ func (h *Handler) buatNota(c *gin.Context, kirim bool) {
 
 	// FOR UPDATE mengunci rentang nomor nota hari ini sehingga dua kasir tidak dapat nomor sama.
 	prefix := time.Now().Format("060102")
+	if config.ModeLokal() {
+		// Nota offline (server lokal): awalan L supaya tidak pernah bentrok dengan nomor dari server online.
+		prefix = "L" + prefix
+	}
 	var last sql.NullString
 	if err := tx.QueryRowContext(c, `SELECT MAX(no_nota) FROM penjualan WHERE store_id = ? AND no_nota LIKE ? FOR UPDATE`,
 		storeID, prefix+"-%").Scan(&last); err != nil {
@@ -230,9 +235,28 @@ func (h *Handler) buatNota(c *gin.Context, kirim bool) {
 			tersedia += bt.sisa
 		}
 		rows.Close()
+		// Putar ulang penjualan offline: barang sudah keluar dari toko, jadi kekurangan stok dibebankan ke batch
+		// terakhir (sisanya jadi minus) dan ditandai untuk dicek. Penjualan biasa tetap ditolak.
+		kurang := 0
+		var akhir batch
 		if tersedia < it.Qty {
-			api.Error(c, api.Conflict(fmt.Sprintf("Stok %s %s tidak cukup (sisa %d)", nama, merk, tersedia)))
-			return
+			if !api.PutarUlangOffline(c) {
+				api.Error(c, api.Conflict(fmt.Sprintf("Stok %s %s tidak cukup (sisa %d)", nama, merk, tersedia)))
+				return
+			}
+			kurang = it.Qty - tersedia
+			err := tx.QueryRowContext(c, `
+				SELECT id, sisa, harga_modal, barcode FROM stok_masuk WHERE produk_merk_id = ? AND store_id = ?
+				ORDER BY tanggal_masuk DESC, created_at DESC LIMIT 1 FOR UPDATE`, it.ProdukMerkID, storeID).
+				Scan(&akhir.id, &akhir.sisa, &akhir.hargaModal, &akhir.barcode)
+			if err == sql.ErrNoRows {
+				api.Error(c, api.Conflict(fmt.Sprintf("%s %s belum pernah punya stok di toko ini", nama, merk)))
+				return
+			}
+			if err != nil {
+				api.Error(c, err)
+				return
+			}
 		}
 
 		itemID := uuid.NewString()
@@ -252,6 +276,10 @@ func (h *Handler) buatNota(c *gin.Context, kirim bool) {
 			modalTotal += int64(q) * bt.hargaModal
 			butuh -= q
 		}
+		if kurang > 0 {
+			dipakai = append(dipakai, pakai{akhir, kurang})
+			modalTotal += int64(kurang) * akhir.hargaModal
+		}
 
 		if _, err := tx.ExecContext(c, `
 			INSERT INTO penjualan_item (id, penjualan_id, produk_merk_id, nama_produk, mobil, merk, barcode,
@@ -270,6 +298,14 @@ func (h *Handler) buatNota(c *gin.Context, kirim bool) {
 			if _, err := tx.ExecContext(c, `
 				INSERT INTO penjualan_item_stok (id, item_id, stok_masuk_id, qty, harga_modal) VALUES (?, ?, ?, ?, ?)`,
 				uuid.NewString(), itemID, p.bt.id, p.qty, p.bt.hargaModal); err != nil {
+				api.Error(c, err)
+				return
+			}
+		}
+		if kurang > 0 {
+			if _, err := tx.ExecContext(c, `
+				INSERT INTO stok_minus (id, store_id, produk_merk_id, penjualan_id, qty) VALUES (?, ?, ?, ?, ?)`,
+				uuid.NewString(), storeID, it.ProdukMerkID, id, kurang); err != nil {
 				api.Error(c, err)
 				return
 			}

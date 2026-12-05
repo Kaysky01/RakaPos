@@ -158,7 +158,18 @@ class _SudahDiorderScreenState extends ConsumerState<SudahDiorderScreen> {
                                     kosong: 'Belum ada orderan. Buat dari menu Order Produk.',
                                     onTapRow: (o, _) => _buka(o),
                                     sel: (o, _) => [
-                                      Sel('${o['sales']}', tebal: true),
+                                      o['untuk_toko'] == null
+                                          ? Sel('${o['sales']}', tebal: true)
+                                          : Column(
+                                              crossAxisAlignment: CrossAxisAlignment.start,
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Sel('${o['sales']}', tebal: true),
+                                                Text('untuk Cabang ${o['untuk_toko']}',
+                                                    style: const TextStyle(
+                                                        fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFFB45309))),
+                                              ],
+                                            ),
                                       Sel(tanggalPanjang(o['tanggal_order'])),
                                       Sel('${o['jumlah_jenis']}'),
                                       Sel('${o['jumlah_barang']}'),
@@ -382,6 +393,15 @@ class _DialogTerimaState extends State<_DialogTerima> {
                     Text('Orderan ${o['sales']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                     const SizedBox(width: 12),
                     Text('diorder ${tanggalPanjang(o['tanggal_order'])}', style: const TextStyle(color: AppColors.textSecondary)),
+                    if (o['untuk_toko'] != null) ...[
+                      const SizedBox(width: 12),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(color: const Color(0xFFFFEDD5), borderRadius: BorderRadius.circular(6)),
+                        child: Text('Stok masuk ke Cabang ${o['untuk_toko']}',
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF9A3412))),
+                      ),
+                    ],
                     const Spacer(),
                     TextButton.icon(onPressed: _pilihPrinter, icon: const Icon(Icons.print_outlined, size: 18), label: const Text('Printer barcode')),
                     IconButton(onPressed: _loading ? null : () => Navigator.pop(context, _berubah ? true : null), icon: const Icon(Icons.close)),

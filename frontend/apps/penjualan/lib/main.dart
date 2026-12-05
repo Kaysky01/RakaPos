@@ -72,7 +72,8 @@ class _HalamanPenjualan extends ConsumerWidget {
               if (await konfirmasiKeluar(context)) ref.read(authProvider.notifier).logout();
             },
           ),
-          const Expanded(child: PenjualanScreen()),
+          // Kunci per toko: pencarian, scanner, dan keranjang mulai ulang untuk toko baru.
+          Expanded(child: KeyedSubtree(key: ValueKey(user?.storeId), child: const PenjualanScreen())),
         ],
       ),
     );

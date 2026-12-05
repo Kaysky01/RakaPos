@@ -229,13 +229,18 @@ func (h *Handler) tambahCabang(c *gin.Context) {
 		api.Error(c, err)
 		return
 	}
+	adminID := uuid.NewString()
 	if _, err := tx.ExecContext(c, `
 		INSERT INTO users (id, store_id, nama, username, password, role, is_active) VALUES (?, ?, ?, ?, ?, ?, 1)`,
-		uuid.NewString(), tokoID, strings.TrimSpace(b.Admin.Nama), strings.TrimSpace(b.Admin.Username), hash, auth.RoleAdmin); err != nil {
+		adminID, tokoID, strings.TrimSpace(b.Admin.Nama), strings.TrimSpace(b.Admin.Username), hash, auth.RoleAdmin); err != nil {
 		if duplikat(err) {
 			api.Error(c, api.Conflict("Username admin sudah dipakai di toko lain"))
 			return
 		}
+		api.Error(c, err)
+		return
+	}
+	if err := auth.IsiAksesPeran(c, tx, adminID, tokoID, auth.RoleAdmin); err != nil {
 		api.Error(c, err)
 		return
 	}

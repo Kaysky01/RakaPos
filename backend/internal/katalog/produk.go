@@ -72,10 +72,15 @@ func (h *Handler) loadMerkAgg(ctx context.Context, katalogID, tokoID string, gab
 }
 
 func (h *Handler) listKatalog(c *gin.Context) {
-	storeID := api.KatalogID(c)
 	// stok=kelompok: stok gabungan satu kelompok, hanya untuk toko pusat.
 	gabung := c.Query("stok") == "kelompok" && api.TipeToko(c) == "pusat"
-	aggs, err := h.loadMerkAgg(c, storeID, api.StoreID(c), gabung, strings.TrimSpace(c.Query("q")))
+	h.tulisKatalog(c, api.KatalogID(c), api.StoreID(c), gabung, c.Query("stok") == "per-toko")
+}
+
+// tulisKatalog: daftar katalog milik storeID (toko pusat) dengan stok tokoID (atau seluruh regional kalau gabung).
+// perToko menambah sisa stok tiap toko satu regional. Dipakai Katalog Produk dan halaman Semua Toko (pemilik).
+func (h *Handler) tulisKatalog(c *gin.Context, storeID, tokoID string, gabung, perToko bool) {
+	aggs, err := h.loadMerkAgg(c, storeID, tokoID, gabung, strings.TrimSpace(c.Query("q")))
 	if err != nil {
 		api.Error(c, err)
 		return
@@ -196,14 +201,25 @@ func (h *Handler) listKatalog(c *gin.Context) {
 	if rows == nil {
 		rows = []gin.H{}
 	}
-	api.OK(c, gin.H{
+	out := gin.H{
 		"rows": rows,
 		"ringkasan": gin.H{
 			"total_item":   len(rows),
 			"total_barang": totalBarang,
 			"total_nilai":  totalNilai,
 		},
-	})
+	}
+	// stok=per-toko: tambah sisa stok tiap toko satu regional (kolom stok per lokasi).
+	if perToko {
+		toko, stok, err := h.stokPerToko(c, storeID)
+		if err != nil {
+			api.Error(c, err)
+			return
+		}
+		tempelStokToko(rows, aggs, stok)
+		out["toko"] = toko
+	}
+	api.OK(c, out)
 }
 
 type stokJSON struct {

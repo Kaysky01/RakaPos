@@ -5,10 +5,10 @@ import 'package:menu_kasir/providers/auth_provider.dart';
 import 'package:menu_kasir/screens/login_screen.dart';
 import 'package:menu_kasir/services/api_service.dart';
 import 'package:menu_kasir/shell/app_shell.dart' show JamTanggal, StatusServer, TombolKeluar, konfirmasiKeluar;
+import 'package:menu_kasir/shell/pemilih_toko.dart';
 import 'package:menu_kasir/tampilan/logo.dart';
 import 'package:menu_kasir/tampilan/zoom.dart';
 import 'package:menu_kasir/theme/app_theme.dart';
-import 'package:menu_kasir/util/perangkat.dart';
 
 /// Installer Kasir — menerima nota dari komputer penjualan, pembayaran, batal nota, pengeluaran.
 /// Login: akun peran kasir (atau admin). Menu katalog/transaksi/order ada di aplikasi Admin.
@@ -45,7 +45,6 @@ class _HalamanKasir extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authProvider).user;
-    final namaToko = ref.watch(tokoProvider).valueOrNull?.nama ?? 'RAKA POS';
     return Scaffold(
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -58,8 +57,10 @@ class _HalamanKasir extends ConsumerWidget {
               children: [
                 const LogoToko(ukuran: 34, ikonCadangan: Icons.payments_outlined, warnaCadangan: AppColors.success),
                 const SizedBox(width: 12),
-                Text('$namaToko  ·  Kasir',
-                    style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+                const Text('Kasir', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
+                const SizedBox(width: 14),
+                // Toko yang sedang dilayani; bisa pindah kalau akun punya panel Kasir di beberapa toko.
+                const PemilihToko(gelap: true),
                 const SizedBox(width: 14),
                 const StatusServer(),
                 const Spacer(),
@@ -78,7 +79,8 @@ class _HalamanKasir extends ConsumerWidget {
               ],
             ),
           ),
-          const Expanded(child: KasirScreen()),
+          // Kunci per toko: antrian, polling cetak bon, dan form pengeluaran mulai ulang untuk toko baru.
+          Expanded(child: KeyedSubtree(key: ValueKey(user?.storeId), child: const KasirScreen())),
         ],
       ),
     );
