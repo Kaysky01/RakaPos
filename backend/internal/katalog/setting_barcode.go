@@ -58,23 +58,31 @@ func (h *Handler) hitungKodeTidakPas(c *gin.Context, a AturanBarcode) (map[strin
 		}
 		out[j] = n
 	}
-	// Merk yang panjangnya sudah pas tetapi huruf G-nya salah (asli tanpa G, atau bukan asli diawali G).
-	rows, err := h.db.QueryContext(c, `SELECT nama, kode_barcode FROM merk WHERE store_id = ? AND CHAR_LENGTH(kode_barcode) = ?
-		AND REGEXP_LIKE(kode_barcode, '^[A-Z0-9]+$', 'c')`, api.KatalogID(c), a.Merk)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var nama, kode string
-		if err := rows.Scan(&nama, &kode); err != nil {
+	// Kode yang panjangnya sudah pas tetapi huruf G-nya salah (asli/ori tanpa G, atau bukan asli diawali G).
+	for _, j := range jenisBerkode {
+		def := masters[j]
+		rows, err := h.db.QueryContext(c, fmt.Sprintf(`SELECT nama, %s FROM %s WHERE store_id = ? AND CHAR_LENGTH(%s) = ?
+			AND REGEXP_LIKE(%s, '^[A-Z0-9]+$', 'c')`, def.kode, def.table, def.kode, def.kode), api.KatalogID(c), a.panjangMaster(j))
+		if err != nil {
 			return nil, err
 		}
-		if !kodeMerkBoleh(nama, kode) {
-			out["merk"]++
+		for rows.Next() {
+			var nama, kode string
+			if err := rows.Scan(&nama, &kode); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if !kodeBolehJenis(j, nama, kode) {
+				out[j]++
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
 		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // samakanKode membuat ulang kode barcode nama yang panjangnya belum sesuai aturan.

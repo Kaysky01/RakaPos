@@ -147,7 +147,7 @@ func kodeDasar(nama string, n int) string {
 	return pas(string(out), n)
 }
 
-// Merk asli/original: kode barcode merk diawali "G" hanya kalau nama merk mengandung kata utuh berikut.
+// Barang asli/original: kode barcode (produk, mobil, merk, sales) diawali "G" hanya kalau namanya mengandung kata utuh berikut.
 // Dicek per kata, jadi "Borindo" (ada "ori" di tengah) tidak dianggap asli.
 var kataAsli = map[string]bool{"ASLI": true, "ORIGINAL": true, "ORI": true, "GENUINE": true}
 
@@ -211,20 +211,14 @@ func kodeDasarMerk(nama string, n int) string {
 	return kode
 }
 
-// kodeDasarJenis: kode dasar untuk master jenis tertentu (merk punya aturan huruf G).
+// kodeDasarJenis: kode dasar untuk master (semua jenis memakai aturan huruf G untuk nama asli/ori).
 func kodeDasarJenis(jenis, nama string, n int) string {
-	if jenis == "merk" {
-		return kodeDasarMerk(nama, n)
-	}
-	return kodeDasar(nama, n)
+	return kodeDasarMerk(nama, n)
 }
 
-// kodeBolehJenis: aturan tambahan kode per jenis master (selain unik & panjang).
+// kodeBolehJenis: aturan tambahan kode master (selain unik & panjang): huruf G khusus nama asli/ori.
 func kodeBolehJenis(jenis, nama, kode string) bool {
-	if jenis == "merk" {
-		return kodeMerkBoleh(nama, kode)
-	}
-	return true
+	return kodeMerkBoleh(nama, kode)
 }
 
 // varianKode: variasi ke-i (i ≥ 1) dari kode dasar dengan panjang tetap — karakter belakang

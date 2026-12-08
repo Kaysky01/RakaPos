@@ -215,9 +215,9 @@ func (h *Handler) cekKodeManual(ctx context.Context, def masterDef, storeID, id,
 	}
 	if !kodeBolehJenis(def.jenis, nama, kode) {
 		if MerkAsli(nama) {
-			return "", api.BadRequest("Merk asli/original/ori/genuine: kode barcode harus diawali huruf G")
+			return "", api.BadRequest("Nama mengandung asli/original/ori/genuine: kode barcode harus diawali huruf G")
 		}
-		return "", api.BadRequest("Kode barcode diawali G khusus merk asli/original/ori/genuine; pakai huruf depan lain")
+		return "", api.BadRequest("Kode barcode diawali G khusus nama yang mengandung asli/original/ori/genuine; pakai huruf depan lain")
 	}
 	var ada int
 	if err := h.db.QueryRowContext(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE store_id = ? AND %s = ? AND id <> ?`,
