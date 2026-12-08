@@ -17,6 +17,11 @@ $portServer = 8080
 
 function Judul([string]$t) { Write-Host ''; Write-Host "== $t" -ForegroundColor Cyan }
 function Gagal([string]$t) { Write-Host ''; Write-Host "GAGAL: $t" -ForegroundColor Red; Read-Host 'Tekan Enter untuk menutup'; exit 1 }
+# PowerShell 5.1 menganggap tulisan stderr program luar (walau 2>$null) sebagai error fatal saat ErrorAction=Stop.
+function Diam([scriptblock]$b) {
+    $lama = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { & $b 2>$null | Out-Null } finally { $ErrorActionPreference = $lama }
+}
 
 try {
     Write-Host 'RAKA POS - Server Lokal (cadangan saat internet mati)' -ForegroundColor Green
@@ -33,10 +38,17 @@ try {
         } until ($kunci -like 'RKS-*')
         $online = (Read-Host 'Alamat server online [Enter = https://rakapos.my.id]').Trim()
         if (-not $online) { $online = 'https://rakapos.my.id' }
+    } else {
+        # Pasang ulang: kunci lama dipakai lagi, kecuali sudah dicabut di Admin dan diganti kunci baru.
+        Write-Host ''
+        Write-Host 'Kunci lama dicabut? Buat kunci baru di Admin: Pengaturan Umum > Server Lokal > Buat Kunci'
+        do {
+            $kunciBaru = (Read-Host 'Kunci baru (RKS-...) [Enter = tetap pakai kunci lama]').Trim()
+        } until (-not $kunciBaru -or $kunciBaru -like 'RKS-*')
     }
 
     Judul 'Menghentikan server lama (kalau ada)'
-    schtasks /End /TN $task 2>$null | Out-Null
+    if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName $task }
     Get-Process raka-server -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Seconds 1
 
@@ -79,7 +91,7 @@ log-error=$(& $garis "$tujuan\log\mysql.log")
     Start-Service $layananDb
     $siap = $false
     foreach ($i in 1..30) {
-        & "$mysql\bin\mysqladmin.exe" -h127.0.0.1 "-P$portDb" -uroot ping 2>$null | Out-Null
+        Diam { & "$mysql\bin\mysqladmin.exe" "--host=127.0.0.1" "-P$portDb" -uroot ping }
         if ($LASTEXITCODE -eq 0) { $siap = $true; break }
         # Setelah password diatur, ping tanpa password ditolak tapi tetap tanda MySQL sudah jalan.
         $tcp = Test-NetConnection 127.0.0.1 -Port $portDb -WarningAction SilentlyContinue
@@ -94,7 +106,7 @@ log-error=$(& $garis "$tujuan\log\mysql.log")
         $acak = New-Object byte[] 16
         [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($acak)
         $sandi = ($acak | ForEach-Object { $_.ToString('x2') }) -join ''
-        & "$mysql\bin\mysql.exe" -h127.0.0.1 "-P$portDb" -uroot -e "ALTER USER 'root'@'localhost' IDENTIFIED BY '$sandi'; CREATE DATABASE IF NOT EXISTS raka_pos CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+        & "$mysql\bin\mysql.exe" "--host=127.0.0.1" "-P$portDb" -uroot -e "ALTER USER 'root'@'localhost' IDENTIFIED BY '$sandi'; CREATE DATABASE IF NOT EXISTS raka_pos CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
         if ($LASTEXITCODE) { Gagal 'Password MySQL tidak bisa diatur' }
         @"
 PORT=$portServer
@@ -104,6 +116,11 @@ SINKRON_URL=$online
 SINKRON_KUNCI=$kunci
 DATABASE_URL=root:$sandi@tcp(127.0.0.1:$portDb)/raka_pos?parseTime=true&charset=utf8mb4
 "@ | Set-Content -Encoding ASCII $env_
+    }
+    if ($kunciBaru) {
+        $isi = @(Get-Content $env_ | Where-Object { $_ -notlike 'SINKRON_KUNCI=*' }) + "SINKRON_KUNCI=$kunciBaru"
+        $isi | Set-Content -Encoding ASCII $env_
+        Write-Host 'Kunci server lokal diganti.'
     }
     # .env berisi password MySQL & kunci server lokal: hanya SYSTEM dan Administrators.
     icacls $env_ /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' | Out-Null
@@ -124,7 +141,7 @@ DATABASE_URL=root:$sandi@tcp(127.0.0.1:$portDb)/raka_pos?parseTime=true&charset=
 
     # 5. Port untuk komputer kasir/penjualan lain di jaringan toko.
     Judul "Membuka port $portServer untuk jaringan toko"
-    netsh advfirewall firewall delete rule name=$task 2>$null | Out-Null
+    Diam { netsh advfirewall firewall delete rule name=$task }
     netsh advfirewall firewall add rule name=$task dir=in action=allow protocol=TCP localport=$portServer profile=private,domain | Out-Null
 
     Judul 'Menjalankan server lokal'

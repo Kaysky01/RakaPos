@@ -50,7 +50,8 @@ Future<void> dialogSettingNota(BuildContext context) => showDialog<void>(
                 child: Row(
                   children: [
                     const Expanded(
-                        child: Text('Setting Printer Nota', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
+                        child:
+                            Text('Setting Printer Nota', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700))),
                     IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
                   ],
                 ),
@@ -202,8 +203,16 @@ class _KartuPrinterNotaState extends ConsumerState<KartuPrinterNota> {
                         ],
                         onChanged: _pilih,
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 6),
+                      TextButton.icon(
+                        onPressed: () => bukaSetelanPrinter(context, _printer),
+                        icon: const Icon(Icons.open_in_new, size: 16),
+                        label: Text(_printer == null ? 'Buka daftar printer Windows' : 'Buka Printing Preferences'),
+                      ),
+                      const SizedBox(height: 8),
                       const JudulKecil('Kertas'),
+                      const _Ket(
+                          'Lihat lebar gulungan kertas struk: biasanya tertulis 58 mm atau 80 mm di kemasannya.'),
                       Row(
                         children: [
                           const Expanded(child: Text('Lebar kertas', style: TextStyle(fontSize: 13.5))),
@@ -231,23 +240,53 @@ class _KartuPrinterNotaState extends ConsumerState<KartuPrinterNota> {
                             style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                       ),
                       InputAngka(
-                          label: 'Geser kanan (−kiri)',
+                          label: 'Geser isi ke kanan (minus = kiri)',
                           nilai: s.geserX,
                           satuan: 'mm',
                           langkah: 0.5,
                           onUbah: (v) => _ubah({'geser_x': v})),
-                      InputAngka(label: 'Jarak tepi kiri/kanan', nilai: s.tepi, satuan: 'mm', langkah: 0.5, onUbah: (v) => _ubah({'tepi': v})),
-                      InputAngka(label: 'Kertas kosong di bawah', nilai: s.jarakBawah, satuan: 'mm', langkah: 2, onUbah: (v) => _ubah({'jarak_bawah': v})),
+                      InputAngka(
+                          label: 'Jarak tepi kiri/kanan',
+                          nilai: s.tepi,
+                          satuan: 'mm',
+                          langkah: 0.5,
+                          onUbah: (v) => _ubah({'tepi': v})),
+                      InputAngka(
+                          label: 'Kertas kosong di bawah',
+                          nilai: s.jarakBawah,
+                          satuan: 'mm',
+                          langkah: 2,
+                          onUbah: (v) => _ubah({'jarak_bawah': v})),
+                      const _Ket('Kertas kosong di bawah supaya tulisan terakhir tidak ikut tersobek. Printer tanpa '
+                          'pemotong otomatis biasanya butuh 10-15 mm.'),
                       const SizedBox(height: 10),
                       const JudulKecil('Tulisan'),
-                      InputAngka(label: 'Nama toko', nilai: s.ukuranJudul, satuan: 'pt', langkah: 0.5, onUbah: (v) => _ubah({'ukuran_judul': v})),
-                      InputAngka(label: 'Isi nota', nilai: s.ukuranIsi, satuan: 'pt', langkah: 0.5, onUbah: (v) => _ubah({'ukuran_isi': v})),
+                      InputAngka(
+                          label: 'Nama toko',
+                          nilai: s.ukuranJudul,
+                          satuan: 'pt',
+                          langkah: 0.5,
+                          onUbah: (v) => _ubah({'ukuran_judul': v})),
+                      InputAngka(
+                          label: 'Isi nota',
+                          nilai: s.ukuranIsi,
+                          satuan: 'pt',
+                          langkah: 0.5,
+                          onUbah: (v) => _ubah({'ukuran_isi': v})),
+                      const _Ket('Ukuran seperti di Word. Isi nota 7-8 pt umumnya pas untuk kertas 58 mm, 8-9 pt '
+                          'untuk 80 mm.'),
                       const SizedBox(height: 10),
                       const JudulKecil('Isi nota'),
                       _Saklar('Tampilkan logo toko', s.tampilLogo, (v) => _ubah({'tampil_logo': v})),
                       if (s.tampilLogo)
-                        InputAngka(label: 'Tinggi logo', nilai: s.tinggiLogo, satuan: 'mm', langkah: 1, onUbah: (v) => _ubah({'tinggi_logo': v})),
-                      _Saklar('Tampilkan alamat & nomor telepon toko', s.tampilAlamat, (v) => _ubah({'tampil_alamat': v})),
+                        InputAngka(
+                            label: 'Tinggi logo',
+                            nilai: s.tinggiLogo,
+                            satuan: 'mm',
+                            langkah: 1,
+                            onUbah: (v) => _ubah({'tinggi_logo': v})),
+                      _Saklar(
+                          'Tampilkan alamat & nomor telepon toko', s.tampilAlamat, (v) => _ubah({'tampil_alamat': v})),
                       _Saklar('Tampilkan kode barcode barang', s.tampilBarcode, (v) => _ubah({'tampil_barcode': v})),
                       const SizedBox(height: 8),
                       TextField(
@@ -268,7 +307,12 @@ class _KartuPrinterNotaState extends ConsumerState<KartuPrinterNota> {
                       const JudulKecil('Cetak'),
                       _Saklar('Cetak otomatis setelah kasir bayar (Enter)', s.cetakOtomatis,
                           (v) => _ubah({'cetak_otomatis': v})),
-                      InputAngka(label: 'Jumlah cetak per nota', nilai: s.salinan.toDouble(), satuan: 'lembar', langkah: 1, onUbah: (v) => _ubah({'salinan': v})),
+                      InputAngka(
+                          label: 'Jumlah cetak per nota',
+                          nilai: s.salinan.toDouble(),
+                          satuan: 'lembar',
+                          langkah: 1,
+                          onUbah: (v) => _ubah({'salinan': v})),
                       const SizedBox(height: 10),
                       Wrap(
                         spacing: 8,
@@ -298,8 +342,10 @@ class _KartuPrinterNotaState extends ConsumerState<KartuPrinterNota> {
                         const Padding(
                           padding: EdgeInsets.only(top: 6),
                           child: Text('Belum disimpan. Cetak Tes memakai nilai di atas walau belum disimpan.',
-                              style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                              style: TextStyle(fontSize: 12, color: AppColors.warning)),
                         ),
+                      const SizedBox(height: 8),
+                      const MasalahUmum(daftar: _masalahNota),
                     ],
                   ),
                 ),
@@ -314,7 +360,8 @@ class _KartuPrinterNotaState extends ConsumerState<KartuPrinterNota> {
                         // 4 px per mm; yang tampil = area cetak printer.
                         width: s.lebarCetak * 4,
                         child: _pratinjau == null
-                            ? const SizedBox(height: 200, child: Center(child: CircularProgressIndicator(strokeWidth: 2)))
+                            ? const SizedBox(
+                                height: 200, child: Center(child: CircularProgressIndicator(strokeWidth: 2)))
                             : DecoratedBox(
                                 decoration: const BoxDecoration(color: Colors.white),
                                 child: Image.memory(_pratinjau!, fit: BoxFit.fitWidth, gaplessPlayback: true),
@@ -327,6 +374,38 @@ class _KartuPrinterNotaState extends ConsumerState<KartuPrinterNota> {
             ),
     );
   }
+}
+
+const _masalahNota = [
+  (
+    'Bagian kanan nota terpotong',
+    'Kecilkan "Lebar area cetak" (80 mm biasanya 72, 58 mm biasanya 48), atau geser isi ke kiri.'
+  ),
+  ('Nota bergeser ke kanan / ke kiri', 'Atur "Geser isi ke kanan": angka minus memindahkan isi ke kiri.'),
+  ('Tulisan terlalu kecil / besar', 'Ubah ukuran "Isi nota" dan "Nama toko", lalu lihat pratinjau di kanan.'),
+  ('Tulisan terakhir ikut tersobek', 'Tambah "Kertas kosong di bawah".'),
+  (
+    'Nota tidak keluar sama sekali',
+    'Pastikan printer dipilih dan menyala, lalu coba Cetak Tes Nota. Kalau muncul '
+        'pesan ditolak, cek kabel/USB dan antrean cetak di Windows.'
+  ),
+  (
+    'Cetakan pudar',
+    'Ganti gulungan kertas thermal (sisi yang mengilap menghadap kepala printer), atau naikkan '
+        'Darkness/Density di Printing Preferences.'
+  ),
+];
+
+class _Ket extends StatelessWidget {
+  final String teks;
+
+  const _Ket(this.teks);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Text(teks, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+      );
 }
 
 class _Saklar extends StatelessWidget {

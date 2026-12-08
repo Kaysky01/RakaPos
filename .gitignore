@@ -19,7 +19,7 @@ backend/.vendor-new/
 *.o
 *.a
 *.so
-
+.pdf
 # Flutter
 frontend/apps/*/build/
 frontend/apps/*/.dart_tool/

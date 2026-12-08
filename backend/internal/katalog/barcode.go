@@ -147,6 +147,86 @@ func kodeDasar(nama string, n int) string {
 	return pas(string(out), n)
 }
 
+// Merk asli/original: kode barcode merk diawali "G" hanya kalau nama merk mengandung kata utuh berikut.
+// Dicek per kata, jadi "Borindo" (ada "ori" di tengah) tidak dianggap asli.
+var kataAsli = map[string]bool{"ASLI": true, "ORIGINAL": true, "ORI": true, "GENUINE": true}
+
+const hurufAsli = 'G'
+
+// kataNama memecah nama jadi kata alfanumerik huruf besar (tanda baca jadi pemisah: "555-Asli" → 555, ASLI).
+func kataNama(nama string) []string {
+	return strings.FieldsFunc(strings.ToUpper(nama), func(r rune) bool {
+		return r >= unicode.MaxASCII || !(unicode.IsLetter(r) || unicode.IsDigit(r))
+	})
+}
+
+// MerkAsli: nama merk mengandung kata asli / original / ori / genuine.
+func MerkAsli(nama string) bool {
+	for _, w := range kataNama(nama) {
+		if kataAsli[w] {
+			return true
+		}
+	}
+	return false
+}
+
+// kodeMerkBoleh: merk asli wajib diawali G, merk lain tidak boleh diawali G.
+func kodeMerkBoleh(nama, kode string) bool {
+	return kode != "" && (kode[0] == hurufAsli) == MerkAsli(nama)
+}
+
+// kodeDasarMerk: seperti kodeDasar, tetapi merk asli = "G" + kode dari nama tanpa kata asli
+// ("555 Asli" → G + 5, "RCA ori" → G + R), dan merk lain tidak pernah diawali G ("Gates" → A...).
+func kodeDasarMerk(nama string, n int) string {
+	if MerkAsli(nama) {
+		if n <= 1 {
+			return string(hurufAsli)
+		}
+		var sisa []string
+		for _, w := range kataNama(nama) {
+			if !kataAsli[w] {
+				sisa = append(sisa, w)
+			}
+		}
+		inti := strings.Join(sisa, " ")
+		if inti == "" {
+			inti = nama
+		}
+		return string(hurufAsli) + kodeDasar(inti, n-1)
+	}
+	kode := kodeDasar(nama, n)
+	if kode != "" && kode[0] == hurufAsli {
+		// Buang huruf G dari nama supaya huruf depan kode diambil dari huruf lain.
+		tanpaG := strings.Map(func(r rune) rune {
+			if unicode.ToUpper(r) == hurufAsli {
+				return -1
+			}
+			return r
+		}, nama)
+		kode = kodeDasar(tanpaG, n)
+		if kode != "" && kode[0] == hurufAsli {
+			kode = "2" + kode[1:]
+		}
+	}
+	return kode
+}
+
+// kodeDasarJenis: kode dasar untuk master jenis tertentu (merk punya aturan huruf G).
+func kodeDasarJenis(jenis, nama string, n int) string {
+	if jenis == "merk" {
+		return kodeDasarMerk(nama, n)
+	}
+	return kodeDasar(nama, n)
+}
+
+// kodeBolehJenis: aturan tambahan kode per jenis master (selain unik & panjang).
+func kodeBolehJenis(jenis, nama, kode string) bool {
+	if jenis == "merk" {
+		return kodeMerkBoleh(nama, kode)
+	}
+	return true
+}
+
 // varianKode: variasi ke-i (i ≥ 1) dari kode dasar dengan panjang tetap — karakter belakang
 // diganti angka basis-32 dari hurufKode. ok=false kalau variasi sudah habis.
 func varianKode(dasar string, i int) (string, bool) {

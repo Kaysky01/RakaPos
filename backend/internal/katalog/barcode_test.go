@@ -88,3 +88,33 @@ func TestBarcodeNota(t *testing.T) {
 		t.Errorf("Pratinjau = %q", got)
 	}
 }
+
+func TestKodeMerkAsli(t *testing.T) {
+	asli := []string{"555 Asli", "RCA ori", "Toyota Genuine", "Denso ORIGINAL", "555-Asli", "Ori"}
+	bukan := []string{"Borindo", "Aisin", "Gates", "Glory Parts", "Original555", "Oriental", "GG", "Asliku"}
+	for _, n := range []int{1, 2, 3} {
+		for _, nama := range asli {
+			k := kodeDasarMerk(nama, n)
+			if len(k) != n || k[0] != 'G' || !kodeMerkBoleh(nama, k) {
+				t.Errorf("kodeDasarMerk(%q, %d) = %q, mau diawali G", nama, n, k)
+			}
+		}
+		for _, nama := range bukan {
+			k := kodeDasarMerk(nama, n)
+			if len(k) != n || k[0] == 'G' || !kodeMerkBoleh(nama, k) {
+				t.Errorf("kodeDasarMerk(%q, %d) = %q, tidak boleh diawali G", nama, n, k)
+			}
+		}
+	}
+	if k := kodeDasarMerk("555 Asli", 2); k[1] != '5' {
+		t.Errorf("555 Asli → %q, mau G5", k)
+	}
+	if k := kodeDasarMerk("RCA ori", 2); k != "GR" {
+		t.Errorf("RCA ori → %q, mau GR", k)
+	}
+	// Variasi kode merk asli tetap diawali G (kodeBebas melewati yang melanggar).
+	k, err := kodeBebas("GR", func(k string) bool { return k != "GR" && kodeMerkBoleh("RCA ori", k) })
+	if err != nil || k[0] != 'G' || k == "GR" {
+		t.Errorf("variasi merk asli = %q, %v", k, err)
+	}
+}

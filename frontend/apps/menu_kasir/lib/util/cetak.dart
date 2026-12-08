@@ -62,21 +62,29 @@ class LabelBarcode {
 
 /// Kirim PDF ke printer tersimpan. Kalau belum dipilih: [pakaiDefault] langsung ke printer default Windows
 /// (nota kasir: Enter langsung tercetak tanpa dialog), selain itu buka dialog cetak Windows.
+/// [kertasDriver]: ukuran kertas diambil dari setelan driver printer, bukan dari PDF. Wajib untuk printer label:
+/// plugin cetak Windows mengirim halaman yang lebih lebar dari tingginya sebagai landscape, sehingga driver
+/// label (Zebra, dll.) memutar isi stiker 90°.
 Future<void> _cetak(Uint8List bytes,
-    {required String nama, required PdfPageFormat format, required Future<String?> printer, bool pakaiDefault = false}) async {
+    {required String nama,
+    required PdfPageFormat format,
+    required Future<String?> printer,
+    bool pakaiDefault = false,
+    bool kertasDriver = false}) async {
   final namaPrinter = await printer;
   if (namaPrinter != null || pakaiDefault) {
     final daftar = await Printing.listPrinters();
     for (final p in daftar) {
       final cocok = namaPrinter != null ? p.name == namaPrinter : p.isDefault;
       if (cocok && p.isAvailable) {
-        final ok = await Printing.directPrintPdf(printer: p, name: nama, format: format, onLayout: (_) async => bytes);
+        final ok = await Printing.directPrintPdf(
+            printer: p, name: nama, format: format, usePrinterSettings: kertasDriver, onLayout: (_) async => bytes);
         if (ok) return;
         throw Exception('Printer "${p.name}" menolak pekerjaan cetak');
       }
     }
   }
-  await Printing.layoutPdf(name: nama, format: format, onLayout: (_) async => bytes);
+  await Printing.layoutPdf(name: nama, format: format, usePrinterSettings: kertasDriver, onLayout: (_) async => bytes);
 }
 
 /// Setelan nota (struk) untuk printer nota komputer ini.
@@ -238,7 +246,8 @@ Future<Uint8List> pdfNota(Map<String, dynamic> nota, Toko toko, SetelanNota s,
         ],
         pw.Divider(thickness: 0.5),
         baris('Subtotal', angka(n('subtotal'))),
-        if (n('jasa') > 0) baris('Jasa${nota['jasa_keterangan'] != null ? ' (${nota['jasa_keterangan']})' : ''}', angka(n('jasa'))),
+        if (n('jasa') > 0)
+          baris('Jasa${nota['jasa_keterangan'] != null ? ' (${nota['jasa_keterangan']})' : ''}', angka(n('jasa'))),
         baris('Total Belanja', angka(n('total')), style: tebal),
         baris(bon ? 'DP (Bon)' : (metode == 'transfer' ? 'Transfer' : 'Cash'), angka(n('bayar'))),
         if (bon) ...[
@@ -293,7 +302,8 @@ Future<Uint8List> pdfBayarBon(Map<String, dynamic> d, Toko toko, SetelanNota s, 
         _barisInfo('${d['karyawan'] ?? ''}', waktu(d['waktu']), '${d['customer'] ?? 'Reguler'}', kecil, tebal),
         pw.Text('Bon tanggal ${tanggal(d['tanggal_bon'])}', style: kecil),
         pw.Divider(thickness: 0.5),
-        for (final it in items) baris('${it['qty']} x ${it['nama']} ${it['merk']}'.trim(), angka((it['total'] as num).toInt()), style: kecil),
+        for (final it in items)
+          baris('${it['qty']} x ${it['nama']} ${it['merk']}'.trim(), angka((it['total'] as num).toInt()), style: kecil),
         if (items.isNotEmpty) pw.Divider(thickness: 0.5),
         baris('Total Bon', angka(n('total'))),
         baris('Dibayar (${d['metode'] == 'transfer' ? 'Transfer' : 'Cash'})', angka(n('jumlah')), style: tebal),
@@ -323,17 +333,20 @@ pw.Widget _barisInfo(String akun, String waktu, String customer, pw.TextStyle ke
         pw.Expanded(child: pw.Text(akun, style: kecil, maxLines: 1, overflow: pw.TextOverflow.clip)),
         pw.Text(waktu, style: kecil),
         pw.Expanded(
-            child: pw.Text(customer, style: tebal, maxLines: 1, overflow: pw.TextOverflow.clip, textAlign: pw.TextAlign.right)),
+            child: pw.Text(customer,
+                style: tebal, maxLines: 1, overflow: pw.TextOverflow.clip, textAlign: pw.TextAlign.right)),
       ],
     );
 
 /// Logo, nama toko, alamat, dan telp di kepala nota/struk.
 List<pw.Widget> _kepalaToko(Toko toko, SetelanNota s, Uint8List? logo, pw.TextStyle kecil) => [
       if (logo != null && s.tampilLogo)
-        pw.Center(child: pw.Image(pw.MemoryImage(logo), height: s.tinggiLogo * PdfPageFormat.mm, fit: pw.BoxFit.contain)),
+        pw.Center(
+            child: pw.Image(pw.MemoryImage(logo), height: s.tinggiLogo * PdfPageFormat.mm, fit: pw.BoxFit.contain)),
       pw.Center(
           child: pw.Text(toko.nama,
-              textAlign: pw.TextAlign.center, style: pw.TextStyle(fontSize: s.ukuranJudul, fontWeight: pw.FontWeight.bold))),
+              textAlign: pw.TextAlign.center,
+              style: pw.TextStyle(fontSize: s.ukuranJudul, fontWeight: pw.FontWeight.bold))),
       if (s.tampilAlamat && toko.alamat.isNotEmpty)
         pw.Center(child: pw.Text(toko.alamat, style: kecil, textAlign: pw.TextAlign.center)),
       if (s.tampilAlamat && toko.telp.isNotEmpty) pw.Center(child: pw.Text(toko.telp, style: kecil)),
@@ -356,7 +369,14 @@ Map<String, dynamic> notaContoh() => {
       'customer': 'Reguler',
       'metode': 'cash',
       'items': [
-        {'nama': 'Kampas Rem Depan', 'merk': 'Aspira', 'barcode': 'KY4H4J8', 'qty': 2, 'harga_satuan': 75000, 'total': 150000},
+        {
+          'nama': 'Kampas Rem Depan',
+          'merk': 'Aspira',
+          'barcode': 'KY4H4J8',
+          'qty': 2,
+          'harga_satuan': 75000,
+          'total': 150000
+        },
         {'nama': 'Busi', 'merk': 'NGK', 'barcode': 'BS1N2K3', 'qty': 1, 'harga_satuan': 25000, 'total': 25000},
       ],
       'subtotal': 175000,
@@ -411,8 +431,9 @@ class KalibrasiLabel {
   final double tinggiBarcode;
   final double lebarBarcode;
 
-  /// Putar 180° untuk printer yang mengeluarkan stiker terbalik.
-  final bool putar;
+  /// Putaran isi stiker searah jarum jam: 0, 90, 180, atau 270 derajat.
+  /// 90/270: tulisan memanjang mengikuti sisi tinggi stiker. 180: stiker keluar terbalik.
+  final int putaran;
 
   const KalibrasiLabel({
     this.nama = '6x3',
@@ -428,7 +449,7 @@ class KalibrasiLabel {
     this.ukuranMobil = 6,
     this.tinggiBarcode = 0,
     this.lebarBarcode = 100,
-    this.putar = false,
+    this.putaran = 0,
   });
 
   static const bawaan = KalibrasiLabel();
@@ -452,7 +473,13 @@ class KalibrasiLabel {
       ukuranMobil: d('ukuran_mobil', 6 * skala).clamp(3, 40),
       tinggiBarcode: d('tinggi_barcode', 0).clamp(0, 150),
       lebarBarcode: d('lebar_barcode', 100).clamp(20, 100),
-      putar: j['putar'] as bool? ?? false,
+      // Setingan lama menyimpan 'putar' (true = 180°).
+      putaran: switch ((j['putaran'] as num?)?.round() ?? (j['putar'] == true ? 180 : 0)) {
+        90 => 90,
+        180 => 180,
+        270 => 270,
+        _ => 0,
+      },
     );
   }
 
@@ -470,7 +497,7 @@ class KalibrasiLabel {
         'ukuran_mobil': ukuranMobil,
         'tinggi_barcode': tinggiBarcode,
         'lebar_barcode': lebarBarcode,
-        'putar': putar,
+        'putaran': putaran,
       };
 
   /// Salinan dengan sebagian nilai diganti; nilai dibatasi ke rentang wajar lewat fromJson.
@@ -495,7 +522,11 @@ Future<Uint8List> pdfLabel(List<LabelBarcode> labels, KalibrasiLabel k, {bool te
     tepi(k.tepi - k.geserX),
     tepi(k.tepi - k.geserY),
   );
-  final lebarIsi = (k.lebar - 2 * k.tepi).clamp(5, 200) * mm;
+  // 90/270: isi disusun di kotak tinggi x lebar lalu diputar, jadi lebar isinya mengikuti tinggi stiker.
+  final miring = k.putaran == 90 || k.putaran == 270;
+  final lebarKotak = miring ? k.tinggi : k.lebar;
+  final tinggiKotak = miring ? k.lebar : k.tinggi;
+  final lebarIsi = (lebarKotak - 2 * k.tepi).clamp(5, 200) * mm;
 
   pw.Widget teks(String s, double ukuran, {bool tebal = false, double spasi = 0}) => pw.Text(s,
       maxLines: 1,
@@ -530,6 +561,12 @@ Future<Uint8List> pdfLabel(List<LabelBarcode> labels, KalibrasiLabel k, {bool te
 
   pw.Widget stiker(LabelBarcode? l) {
     pw.Widget w = l == null ? pw.SizedBox() : pw.Padding(padding: padding, child: isi(l));
+    if (miring) {
+      w = pw.Transform.rotateBox(
+        angle: k.putaran == 90 ? -3.141592653589793 / 2 : 3.141592653589793 / 2,
+        child: pw.SizedBox(width: lebarKotak * mm, height: tinggiKotak * mm, child: w),
+      );
+    }
     if (tes) {
       w = pw.Stack(children: [
         // Bingkai tepat di tepi stiker dan garis tengah: harus pas dengan kertas setelah dikalibrasi.
@@ -561,7 +598,7 @@ Future<Uint8List> pdfLabel(List<LabelBarcode> labels, KalibrasiLabel k, {bool te
         stiker(baris[c]),
       ],
     ]);
-    if (k.putar) w = pw.Transform.rotateBox(angle: 3.141592653589793, child: w);
+    if (k.putaran == 180) w = pw.Transform.rotateBox(angle: 3.141592653589793, child: w);
     doc.addPage(pw.Page(pageFormat: k.format, build: (_) => w));
   }
   return doc.save();
@@ -580,13 +617,14 @@ const labelContoh = LabelBarcode(
 Future<void> cetakLabel(List<LabelBarcode> labels) async {
   if (labels.every((l) => l.jumlah <= 0)) return;
   final k = await Perangkat.kalibrasiLabel();
-  await _cetak(await pdfLabel(labels, k), nama: 'Label barcode', format: k.format, printer: Perangkat.printerLabel());
+  await _cetak(await pdfLabel(labels, k),
+      nama: 'Label barcode', format: k.format, printer: Perangkat.printerLabel(), kertasDriver: true);
 }
 
 /// Cetak satu baris stiker tes (bingkai di tepi tiap stiker) untuk mengecek setingan.
 Future<void> cetakTesLabel(KalibrasiLabel k) async {
   await _cetak(await pdfLabel(const [labelContoh], k, tes: true),
-      nama: 'Tes label barcode', format: k.format, printer: Perangkat.printerLabel());
+      nama: 'Tes label barcode', format: k.format, printer: Perangkat.printerLabel(), kertasDriver: true);
 }
 
 /// Daftar nama printer Windows untuk dipilih.

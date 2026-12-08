@@ -170,7 +170,7 @@ func (h *Handler) isiMaster(ctx context.Context, def masterDef, body map[string]
 		v := get(col)
 		switch {
 		case v != "" && col == def.kode:
-			kode, err := h.cekKodeManual(ctx, def, storeID, id, v, panjang)
+			kode, err := h.cekKodeManual(ctx, def, storeID, id, v, panjang, utama)
 			if err != nil {
 				return nil, err
 			}
@@ -178,7 +178,7 @@ func (h *Handler) isiMaster(ctx context.Context, def masterDef, body map[string]
 		case v != "":
 			vals[i] = v
 		case col == def.kode:
-			kode, err := h.kodeUnik(ctx, def, storeID, id, kodeDasar(utama, panjang), nil)
+			kode, err := h.kodeUnik(ctx, def, storeID, id, utama, kodeDasarJenis(def.jenis, utama, panjang), nil)
 			if err != nil {
 				return nil, err
 			}
@@ -200,7 +200,7 @@ func (h *Handler) isiMaster(ctx context.Context, def masterDef, body map[string]
 
 // cekKodeManual: kode yang diketik user harus sepanjang aturan dan belum dipakai.
 // Kode lama yang tidak diubah dibiarkan walau panjangnya beda (dirapikan lewat "Samakan kode lama").
-func (h *Handler) cekKodeManual(ctx context.Context, def masterDef, storeID, id, v string, panjang int) (string, error) {
+func (h *Handler) cekKodeManual(ctx context.Context, def masterDef, storeID, id, v string, panjang int, nama string) (string, error) {
 	kode := strings.ToUpper(v)
 	if id != "" {
 		var lama string
@@ -212,6 +212,12 @@ func (h *Handler) cekKodeManual(ctx context.Context, def masterDef, storeID, id,
 	}
 	if r := bersih(kode); string(r) != kode || len(r) != panjang {
 		return "", api.BadRequest(fmt.Sprintf("Kode barcode %s harus %d huruf/angka", def.jenis, panjang))
+	}
+	if !kodeBolehJenis(def.jenis, nama, kode) {
+		if MerkAsli(nama) {
+			return "", api.BadRequest("Merk asli/original/ori/genuine: kode barcode harus diawali huruf G")
+		}
+		return "", api.BadRequest("Kode barcode diawali G khusus merk asli/original/ori/genuine; pakai huruf depan lain")
 	}
 	var ada int
 	if err := h.db.QueryRowContext(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE store_id = ? AND %s = ? AND id <> ?`,
@@ -226,7 +232,7 @@ func (h *Handler) cekKodeManual(ctx context.Context, def masterDef, storeID, id,
 
 // kodeUnik mencari variasi kode dasar (panjang tetap) yang belum dipakai. `terpakai` (opsional)
 // berisi kode yang sudah dipesan dalam proses yang sama dan belum tersimpan.
-func (h *Handler) kodeUnik(ctx context.Context, def masterDef, storeID, id, dasar string, terpakai map[string]bool) (string, error) {
+func (h *Handler) kodeUnik(ctx context.Context, def masterDef, storeID, id, nama, dasar string, terpakai map[string]bool) (string, error) {
 	for n := 0; ; n++ {
 		kode := dasar
 		if n > 0 {
@@ -235,7 +241,7 @@ func (h *Handler) kodeUnik(ctx context.Context, def masterDef, storeID, id, dasa
 				return "", api.Conflict("Kode barcode " + def.jenis + " sudah habis, tambah panjang kode di Setting Kode")
 			}
 		}
-		if terpakai[kode] {
+		if terpakai[kode] || !kodeBolehJenis(def.jenis, nama, kode) {
 			continue
 		}
 		var ada int

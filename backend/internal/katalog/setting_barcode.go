@@ -58,7 +58,23 @@ func (h *Handler) hitungKodeTidakPas(c *gin.Context, a AturanBarcode) (map[strin
 		}
 		out[j] = n
 	}
-	return out, nil
+	// Merk yang panjangnya sudah pas tetapi huruf G-nya salah (asli tanpa G, atau bukan asli diawali G).
+	rows, err := h.db.QueryContext(c, `SELECT nama, kode_barcode FROM merk WHERE store_id = ? AND CHAR_LENGTH(kode_barcode) = ?
+		AND REGEXP_LIKE(kode_barcode, '^[A-Z0-9]+$', 'c')`, api.KatalogID(c), a.Merk)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var nama, kode string
+		if err := rows.Scan(&nama, &kode); err != nil {
+			return nil, err
+		}
+		if !kodeMerkBoleh(nama, kode) {
+			out["merk"]++
+		}
+	}
+	return out, rows.Err()
 }
 
 // samakanKode membuat ulang kode barcode nama yang panjangnya belum sesuai aturan.
@@ -96,14 +112,14 @@ func (h *Handler) samakanKode(c *gin.Context) {
 		terpakai := map[string]bool{}
 		var ulang []baris
 		for _, b := range semua {
-			if string(bersih(b.kode)) == b.kode && len(b.kode) == n && !terpakai[b.kode] {
+			if string(bersih(b.kode)) == b.kode && len(b.kode) == n && !terpakai[b.kode] && kodeBolehJenis(j, b.nama, b.kode) {
 				terpakai[b.kode] = true
 			} else {
 				ulang = append(ulang, b)
 			}
 		}
 		for _, b := range ulang {
-			kode, err := kodeBebas(kodeDasar(b.nama, n), terpakai)
+			kode, err := kodeBebas(kodeDasarJenis(j, b.nama, n), func(k string) bool { return !terpakai[k] && kodeBolehJenis(j, b.nama, k) })
 			if err != nil {
 				api.Error(c, api.Conflict(fmt.Sprintf("Kode %s habis untuk panjang %d, tambah panjang kodenya", j, n)))
 				return
@@ -119,7 +135,7 @@ func (h *Handler) samakanKode(c *gin.Context) {
 	api.OK(c, gin.H{"diubah": diubah})
 }
 
-func kodeBebas(dasar string, terpakai map[string]bool) (string, error) {
+func kodeBebas(dasar string, bebas func(string) bool) (string, error) {
 	for i := 0; ; i++ {
 		kode := dasar
 		if i > 0 {
@@ -128,7 +144,7 @@ func kodeBebas(dasar string, terpakai map[string]bool) (string, error) {
 				return "", fmt.Errorf("habis")
 			}
 		}
-		if !terpakai[kode] {
+		if bebas(kode) {
 			return kode, nil
 		}
 	}

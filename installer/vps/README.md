@@ -59,7 +59,7 @@ Port **8080 dan 3306 jangan dibuka**.
 
 ```bash
 ssh-keygen -t ed25519 -N "" -f ~/.ssh/rakapos_deploy
-cat ~/.ssh/rakapos_deploy.pub
+cat ~/.ssh/rakapos_deploy.pub 
 ```
 
 Salin isinya ke **GitHub → repo RakaPos → Settings → Deploy keys → Add deploy key** (read-only). Lalu:
@@ -84,7 +84,7 @@ EOF
 
 Ganti `PASSWORD_DB`. `JWT_SECRET` tidak perlu diisi: dengan `ENV=production` server membuatnya acak dan
 menyimpannya ke `.env` saat pertama jalan.
-
+  
 ### 6. Service + deploy pertama
 
 ```bash
