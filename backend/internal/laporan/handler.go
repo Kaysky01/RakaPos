@@ -125,11 +125,15 @@ func (h *Handler) sumPerMetode(ctx context.Context, query string, args ...any) (
 
 // Rincian: isi popup "Tampilkan Secara Detail" (Laporan Pembukuan per Cash / TF / Bon).
 type Rincian struct {
-	Penjualan           Kanal `json:"penjualan"`
-	Retur               Kanal `json:"retur"`
-	Pendapatan          Kanal `json:"pendapatan"`
-	Modal               int64 `json:"modal"`
-	ModalRetur          int64 `json:"modal_retur"`
+	Penjualan  Kanal `json:"penjualan"`
+	Retur      Kanal `json:"retur"`
+	Pendapatan Kanal `json:"pendapatan"`
+	Modal      int64 `json:"modal"`
+	ModalRetur int64 `json:"modal_retur"`
+	// Bagian dari Retur/ModalRetur yang penjualannya di hari lain (bukan hari yang sama dengan returnya):
+	// di popup ditampilkan sebagai baris "Laba Barang Retur" = −(nilai − modal).
+	ReturBedaHari       Kanal `json:"retur_beda_hari"`
+	ModalReturBedaHari  int64 `json:"modal_retur_beda_hari"`
 	LabaKotor           int64 `json:"laba_kotor"`
 	PengeluaranHarian   Kanal `json:"pengeluaran_harian"`
 	PengeluaranKaryawan Kanal `json:"pengeluaran_karyawan"`
@@ -178,6 +182,16 @@ func (h *Handler) rincian(ctx context.Context, storeID string, dari, sampai time
 	}
 	if err := h.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(modal_total), 0) FROM retur_customer
 		WHERE store_id = ? AND created_at >= ? AND created_at < ?`, storeID, dari, sampai).Scan(&r.ModalRetur); err != nil {
+		return r, err
+	}
+	const bedaHari = `FROM retur_customer rc JOIN penjualan pj ON pj.id = rc.penjualan_id
+		WHERE rc.store_id = ? AND rc.created_at >= ? AND rc.created_at < ? AND DATE(pj.created_at) <> DATE(rc.created_at)`
+	if r.ReturBedaHari, err = h.sumPerMetode(ctx, `SELECT rc.metode, SUM(rc.total) `+bedaHari+` GROUP BY rc.metode`,
+		storeID, dari, sampai); err != nil {
+		return r, err
+	}
+	if err := h.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(rc.modal_total), 0) `+bedaHari, storeID, dari, sampai).
+		Scan(&r.ModalReturBedaHari); err != nil {
 		return r, err
 	}
 	if r.PengeluaranHarian, err = h.sumPerMetode(ctx, `SELECT metode, SUM(jumlah) FROM pengeluaran

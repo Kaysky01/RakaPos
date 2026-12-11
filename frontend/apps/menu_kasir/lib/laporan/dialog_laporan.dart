@@ -86,6 +86,10 @@ class RincianDialog extends StatelessWidget {
     final kas = Kanal.dari(r['pemasukan_kas']);
     final modal = nInt(r['modal']);
     final modalRetur = nInt(r['modal_retur']);
+    // Retur dari penjualan hari lain: tidak mengurangi Omset & Modal di bagian Laba Kotor, tapi tampil sebagai
+    // "Laba Barang Retur" = −(nilai retur − modalnya). Retur di hari yang sama langsung mengurangi Omset & Modal.
+    final returBeda = Kanal.dari(r['retur_beda_hari']);
+    final modalReturBeda = nInt(r['modal_retur_beda_hari']);
     final labaKotor = nInt(r['laba_kotor']);
 
     final baris = <_BarisRincian?>[
@@ -96,9 +100,15 @@ class RincianDialog extends StatelessWidget {
         _BarisRincian(null, 'Retur Penjualan', -retur.cash, -retur.transfer, _bukanNol(-retur.bon), -retur.total),
       _BarisRincian(null, 'Total', pdp.cash, pdp.transfer, pdp.bon, pdp.total, tebal: true),
       null,
-      // Laba Kotor = Omset (sesudah retur) − Modal Barang (modal terjual − modal barang retur yang masuk stok lagi).
-      _BarisRincian('Laba Kotor', 'Omset', pdp.cash, pdp.transfer, pdp.bon, pdp.total),
-      _BarisRincian(null, 'Modal Barang', null, null, null, -(modal - modalRetur)),
+      // Laba Kotor = Omset − Modal Barang − Laba Barang Retur (hanya retur beda hari).
+      _BarisRincian('Laba Kotor', 'Omset', pdp.cash + returBeda.cash, pdp.transfer + returBeda.transfer,
+          pdp.bon + returBeda.bon, pdp.total + returBeda.total),
+      _BarisRincian(null, 'Modal Barang', null, null, null, -(modal - (modalRetur - modalReturBeda))),
+      // Retur hari ini (penjualan hari yang sama): baris tampil bernilai 0, sudah masuk Omset & Modal.
+      // Retur dari penjualan hari lain: baris bernilai minus (nilai retur − modalnya).
+      if (retur.total - returBeda.total != 0) const _BarisRincian(null, 'Laba Barang Retur (hari ini)', null, null, null, 0),
+      if (returBeda.total != 0)
+        _BarisRincian(null, 'Laba Barang Retur (hari lain)', null, null, null, -(returBeda.total - modalReturBeda)),
       _BarisRincian(null, 'Total', null, null, null, labaKotor, tebal: true),
       null,
       _BarisRincian('Pengeluaran Operasional', 'Pengeluaran Harian', -harian.cash, -harian.transfer, null, -harian.total),
