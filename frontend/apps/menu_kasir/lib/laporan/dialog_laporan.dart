@@ -89,29 +89,32 @@ class RincianDialog extends StatelessWidget {
     final labaKotor = nInt(r['laba_kotor']);
 
     final baris = <_BarisRincian?>[
-      _BarisRincian('Pendapatan', 'Penjualan', jual.cash, jual.transfer, jual.bon, jual.total),
+      // Uang muka bon ikut Penjualan Lunas (cash); sisa bon = Penjualan Hutang.
+      _BarisRincian('Omset', 'Penjualan Lunas', jual.cash, jual.transfer, null, jual.cash + jual.transfer),
+      _BarisRincian(null, 'Penjualan Hutang', null, null, jual.bon, jual.bon),
       if (retur.total != 0)
         _BarisRincian(null, 'Retur Penjualan', -retur.cash, -retur.transfer, _bukanNol(-retur.bon), -retur.total),
-      _BarisRincian(null, 'Pendapatan', pdp.cash, pdp.transfer, pdp.bon, pdp.total, tebal: true),
+      _BarisRincian(null, 'Total', pdp.cash, pdp.transfer, pdp.bon, pdp.total, tebal: true),
       null,
-      _BarisRincian('Laba Kotor', 'Pendapatan', pdp.cash, pdp.transfer, pdp.bon, pdp.total),
+      // Rumus pemilik (PDF): Omset (sesudah retur) − Modal Barang − Laba Barang Retur (nilai retur − modalnya).
+      _BarisRincian('Laba Kotor', 'Omset', pdp.cash, pdp.transfer, pdp.bon, pdp.total),
       _BarisRincian(null, 'Modal Barang', null, null, null, -modal),
-      if (modalRetur != 0) _BarisRincian(null, 'Modal Barang Retur', null, null, null, modalRetur),
-      _BarisRincian(null, 'Laba Kotor', null, null, null, labaKotor, tebal: true),
+      if (retur.total != 0) _BarisRincian(null, 'Laba Barang Retur', null, null, null, -(retur.total - modalRetur)),
+      _BarisRincian(null, 'Total', null, null, null, labaKotor, tebal: true),
       null,
       _BarisRincian('Pengeluaran Operasional', 'Pengeluaran Harian', -harian.cash, -harian.transfer, null, -harian.total),
       _BarisRincian(null, 'Pengeluaran Karyawan', -kary.cash, -kary.transfer, null, -kary.total),
-      _BarisRincian(null, 'Pengeluaran', -keluar.cash, -keluar.transfer, null, -keluar.total, tebal: true),
+      _BarisRincian(null, 'Total', -keluar.cash, -keluar.transfer, null, -keluar.total, tebal: true),
       null,
       _BarisRincian('Laba Bersih', 'Laba Kotor', null, null, null, labaKotor),
       _BarisRincian(null, 'Pengeluaran Operasional', -keluar.cash, -keluar.transfer, null, -keluar.total),
-      _BarisRincian(null, 'Laba Bersih', null, null, null, nInt(r['laba_bersih']), tebal: true),
+      _BarisRincian(null, 'Total', null, null, null, nInt(r['laba_bersih']), tebal: true),
       null,
-      _BarisRincian('Pemasukan Kas', 'Pendapatan', pdp.cash, pdp.transfer, null, pdp.cash + pdp.transfer),
+      _BarisRincian('Pemasukan Kas', 'Penjualan Lunas', pdp.cash, pdp.transfer, null, pdp.cash + pdp.transfer),
       if (bayarBon.total != 0)
         _BarisRincian(null, 'Pembayaran Bon', bayarBon.cash, bayarBon.transfer, null, bayarBon.total),
       _BarisRincian(null, 'Pengeluaran Operasional', -keluar.cash, -keluar.transfer, null, -keluar.total),
-      _BarisRincian(null, 'Pemasukan Kas', kas.cash, kas.transfer, null, kas.total, tebal: true),
+      _BarisRincian(null, 'Total', kas.cash, kas.transfer, null, kas.total, tebal: true),
     ];
 
     const lebarKolom = {
@@ -346,6 +349,7 @@ class _RiwayatPenarikanDialogState extends ConsumerState<RiwayatPenarikanDialog>
                     shrinkWrap: true,
                     kosong: 'Belum ada penarikan saldo',
                     kolom: const [
+                      Kolom('Kategori', flex: 4),
                       Kolom('Jumlah', flex: 3, align: TextAlign.right),
                       Kolom('Tanggal waktu', flex: 3),
                       Kolom('Ke atas nama', flex: 3),
@@ -356,6 +360,7 @@ class _RiwayatPenarikanDialogState extends ConsumerState<RiwayatPenarikanDialog>
                     ],
                     rows: list,
                     sel: (p, _) => [
+                      Sel(kategoriPenarikan(p)),
                       selAngka(rupiah(nInt(p['jumlah'])), tebal: true),
                       Sel(waktu(p['waktu'])),
                       Sel('${p['atas_nama']}'),
@@ -364,7 +369,10 @@ class _RiwayatPenarikanDialogState extends ConsumerState<RiwayatPenarikanDialog>
                       p['status'] == 'diterima'
                           ? Sel('Diterima ${p['penerima'] ?? ''}', warna: AppColors.success)
                           : const Sel('Menunggu konfirmasi', warna: Color(0xFFB45309)),
-                      TombolHapus(onTap: () => _hapus(p)),
+                      // Kiriman ke toko pusat yang sudah diterima sudah masuk kas pusat: tidak bisa dihapus.
+                      p['tujuan'] == 'toko' && p['status'] == 'diterima'
+                          ? const SizedBox.shrink()
+                          : TombolHapus(onTap: () => _hapus(p)),
                     ],
                   ),
                 ),

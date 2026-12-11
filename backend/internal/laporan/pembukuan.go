@@ -3,6 +3,7 @@ package laporan
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -353,12 +354,20 @@ func (h *Handler) tx(ctx context.Context, fn func(*sql.Tx) error) error {
 
 // ---- Penarikan saldo: Pembukuan mengirim, Laporan mengonfirmasi penerimaan ----
 
+// ke_store_id NULL = ke pemilik (dikonfirmasi toko pengirim); terisi = ke toko pusat (dikonfirmasi toko pusat,
+// lalu jumlahnya masuk kas toko pusat).
 const penarikanSQL = `
-	SELECT p.id, p.jumlah, p.metode, p.rekening, p.atas_nama, p.status, u.nama, p.created_at, t.nama, p.diterima_at
+	SELECT p.id, p.jumlah, p.metode, p.rekening, p.atas_nama, p.status, u.nama, p.created_at, t.nama, p.diterima_at,
+	       p.ke_store_id, ke.nama, asal.nama
 	FROM penarikan_saldo p
 	JOIN users u ON u.id = p.user_id
+	JOIN stores asal ON asal.id = p.store_id
+	LEFT JOIN stores ke ON ke.id = p.ke_store_id
 	LEFT JOIN users t ON t.id = p.diterima_oleh
-	WHERE p.store_id = ? `
+	WHERE `
+
+// Penarikan yang dikirim toko ini (parameter: store).
+const penarikanKeluar = `p.store_id = ? `
 
 func (h *Handler) scanPenarikan(ctx context.Context, where string, args ...any) ([]gin.H, error) {
 	rows, err := h.db.QueryContext(ctx, penarikanSQL+where, args...)
@@ -370,11 +379,17 @@ func (h *Handler) scanPenarikan(ctx context.Context, where string, args ...any) 
 	for rows.Next() {
 		var id, metode, atasNama, status, kasir string
 		var jumlah int64
-		var rekening, penerima sql.NullString
+		var rekening, penerima, keID, keNama sql.NullString
+		var asalNama string
 		var waktu time.Time
 		var diterima sql.NullTime
-		if err := rows.Scan(&id, &jumlah, &metode, &rekening, &atasNama, &status, &kasir, &waktu, &penerima, &diterima); err != nil {
+		if err := rows.Scan(&id, &jumlah, &metode, &rekening, &atasNama, &status, &kasir, &waktu, &penerima, &diterima,
+			&keID, &keNama, &asalNama); err != nil {
 			return nil, err
+		}
+		tujuan := "pemilik"
+		if keID.Valid {
+			tujuan = "toko"
 		}
 		var diterimaAt any
 		if diterima.Valid {
@@ -382,17 +397,21 @@ func (h *Handler) scanPenarikan(ctx context.Context, where string, args ...any) 
 		}
 		out = append(out, gin.H{"id": id, "jumlah": jumlah, "metode": metode, "rekening": ns(rekening), "atas_nama": atasNama,
 			"status": status, "kasir": kasir, "waktu": waktu.Format(time.RFC3339), "penerima": ns(penerima),
-			"diterima_at": diterimaAt})
+			"diterima_at": diterimaAt, "tujuan": tujuan, "ke_store_id": ns(keID), "ke_toko": ns(keNama),
+			"asal_toko": asalNama})
 	}
 	return out, rows.Err()
 }
 
+// penarikanMenunggu: yang harus dikonfirmasi toko ini — kiriman ke pemilik dari toko ini sendiri, atau kiriman
+// saldo dari toko lain ke toko ini.
 func (h *Handler) penarikanMenunggu(ctx context.Context, storeID string) ([]gin.H, error) {
-	return h.scanPenarikan(ctx, `AND p.status = 'menunggu' ORDER BY p.created_at`, storeID)
+	return h.scanPenarikan(ctx, `p.status = 'menunggu' AND ((p.store_id = ? AND p.ke_store_id IS NULL) OR p.ke_store_id = ?)
+		ORDER BY p.created_at`, storeID, storeID)
 }
 
 func (h *Handler) riwayatPenarikan(c *gin.Context) {
-	list, err := h.scanPenarikan(c, `ORDER BY p.created_at DESC LIMIT 200`, api.StoreID(c))
+	list, err := h.scanPenarikan(c, penarikanKeluar+`ORDER BY p.created_at DESC LIMIT 200`, api.StoreID(c))
 	if err != nil {
 		api.Error(c, err)
 		return
@@ -407,8 +426,34 @@ func (h *Handler) kirimSaldo(c *gin.Context) {
 		Metode   string `json:"metode"`
 		Rekening string `json:"rekening"`
 		AtasNama string `json:"atas_nama"`
+		Tujuan   string `json:"tujuan"` // "pemilik" (bawaan) atau "pusat"
 	}
 	if !api.Bind(c, &b) {
+		return
+	}
+	// Ke toko pusat: hanya dari toko cabang, tujuan = pusat regionalnya; nama penerima bawaan = nama toko pusat.
+	var keToko any
+	if b.Tujuan == "pusat" {
+		if api.TipeToko(c) != "cabang" {
+			api.Error(c, api.BadRequest("Kirim saldo ke toko pusat hanya dari toko cabang"))
+			return
+		}
+		var pusatID, pusatNama string
+		err := h.db.QueryRowContext(c, `SELECT id, nama FROM stores WHERE tipe = 'pusat' AND id IN (`+api.TokoKelompokSQL+`)
+			ORDER BY created_at LIMIT 1`, api.KatalogID(c)).Scan(&pusatID, &pusatNama)
+		if errors.Is(err, sql.ErrNoRows) {
+			api.Error(c, api.BadRequest("Toko pusat regional ini tidak ditemukan"))
+			return
+		} else if err != nil {
+			api.Error(c, err)
+			return
+		}
+		keToko = pusatID
+		if strings.TrimSpace(b.AtasNama) == "" {
+			b.AtasNama = pusatNama
+		}
+	} else if b.Tujuan != "" && b.Tujuan != "pemilik" {
+		api.Error(c, api.BadRequest("Tujuan harus pemilik atau pusat"))
 		return
 	}
 	if err := metodeKas(b.Metode); err != nil {
@@ -453,8 +498,8 @@ func (h *Handler) kirimSaldo(c *gin.Context) {
 		if rekening != "" {
 			rek = rekening
 		}
-		_, err = tx.ExecContext(c, `INSERT INTO penarikan_saldo (id, store_id, jumlah, metode, rekening, atas_nama, user_id)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`, id, storeID, b.Jumlah, b.Metode, rek, atasNama, api.UserID(c))
+		_, err = tx.ExecContext(c, `INSERT INTO penarikan_saldo (id, store_id, jumlah, metode, rekening, atas_nama, ke_store_id, user_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, storeID, b.Jumlah, b.Metode, rek, atasNama, keToko, api.UserID(c))
 		return err
 	})
 	if err != nil {
@@ -466,7 +511,8 @@ func (h *Handler) kirimSaldo(c *gin.Context) {
 
 func (h *Handler) terimaPenarikan(c *gin.Context) {
 	res, err := h.db.ExecContext(c, `UPDATE penarikan_saldo SET status = 'diterima', diterima_oleh = ?, diterima_at = NOW()
-		WHERE id = ? AND store_id = ? AND status = 'menunggu'`, api.UserID(c), c.Param("id"), api.StoreID(c))
+		WHERE id = ? AND status = 'menunggu' AND ((store_id = ? AND ke_store_id IS NULL) OR ke_store_id = ?)`,
+		api.UserID(c), c.Param("id"), api.StoreID(c), api.StoreID(c))
 	if err != nil {
 		api.Error(c, err)
 		return
@@ -479,7 +525,16 @@ func (h *Handler) terimaPenarikan(c *gin.Context) {
 }
 
 // hapusPenarikan: membatalkan catatan penarikan; saldo kas kembali seperti sebelum dikirim.
+// Kiriman ke toko pusat yang sudah diterima tidak bisa dihapus (sudah masuk kas toko pusat).
 func (h *Handler) hapusPenarikan(c *gin.Context) {
+	var keToko sql.NullString
+	var status string
+	err := h.db.QueryRowContext(c, `SELECT ke_store_id, status FROM penarikan_saldo WHERE id = ? AND store_id = ?`,
+		c.Param("id"), api.StoreID(c)).Scan(&keToko, &status)
+	if err == nil && keToko.Valid && status == "diterima" {
+		api.Error(c, api.BadRequest("Kiriman saldo ini sudah diterima toko pusat, tidak bisa dihapus"))
+		return
+	}
 	res, err := h.db.ExecContext(c, `DELETE FROM penarikan_saldo WHERE id = ? AND store_id = ?`, c.Param("id"), api.StoreID(c))
 	if err != nil {
 		api.Error(c, err)

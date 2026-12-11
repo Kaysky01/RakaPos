@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../antar_toko/antar_toko_screen.dart';
 import '../customer/daftar_customer_dialog.dart';
+import '../order/nota_sales_screen.dart' show bukaDetailNotaSales;
 import '../providers/auth_provider.dart';
 import '../theme/app_theme.dart';
 import '../util/format.dart';
@@ -41,8 +42,9 @@ class _LaporanScreenState extends ConsumerState<LaporanScreen> {
     return DateTimeRange(start: DateTime(now.year, now.month - 1), end: DateTime(now.year, now.month, 0));
   }
 
-  String get _labelPeriode =>
-      _rentang.start == _rentang.end ? tanggal(_rentang.start) : '${tanggal(_rentang.start)} – ${tanggal(_rentang.end)}';
+  String get _labelPeriode => _rentang.start == _rentang.end
+      ? tanggal(_rentang.start)
+      : '${tanggal(_rentang.start)} – ${tanggal(_rentang.end)}';
 
   @override
   void initState() {
@@ -91,10 +93,14 @@ class _LaporanScreenState extends ConsumerState<LaporanScreen> {
 
   Future<void> _terima(Map<String, dynamic> p) async {
     final rek = p['metode'] == 'transfer' ? 'transfer ke ${p['rekening'] ?? '-'}' : 'cash';
+    final dariToko = p['tujuan'] == 'toko';
     final ok = await konfirmasi(
       context,
       judul: 'Saldo ${rupiah(nInt(p['jumlah']))} sudah diterima?',
-      pesan: 'Dikirim ${p['kasir']} pada ${waktu(p['waktu'])}, $rek atas nama ${p['atas_nama']}.',
+      pesan: dariToko
+          ? 'Kiriman dari toko ${p['asal_toko']} oleh ${p['kasir']} pada ${waktu(p['waktu'])}, $rek. '
+              'Setelah dikonfirmasi, jumlah ini masuk kas toko ini.'
+          : 'Dikirim ${p['kasir']} pada ${waktu(p['waktu'])}, $rek atas nama ${p['atas_nama']}.',
       ya: 'Ya, Sudah Diterima',
     );
     if (!ok) return;
@@ -198,31 +204,52 @@ class _LaporanScreenState extends ConsumerState<LaporanScreen> {
       children: [
         for (final p in menunggu) ...[
           Notifikasi(
-            teks: 'Konfirmasi penerimaan penarikan saldo ${rupiah(nInt(p['jumlah']))} '
-                '(${p['metode'] == 'transfer' ? 'transfer' : 'cash'}, atas nama ${p['atas_nama']}, dikirim ${p['kasir']} '
-                '${waktu(p['waktu'])})',
+            teks: p['tujuan'] == 'toko'
+                ? 'Konfirmasi kiriman saldo ${rupiah(nInt(p['jumlah']))} dari toko ${p['asal_toko']} '
+                    '(${p['metode'] == 'transfer' ? 'transfer' : 'cash'}, dikirim ${p['kasir']} ${waktu(p['waktu'])})'
+                : 'Konfirmasi penerimaan penarikan saldo ${rupiah(nInt(p['jumlah']))} '
+                    '(${p['metode'] == 'transfer' ? 'transfer' : 'cash'}, atas nama ${p['atas_nama']}, dikirim ${p['kasir']} '
+                    '${waktu(p['waktu'])})',
             labelAksi: 'Konfirmasi Diterima',
             onAksi: () => _terima(p),
           ),
           const SizedBox(height: 10),
         ],
-        _ringkasan(r),
-        const SizedBox(height: 16),
-        _grafik(d),
-        const SizedBox(height: 22),
-        _pengeluaran(d, r),
-        const SizedBox(height: 22),
-        _retur(d),
-        const SizedBox(height: 22),
-        _produkTerjual(d),
-        const SizedBox(height: 22),
-        _bayarSales(d),
-        _jualCabang(d),
+        // Dua kelompok berwarna beda supaya mudah dibedakan: Pembukuan (sampai Produk Terjual) dan Kas (sampai
+        // Penjualan ke Toko Cabang).
+        _Kelompok(
+          judul: 'Laporan Pembukuan',
+          ikon: Icons.menu_book_outlined,
+          warna: const Color(0xFF2563EB),
+          latar: const Color(0xFFEFF5FF),
+          children: [
+            _ringkasan(r, daftar(d['retur'])),
+            const SizedBox(height: 16),
+            _grafik(d),
+            const SizedBox(height: 22),
+            _pengeluaran(d, r),
+            const SizedBox(height: 22),
+            _retur(d),
+            const SizedBox(height: 22),
+            _produkTerjual(d),
+          ],
+        ),
+        const SizedBox(height: 24),
+        _Kelompok(
+          judul: 'Laporan KAS',
+          ikon: Icons.account_balance_wallet_outlined,
+          warna: const Color(0xFF059669),
+          latar: const Color(0xFFECFDF5),
+          children: [
+            _laporanKas(d),
+            _jualCabang(d),
+          ],
+        ),
       ],
     );
   }
 
-  Widget _ringkasan(Map<String, dynamic> r) {
+  Widget _ringkasan(Map<String, dynamic> r, List<Map<String, dynamic>> listRetur) {
     final pendapatan = Kanal.dari(r['pendapatan']).total;
     final pengeluaran = Kanal.dari(r['pengeluaran']).total;
     final kas = Kanal.dari(r['pemasukan_kas']).total;
@@ -239,7 +266,7 @@ class _LaporanScreenState extends ConsumerState<LaporanScreen> {
             child: KartuAngka(
               judul: 'Laporan Pembukuan',
               isi: [
-                BarisAngka('Pendapatan', rupiahTanda(pendapatan)),
+                BarisAngka('Omset', rupiahTanda(pendapatan)),
                 BarisAngka('Laba Kotor', rupiahTanda(labaKotor), warna: merah(labaKotor)),
                 BarisAngka('Pengeluaran', rupiahTanda(pengeluaran)),
                 BarisAngka('Laba Bersih', rupiahTanda(labaBersih), tebal: true, warna: merah(labaBersih)),
@@ -272,7 +299,10 @@ class _LaporanScreenState extends ConsumerState<LaporanScreen> {
                   ]),
                 ),
                 const SizedBox(height: 12),
-                KartuAngka(judul: 'Retur Barang', isi: [BarisAngka('Nilai retur', rupiah(retur))]),
+                KartuAngka(judul: 'Retur Barang', isi: [
+                  BarisAngka('Nilai retur', rupiah(retur)),
+                  BarisAngka('Jumlah barang', angka(listRetur.fold<int>(0, (a, x) => a + nInt(x['jumlah'])))),
+                ]),
               ],
             ),
           ),
@@ -421,7 +451,8 @@ class _LaporanScreenState extends ConsumerState<LaporanScreen> {
       children: [
         JudulSeksi(
           'Produk Terjual',
-          aksi: Text('${angka(semua.length)} jenis', style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
+          aksi:
+              Text('${angka(semua.length)} jenis', style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
         ),
         Panel(
           child: Column(
@@ -449,8 +480,7 @@ class _LaporanScreenState extends ConsumerState<LaporanScreen> {
                     selAngka(angka(nInt(x['jumlah']))),
                     selAngka(rupiah(nInt(x['total']))),
                     selAngka(rupiah(nInt(x['nilai_pasaran']))),
-                    selAngka('${rupiahTanda(u)}  (${persenTeks(x['persen'])})',
-                        warna: u < 0 ? AppColors.error : null),
+                    selAngka('${rupiahTanda(u)}  (${persenTeks(x['persen'])})', warna: u < 0 ? AppColors.error : null),
                   ];
                 },
               ),
@@ -460,7 +490,8 @@ class _LaporanScreenState extends ConsumerState<LaporanScreen> {
                   children: [
                     const Text('Total', style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
                     const SizedBox(width: 12),
-                    Text('${angka(jumlah('jumlah'))} item  ·  ${rupiah(total)}  ·  untung ${rupiahTanda(untung)} '
+                    Text(
+                        '${angka(jumlah('jumlah'))} item  ·  ${rupiah(total)}  ·  untung ${rupiahTanda(untung)} '
                         '(${persenTeks(total == 0 ? 0 : untung * 100 / total)})',
                         style: angkaStyle.copyWith(fontSize: 13.5, fontWeight: FontWeight.w600)),
                     const Spacer(),
@@ -485,54 +516,169 @@ class _LaporanScreenState extends ConsumerState<LaporanScreen> {
     );
   }
 
-  /// PDF hal. 9: barang pusat yang dikirim ke toko cabang (modal + laba). Terpisah, tidak masuk omset/kas.
+  /// Laporan Antar Toko (berlaku untuk semua toko): Pengiriman Barang (dari toko ini) dan Penerimaan Barang (dari toko
+  /// lain). Hanya laporan, tidak masuk omset & kas. Klik baris untuk detail barang.
   Widget _jualCabang(Map<String, dynamic> d) {
-    final list = daftar(d['penjualan_cabang']);
-    if (list.isEmpty) return const SizedBox.shrink();
-    int jml(String k) => list.fold<int>(0, (a, x) => a + nInt(x[k]));
-    final modal = jml('modal'), laba = jml('laba');
-    String persen(num p) => '${p.toStringAsFixed(p == p.roundToDouble() ? 0 : 1)}%';
+    const sub = TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.textSecondary);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const JudulSeksi('Laporan Penjualan ke Toko Cabang'),
-        const Text(
-          'Barang yang dikirim ke cabang (modal + laba). Terpisah dari omset & kas. Klik baris untuk detail barang.',
-          style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+        const JudulSeksi('Laporan Antar Toko'),
+        const Text('Pengiriman Barang', style: sub),
+        const SizedBox(height: 6),
+        _tabelAntarToko(daftar(d['penjualan_cabang']), masuk: false),
+        const SizedBox(height: 18),
+        const Text('Penerimaan Barang', style: sub),
+        const SizedBox(height: 6),
+        _tabelAntarToko(daftar(d['penerimaan_toko']), masuk: true),
+      ],
+    );
+  }
+
+  Widget _tabelAntarToko(List<Map<String, dynamic>> list, {required bool masuk}) {
+    int jml(String k) => list.fold<int>(0, (a, x) => a + nInt(x[k]));
+    String persen(num p) => '${p.toStringAsFixed(p == p.roundToDouble() ? 0 : 1)}%';
+    String isi(Object? v) => '${v ?? ''}'.isEmpty ? '-' : '$v';
+    return TabelTotal<Map<String, dynamic>>(
+      kolom: [
+        Kolom(masuk ? 'Dari toko' : 'Ke toko', flex: 3),
+        const Kolom('Jumlah koli', flex: 2, align: TextAlign.center),
+        const Kolom('Jumlah barang', flex: 2, align: TextAlign.center),
+        if (!masuk) ...const [
+          Kolom('Modal', flex: 2, align: TextAlign.right),
+          Kolom('Laba', flex: 2, align: TextAlign.right),
+        ],
+        const Kolom('Total', flex: 2, align: TextAlign.right),
+        const Kolom('Staf pengirim', flex: 2),
+        const Kolom('Kurir', flex: 2),
+        const Kolom('Staf penerima', flex: 2),
+        const Kolom('Tanggal / waktu', flex: 2),
+      ],
+      rows: list,
+      kosong: masuk ? 'Tidak ada penerimaan barang pada tanggal ini' : 'Tidak ada pengiriman barang pada tanggal ini',
+      total: masuk
+          ? '${angka(jml('jumlah_barang'))} barang  ·  ${rupiah(jml('total'))}'
+          : '${angka(jml('jumlah_barang'))} barang  ·  modal ${rupiah(jml('modal'))}  ·  laba ${rupiah(jml('laba'))}  ·  '
+              '${rupiah(jml('total'))}',
+      onTapRow: (x) async {
+        if (await bukaDetailKirim(context, '${x['id']}')) _muat();
+      },
+      sel: (x, _) => [
+        Sel('${x['ke']}${x['status'] == 'dikirim' ? ' (belum diterima)' : ''}'),
+        Sel(x['koli'] == null ? '-' : '${x['koli']} koli'),
+        Sel('${angka(nInt(x['jumlah_barang']))} pcs'),
+        if (!masuk) ...[
+          selAngka(rupiah(nInt(x['modal']))),
+          selAngka('${rupiah(nInt(x['laba']))} (${persen(x['persen'] as num? ?? 0)})'),
+        ],
+        selAngka(rupiah(nInt(x['total']))),
+        Sel(isi(x['staf_gudang'])),
+        Sel(isi(x['kurir'])),
+        Sel(isi(x['staf_cabang'])),
+        Sel(waktu(x['waktu'])),
+      ],
+    );
+  }
+
+  /// Laporan KAS (PDF LAPORAN): saldo awal → pemasukan → pengeluaran → saldo akhir per Cash / Rekening untuk
+  /// rentang terpilih, rincian per kategori, pembayaran nota sales (klik = detail barang), dan penarikan saldo.
+  Widget _laporanKas(Map<String, dynamic> d) {
+    final kas = d['kas'] as Map<String, dynamic>? ?? const {};
+    const sub = TextStyle(fontSize: 13, color: AppColors.textSecondary);
+    Widget kotak(String judul, Object? v, {bool keluar = false}) {
+      final k = Kanal.dari(v);
+      String f(int n) => keluar ? rupiah(n) : rupiahTanda(n);
+      Color? merah(int n) => !keluar && n < 0 ? AppColors.error : null;
+      return Expanded(
+        child: KartuAngka(judul: judul, isi: [
+          BarisAngka('Cash', f(k.cash), warna: merah(k.cash)),
+          BarisAngka('Rekening', f(k.transfer), warna: merah(k.transfer)),
+          const Divider(height: 12),
+          BarisAngka('Total', f(k.total), tebal: true, warna: merah(k.total)),
+        ]),
+      );
+    }
+
+    Widget rekap(List<Map<String, dynamic>> rows, String kosong, Object? total) => TabelTotal<Map<String, dynamic>>(
+          kolom: const [
+            Kolom('Kategori', flex: 4),
+            Kolom('Cash', flex: 3, align: TextAlign.right),
+            Kolom('Rekening', flex: 3, align: TextAlign.right),
+            Kolom('Total', flex: 3, align: TextAlign.right),
+            Kolom('Tanggal & waktu', flex: 3),
+          ],
+          rows: rows,
+          kosong: kosong,
+          total: rupiah(Kanal.dari(total).total),
+          sel: (x, _) => [
+            Sel('${x['kategori']}'),
+            selAngka(rupiah(nInt(x['cash']))),
+            selAngka(rupiah(nInt(x['transfer']))),
+            selAngka(rupiah(nInt(x['total']))),
+            Sel(x['waktu'] == null ? '' : waktu(x['waktu'])),
+          ],
+        );
+
+    final penarikan = daftar(kas['penarikan']);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              kotak('Saldo Awal', kas['saldo_awal']),
+              const SizedBox(width: 12),
+              kotak('Pemasukan', kas['pemasukan'], keluar: true),
+              const SizedBox(width: 12),
+              kotak('Pengeluaran', kas['pengeluaran'], keluar: true),
+              const SizedBox(width: 12),
+              kotak('Saldo Akhir', kas['saldo_akhir']),
+            ],
+          ),
         ),
+        const SizedBox(height: 6),
+        const Text('Saldo awal = saldo sebelum tanggal awal; saldo akhir = saldo di akhir tanggal terpilih.',
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+        const SizedBox(height: 14),
+        const Text('Pemasukan Kas', style: sub),
+        const SizedBox(height: 6),
+        rekap(daftar(kas['masuk']), 'Tidak ada pemasukan kas', kas['pemasukan']),
+        const SizedBox(height: 14),
+        const Text('Pengeluaran Kas', style: sub),
+        const SizedBox(height: 6),
+        rekap(daftar(kas['keluar']), 'Tidak ada pengeluaran kas', kas['pengeluaran']),
+        const SizedBox(height: 14),
+        _bayarSales(d),
+        const SizedBox(height: 14),
+        const Text('Penarikan Saldo', style: sub),
         const SizedBox(height: 6),
         TabelTotal<Map<String, dynamic>>(
           kolom: const [
-            Kolom('Ket', flex: 3),
-            Kolom('Koli', flex: 1, align: TextAlign.center),
-            Kolom('Jumlah barang', flex: 2, align: TextAlign.center),
-            Kolom('Modal', flex: 2, align: TextAlign.right),
-            Kolom('Laba', flex: 2, align: TextAlign.right),
-            Kolom('Total', flex: 2, align: TextAlign.right),
-            Kolom('Staf gudang', flex: 2),
-            Kolom('Kurir', flex: 2),
-            Kolom('Staf cabang', flex: 2),
-            Kolom('Tanggal / waktu', flex: 2),
+            Kolom('Kategori', flex: 3),
+            Kolom('Jumlah', flex: 2, align: TextAlign.right),
+            Kolom('Tanggal & waktu', flex: 2),
+            Kolom('Ke atas nama', flex: 3),
+            Kolom('Pembayaran', flex: 3),
+            Kolom('Kasir', flex: 2),
+            Kolom('Status', flex: 2),
           ],
-          rows: list,
-          total: 'modal ${rupiah(modal)}  ·  laba ${rupiah(laba)}'
-              '${modal > 0 ? ' (${persen(laba * 100 / modal)})' : ''}  ·  ${rupiah(jml('total'))}',
-          onTapRow: (x) async {
-            if (await bukaDetailKirim(context, '${x['id']}')) _muat();
-          },
-          sel: (x, _) => [
-            Sel('${x['ke']} · ${x['no_kirim']}${x['status'] == 'dikirim' ? ' (belum diterima)' : ''}'),
-            Sel(x['koli'] == null ? '-' : '${x['koli']}'),
-            Sel(angka(nInt(x['jumlah_barang']))),
-            selAngka(rupiah(nInt(x['modal']))),
-            selAngka('${rupiah(nInt(x['laba']))} (${persen(x['persen'] as num? ?? 0)})'),
-            selAngka(rupiah(nInt(x['total']))),
-            Sel('${x['staf_gudang'] ?? ''}'.isEmpty ? '-' : '${x['staf_gudang']}'),
-            Sel('${x['kurir'] ?? ''}'.isEmpty ? '-' : '${x['kurir']}'),
-            Sel('${x['staf_cabang'] ?? ''}'.isEmpty ? '-' : '${x['staf_cabang']}'),
-            Sel(waktu(x['waktu'])),
+          rows: penarikan,
+          kosong: 'Tidak ada penarikan saldo',
+          total: rupiah(penarikan.fold<int>(0, (a, x) => a + nInt(x['jumlah']))),
+          sel: (p, _) => [
+            Sel(kategoriPenarikan(p)),
+            selAngka(rupiah(nInt(p['jumlah']))),
+            Sel(waktu(p['waktu'])),
+            Sel('${p['atas_nama']}'),
+            Sel(p['metode'] == 'transfer' ? 'Transfer (${p['rekening'] ?? '-'})' : 'Cash'),
+            Sel('${p['kasir']}'),
+            p['status'] == 'diterima'
+                ? Sel('Diterima${p['penerima'] == null ? '' : ' (${p['penerima']})'}')
+                : const Sel('Menunggu konfirmasi', warna: Color(0xFFB45309)),
           ],
         ),
+        const SizedBox(height: 22),
       ],
     );
   }
@@ -543,10 +689,15 @@ class _LaporanScreenState extends ConsumerState<LaporanScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const JudulSeksi('Laporan Kas  ·  Pengeluaran Kas'),
-        const Text('Pembayaran Nota Sales', style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+        const Text('Pembayaran Nota Sales  (klik baris untuk melihat daftar barang di nota)',
+            style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
         const SizedBox(height: 6),
         TabelTotal<Map<String, dynamic>>(
+          onTapRow: (x) {
+            if (x['nota_id'] != null) {
+              bukaDetailNotaSales(context, ref.read(apiServiceProvider), '${x['nota_id']}', bolehCetak: false);
+            }
+          },
           kolom: const [
             Kolom('Sales', flex: 3),
             Kolom('Jumlah bayar', flex: 2, align: TextAlign.right),
@@ -570,6 +721,55 @@ class _LaporanScreenState extends ConsumerState<LaporanScreen> {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// Kotak kelompok laporan: garis kiri + judul berwarna dan latar lembut (isi tabel tetap putih).
+class _Kelompok extends StatelessWidget {
+  final String judul;
+  final IconData ikon;
+  final Color warna;
+  final Color latar;
+  final List<Widget> children;
+
+  const _Kelompok({
+    required this.judul,
+    required this.ikon,
+    required this.warna,
+    required this.latar,
+    required this.children,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: latar,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: warna.withValues(alpha: 0.35)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            color: warna,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Row(
+              children: [
+                Icon(ikon, size: 18, color: Colors.white),
+                const SizedBox(width: 8),
+                Text(judul, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.white)),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+          ),
+        ],
+      ),
     );
   }
 }

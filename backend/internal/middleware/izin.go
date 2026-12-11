@@ -156,7 +156,7 @@ var izinRoute = map[string][]string{
 	// Antar Toko (kirim pusat -> cabang, terima di cabang). Daftar cabang tujuan juga dipakai Order Produk.
 	"GET /api/v1/antar-toko/tujuan":                {pAt, pOd},
 	"GET /api/v1/antar-toko":                       {pAt},
-	"GET /api/v1/antar-toko/:id":                   {pAt},
+	"GET /api/v1/antar-toko/:id":                   {pAt, pLp}, // Laporan: klik baris pengiriman/penerimaan → detail barang
 	"POST /api/v1/antar-toko":                      {pAt},
 	"POST /api/v1/antar-toko/:id/terima":           {pAt},
 	"POST /api/v1/antar-toko/:id/batal":            {pAt},
@@ -182,7 +182,7 @@ var izinRoute = map[string][]string{
 
 	// Nota Sales
 	"GET /api/v1/nota-sales":            {pNs},
-	"GET /api/v1/nota-sales/:id":        {pNs, pKs},
+	"GET /api/v1/nota-sales/:id":        {pNs, pKs, pLp}, // Laporan KAS: klik pembayaran nota sales → detail barang
 	"POST /api/v1/nota-sales/:id/bayar": {pNs, pKs},
 
 	// Karyawan

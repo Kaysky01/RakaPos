@@ -45,7 +45,8 @@ class _NotaSalesScreenState extends ConsumerState<NotaSalesScreen> {
       _error = null;
     });
     try {
-      final d = await _api.get('/nota-sales', query: {'status': _lunas ? 'lunas' : 'hutang', 'q': _q}) as Map<String, dynamic>;
+      final d = await _api.get('/nota-sales', query: {'status': _lunas ? 'lunas' : 'hutang', 'q': _q})
+          as Map<String, dynamic>;
       if (mounted) {
         setState(() {
           _nota = (d['nota'] as List).cast<Map<String, dynamic>>();
@@ -64,7 +65,7 @@ class _NotaSalesScreenState extends ConsumerState<NotaSalesScreen> {
   }
 
   Future<void> _buka(Map<String, dynamic> n) async {
-    await showDialog<void>(context: context, builder: (_) => _DialogDetail(api: _api, id: n['id'] as String));
+    await bukaDetailNotaSales(context, _api, n['id'] as String);
   }
 
   Future<void> _bayar(Map<String, dynamic> n) async {
@@ -88,8 +89,16 @@ class _NotaSalesScreenState extends ConsumerState<NotaSalesScreen> {
         header: ['Sales', 'No Nota', 'Tanggal Order', 'Tanggal Masuk', 'Jatuh Tempo', 'Total', 'Sisa', 'Tanggal Lunas'],
         rows: [
           for (final n in _nota)
-            [n['sales'], n['no_nota'], tanggal(n['tanggal_order']), tanggal(n['tanggal_masuk']), tanggal(n['jatuh_tempo']),
-              n['total'], n['sisa'], n['lunas_at'] == null ? '' : tanggal(n['lunas_at'])],
+            [
+              n['sales'],
+              n['no_nota'],
+              tanggal(n['tanggal_order']),
+              tanggal(n['tanggal_masuk']),
+              tanggal(n['jatuh_tempo']),
+              n['total'],
+              n['sisa'],
+              n['lunas_at'] == null ? '' : tanggal(n['lunas_at'])
+            ],
         ],
         footer: _lunas ? null : ['Jumlah Bon Sales', _totalSisa],
       );
@@ -219,7 +228,8 @@ class _NotaSalesScreenState extends ConsumerState<NotaSalesScreen> {
                                     warnaBaris: (n) => _lewat(n) ? const Color(0xFFFEF2F2) : null,
                                     onTapRow: (n, _) => _bayar(n),
                                     sel: (n, _) => [
-                                      Sel(tanggalPanjang(n['jatuh_tempo']), tebal: _lewat(n), warna: _lewat(n) ? _merah : null),
+                                      Sel(tanggalPanjang(n['jatuh_tempo']),
+                                          tebal: _lewat(n), warna: _lewat(n) ? _merah : null),
                                       Sel('${n['sales']}', tebal: true),
                                       Sel('${n['no_nota']}'),
                                       Sel(tanggalPanjang(n['tanggal_masuk'])),
@@ -252,7 +262,8 @@ class _NotaSalesScreenState extends ConsumerState<NotaSalesScreen> {
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: [
                           const Text('Jumlah Bon Sales: ', style: TextStyle(color: AppColors.textSecondary)),
-                          Text(rupiah(_totalSisa), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _merah)),
+                          Text(rupiah(_totalSisa),
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _merah)),
                         ],
                       ),
                     ),
@@ -266,11 +277,16 @@ class _NotaSalesScreenState extends ConsumerState<NotaSalesScreen> {
   }
 }
 
+/// Detail nota sales (daftar barang + riwayat bayar). Dipakai juga dari Laporan KAS (tanpa tombol cetak barcode).
+Future<void> bukaDetailNotaSales(BuildContext context, ApiService api, String id, {bool bolehCetak = true}) =>
+    showDialog<void>(context: context, builder: (_) => _DialogDetail(api: api, id: id, bolehCetak: bolehCetak));
+
 class _DialogDetail extends StatelessWidget {
   final ApiService api;
   final String id;
+  final bool bolehCetak;
 
-  const _DialogDetail({required this.api, required this.id});
+  const _DialogDetail({required this.api, required this.id, this.bolehCetak = true});
 
   @override
   Widget build(BuildContext context) {
@@ -294,7 +310,8 @@ class _DialogDetail extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Text('Nota ${n['no_nota']} — ${n['sales']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                      Text('Nota ${n['no_nota']} — ${n['sales']}',
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                       const Spacer(),
                       IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close)),
                     ],
@@ -345,26 +362,27 @@ class _DialogDetail extends StatelessWidget {
                       ),
                   ],
                   const SizedBox(height: 16),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: OutlinedButton.icon(
-                      onPressed: () => cetakLabel([
-                        for (final it in items)
-                          LabelBarcode(
-                            nama: '${it['nama']}',
-                            mobil: '${it['mobil_label'] ?? it['mobil']}',
-                            merk: '${it['merk']}',
-                            barcode: '${it['barcode']}',
-                            rak: '${it['rak']}',
-                            jumlah: (it['jumlah'] as num).toInt(),
-                          ),
-                      ]).catchError((Object e) {
-                        if (context.mounted) tampilkanError(context, 'Gagal cetak: $e');
-                      }),
-                      icon: const Icon(Icons.print_outlined),
-                      label: const Text('Cetak ulang barcode'),
+                  if (bolehCetak)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: OutlinedButton.icon(
+                        onPressed: () => cetakLabel([
+                          for (final it in items)
+                            LabelBarcode(
+                              nama: '${it['nama']}',
+                              mobil: '${it['mobil_label'] ?? it['mobil']}',
+                              merk: '${it['merk']}',
+                              barcode: '${it['barcode']}',
+                              rak: '${it['rak']}',
+                              jumlah: (it['jumlah'] as num).toInt(),
+                            ),
+                        ]).catchError((Object e) {
+                          if (context.mounted) tampilkanError(context, 'Gagal cetak: $e');
+                        }),
+                        icon: const Icon(Icons.print_outlined),
+                        label: const Text('Cetak ulang barcode'),
+                      ),
                     ),
-                  ),
                 ],
               ),
             );
@@ -404,7 +422,9 @@ class _DialogBayarState extends State<_DialogBayar> {
       tampilkanError(context, 'Jumlah bayar harus antara 1 dan ${rupiah(sisa)}');
       return;
     }
-    if (!await konfirmasi(context, judul: 'Apakah Sudah Benar?', ya: 'Ya, Bayar',
+    if (!await konfirmasi(context,
+        judul: 'Apakah Sudah Benar?',
+        ya: 'Ya, Bayar',
         pesan: '${rupiah(jumlah)} ke ${widget.nota['sales']} (${_metode == 'cash' ? 'Cash' : 'Transfer'})')) {
       return;
     }
@@ -438,7 +458,8 @@ class _DialogBayarState extends State<_DialogBayar> {
           FieldBaris(label: 'Total Hutang', child: Text(rupiah((n['total'] as num).toInt()))),
           FieldBaris(
             label: 'Sisa Bon',
-            child: Text(rupiah((n['sisa'] as num).toInt()), style: const TextStyle(fontWeight: FontWeight.w700, color: _merah)),
+            child: Text(rupiah((n['sisa'] as num).toInt()),
+                style: const TextStyle(fontWeight: FontWeight.w700, color: _merah)),
           ),
           FieldBaris(
             label: 'Jumlah Bayar',
@@ -455,7 +476,10 @@ class _DialogBayarState extends State<_DialogBayar> {
             label: 'Metode',
             child: SegmentedButton<String>(
               showSelectedIcon: false,
-              segments: const [ButtonSegment(value: 'cash', label: Text('Cash')), ButtonSegment(value: 'transfer', label: Text('Transfer'))],
+              segments: const [
+                ButtonSegment(value: 'cash', label: Text('Cash')),
+                ButtonSegment(value: 'transfer', label: Text('Transfer'))
+              ],
               selected: {_metode},
               onSelectionChanged: (s) => setState(() => _metode = s.first),
             ),

@@ -370,6 +370,12 @@ class _KirimSaldoDialogState extends ConsumerState<KirimSaldoDialog> with _Simpa
   final _rek = TextEditingController();
   String _metode = 'cash';
 
+  /// 'pemilik' atau 'pusat' (hanya toko cabang): ke toko pusat → masuk kas pusat setelah pusat mengonfirmasi.
+  String _tujuan = 'pemilik';
+
+  bool get _cabang => ref.read(authProvider).user?.tipeToko == 'cabang';
+  bool get _kePusat => _tujuan == 'pusat';
+
   @override
   void dispose() {
     _jumlah.dispose();
@@ -384,16 +390,20 @@ class _KirimSaldoDialogState extends ConsumerState<KirimSaldoDialog> with _Simpa
     final n = parseRupiah(_jumlah.text);
     if (n < 1) return tampilkanError(context, 'Isi jumlah saldo yang dikirim');
     if (n > _tersedia) return tampilkanError(context, 'Melebihi saldo ${_metode == 'cash' ? 'cash' : 'rekening'} (${rupiahTanda(_tersedia)})');
+    final cara = _metode == 'cash' ? 'cash' : 'transfer ke ${_rek.text.trim()}';
     simpan(
       () => ref.read(apiServiceProvider).post('/penarikan-saldo', {
         'jumlah': n,
         'metode': _metode,
         'atas_nama': _nama.text.trim(),
         'rekening': _rek.text.trim(),
+        'tujuan': _tujuan,
       }),
       konfirmasiJudul: 'Apakah sudah benar?',
-      konfirmasiPesan: 'Kirim ${rupiah(n)} ${_metode == 'cash' ? 'cash' : 'transfer ke ${_rek.text.trim()}'} '
-          'atas nama ${_nama.text.trim()}. Saldo kas langsung berkurang dan menunggu konfirmasi pemilik.',
+      konfirmasiPesan: _kePusat
+          ? 'Kirim ${rupiah(n)} $cara ke toko pusat. Saldo kas toko ini langsung berkurang; '
+              'masuk kas toko pusat setelah toko pusat mengonfirmasi di menu Laporan.'
+          : 'Kirim ${rupiah(n)} $cara atas nama ${_nama.text.trim()}. Saldo kas langsung berkurang dan menunggu konfirmasi pemilik.',
     );
   }
 
@@ -406,6 +416,19 @@ class _KirimSaldoDialogState extends ConsumerState<KirimSaldoDialog> with _Simpa
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (_cabang)
+              FieldBaris(
+                label: 'Tujuan',
+                child: SegmentedButton<String>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: 'pemilik', label: Text('Pemilik')),
+                    ButtonSegment(value: 'pusat', label: Text('Toko Pusat')),
+                  ],
+                  selected: {_tujuan},
+                  onSelectionChanged: (s) => setState(() => _tujuan = s.first),
+                ),
+              ),
             FieldBaris(label: 'Dari', child: PilihMetode(nilai: _metode, onChanged: (m) => setState(() => _metode = m))),
             FieldBaris(
               label: 'Saldo tersedia',
@@ -422,7 +445,13 @@ class _KirimSaldoDialogState extends ConsumerState<KirimSaldoDialog> with _Simpa
             ),
             FieldBaris(
               label: 'Ke atas nama',
-              child: TextField(controller: _nama, decoration: const InputDecoration(hintText: 'Nama pemilik / toko pusat', isDense: true)),
+              child: TextField(
+                controller: _nama,
+                decoration: InputDecoration(
+                  hintText: _kePusat ? 'Kosongkan = nama toko pusat' : 'Nama pemilik / toko pusat',
+                  isDense: true,
+                ),
+              ),
             ),
             if (_metode == 'transfer')
               FieldBaris(

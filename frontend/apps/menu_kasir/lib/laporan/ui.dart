@@ -22,6 +22,10 @@ String labelJenis(Object? j) => _labelJenis[j] ?? '$j';
 String rupiahTanda(int n) => n < 0 ? '-${rupiah(-n)}' : rupiah(n);
 
 /// Nominal per cara bayar dari API (cash / transfer / bon / total).
+/// Kategori penarikan saldo: ke pemilik atau ke toko pusat (masuk kas toko pusat setelah dikonfirmasi).
+String kategoriPenarikan(Map<String, dynamic> p) =>
+    p['tujuan'] == 'toko' ? 'Ke Toko Pusat${p['ke_toko'] == null ? '' : ' (${p['ke_toko']})'}' : 'Ke Pemilik';
+
 class Kanal {
   final int cash;
   final int transfer;

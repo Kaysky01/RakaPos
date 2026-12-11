@@ -1247,18 +1247,9 @@ class _HeaderKeranjang extends StatelessWidget {
         children: [
           SizedBox(width: _lebarNo, child: Center(child: Text('#', style: s))),
           sel('Nama Produk', _flexNama),
-          Expanded(
-            flex: _flexModal,
-            child: Padding(
-              padding: const EdgeInsets.only(left: 10),
-              child: Row(
-                children: [
-                  Text('Modal', style: s),
-                ],
-              ),
-            ),
-          ),
-          sel('Pasaran', _flexPasaran),
+          // Kolom modal & pasaran tanpa judul (nilainya tetap tampil di baris).
+          const Spacer(flex: _flexModal),
+          const Spacer(flex: _flexPasaran),
           sel('Pcs', _flexPcs, align: TextAlign.center),
           sel('Harga Satuan', _flexHarga),
           sel('Total Harga', _flexTotal),

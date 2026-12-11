@@ -284,8 +284,14 @@ func TestAntarToko(t *testing.T) {
 	if a := cabangList[0].(map[string]any); a["jumlah_barang"] != float64(4) || a["modal"] != float64(5000) || a["laba"] != float64(0) {
 		t.Errorf("baris laporan kiriman pertama: %v", a)
 	}
-	// Cabang tidak melihat penjualan ke cabang di laporannya sendiri.
+	// Cabang tidak melihat penjualan ke cabang di laporannya sendiri, tapi melihatnya sebagai penerimaan dari pusat.
 	if _, out := call("GET", "/api/v1/laporan", tCabang, nil); len(data(out)["penjualan_cabang"].([]any)) != 0 {
 		t.Errorf("laporan cabang ikut berisi penjualan ke cabang")
+	} else if terima := data(out)["penerimaan_toko"].([]any); len(terima) != 3 || terima[2].(map[string]any)["ke"] != "Pusat Uji" ||
+		terima[2].(map[string]any)["total"] != float64(1650) {
+		t.Errorf("penerimaan cabang: %v", terima)
+	}
+	if _, out := call("GET", "/api/v1/laporan", tPusat, nil); len(data(out)["penerimaan_toko"].([]any)) != 0 {
+		t.Errorf("penerimaan pusat harus kosong: %v", data(out)["penerimaan_toko"])
 	}
 }

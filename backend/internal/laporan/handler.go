@@ -194,7 +194,9 @@ func (h *Handler) rincian(ctx context.Context, storeID string, dari, sampai time
 	}
 
 	r.Pendapatan = r.Penjualan.kurang(r.Retur)
-	r.LabaKotor = r.Pendapatan.Total - r.Modal + r.ModalRetur
+	// Rumus pemilik (PDF LAPORAN, dikonfirmasi 2026-12-11): Omset (sesudah retur) − Modal Barang − Laba Barang Retur,
+	// laba barang retur = nilai retur − modal barang yang diretur.
+	r.LabaKotor = r.Pendapatan.Total - r.Modal - (r.Retur.Total - r.ModalRetur)
 	r.Pengeluaran = r.PengeluaranHarian.tambah(r.PengeluaranKaryawan)
 	r.LabaBersih = r.LabaKotor - r.Pengeluaran.Total
 	// Pemasukan kas hanya uang yang benar-benar masuk: kanal bon tidak dihitung.
@@ -207,6 +209,7 @@ func (h *Handler) rincian(ctx context.Context, storeID string, dari, sampai time
 // saldoKas: uang toko saat ini per kanal (cash = laci, transfer = rekening), dihitung dari seluruh riwayat.
 // Masuk: penjualan, uang muka bon, bayar bon, uang retur dari sales.
 // Keluar: retur customer, pengeluaran harian & karyawan, bayar nota sales, penarikan saldo.
+// Masuk juga: kiriman saldo dari toko cabang yang sudah dikonfirmasi toko ini.
 func (h *Handler) saldoKas(ctx context.Context, storeID string) (Kanal, error) {
 	k, err := h.sumPerMetode(ctx, `
 		SELECT metode, SUM(n) FROM (
@@ -220,7 +223,8 @@ func (h *Handler) saldoKas(ctx context.Context, storeID string) (Kanal, error) {
 			UNION ALL SELECT CAST(b.metode AS CHAR), -b.jumlah FROM nota_sales_bayar b
 			          JOIN nota_sales n ON n.id = b.nota_sales_id WHERE n.store_id = ?
 			UNION ALL SELECT CAST(metode AS CHAR), -jumlah FROM penarikan_saldo WHERE store_id = ?
-		) x GROUP BY metode`, storeID, storeID, storeID, storeID, storeID, storeID, storeID, storeID)
+			UNION ALL SELECT CAST(metode AS CHAR), jumlah FROM penarikan_saldo WHERE ke_store_id = ? AND status = 'diterima'
+		) x GROUP BY metode`, storeID, storeID, storeID, storeID, storeID, storeID, storeID, storeID, storeID)
 	k.Bon, k.Total = 0, k.Cash+k.Transfer
 	return k, err
 }

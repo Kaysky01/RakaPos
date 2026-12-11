@@ -609,8 +609,10 @@ Future<Uint8List> pdfLabel(List<LabelBarcode> labels, KalibrasiLabel k, {bool te
   final tinggiKotak = miring ? k.lebar : k.tinggi;
   final lebarIsi = (lebarKotak - 2 * k.tepi).clamp(5, 200) * mm;
 
-  pw.Widget teks(String s, double ukuran, {bool tebal = false, double spasi = 0}) => pw.Text(s,
-      maxLines: 1,
+  // Nama produk boleh 2 baris (rata tengah) kalau kepanjangan; bagian lain tetap 1 baris.
+  pw.Widget teks(String s, double ukuran, {bool tebal = false, double spasi = 0, int baris = 1}) => pw.Text(s,
+      maxLines: baris,
+      textAlign: pw.TextAlign.center,
       overflow: pw.TextOverflow.clip,
       style: pw.TextStyle(fontSize: ukuran, fontWeight: tebal ? pw.FontWeight.bold : null, letterSpacing: spasi));
 
@@ -626,8 +628,8 @@ Future<Uint8List> pdfLabel(List<LabelBarcode> labels, KalibrasiLabel k, {bool te
     final bagian = <pw.Widget>[];
     for (final e in k.susunan) {
       final w = switch (e) {
-        'nama' => teks('${l.nama} ${l.merk}', k.ukuranNama, tebal: true),
-        'kode' => teks(barcodeTerbaca(l.barcode), k.ukuranKode, spasi: 0.5),
+        'nama' => teks('${l.nama} ${l.merk}', k.ukuranNama, tebal: true, baris: 2),
+        'kode' => teks(barcodeTerbaca(l.barcode), k.ukuranKode, tebal: true, spasi: 0.5),
         'barcode' => otomatis ? pw.Expanded(child: pw.Center(child: garis)) : garis,
         'mobil' => l.mobil.isEmpty ? null : teks(l.mobil, k.ukuranMobil),
         _ => null,
@@ -646,8 +648,11 @@ Future<Uint8List> pdfLabel(List<LabelBarcode> labels, KalibrasiLabel k, {bool te
   pw.Widget stiker(LabelBarcode? l) {
     pw.Widget w = l == null ? pw.SizedBox() : pw.Padding(padding: padding, child: isi(l));
     if (miring) {
+      // unconstrained: rotateBox meneruskan batas ukuran stiker apa adanya (tidak ditukar), sehingga isi dulu
+      // tersusun selebar stiker lalu diputar → tulisan keluar pinggir & bagian bawah hilang.
       w = pw.Transform.rotateBox(
         angle: k.putaran == 90 ? -3.141592653589793 / 2 : 3.141592653589793 / 2,
+        unconstrained: true,
         child: pw.SizedBox(width: lebarKotak * mm, height: tinggiKotak * mm, child: w),
       );
     }

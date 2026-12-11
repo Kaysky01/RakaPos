@@ -226,11 +226,22 @@ func TestAntarTokoDuaArah(t *testing.T) {
 	if cabangSisa != 1 { // 3 − 1 (permintaan) − 1 (retur); kiriman dari draft belum diterima
 		t.Errorf("stok cabang akhir %d, mau 1", cabangSisa)
 	}
-	// Laporan penjualan ke cabang hanya surat jenis kirim dari pusat.
-	if _, out = call("GET", "/api/v1/laporan", tPusat, nil); len(data(out)["penjualan_cabang"].([]any)) != 2 {
-		t.Errorf("laporan pusat penjualan_cabang: %v", data(out)["penjualan_cabang"])
+	// Laporan Antar Toko berlaku untuk semua toko: setiap surat (semua jenis) muncul di Pengiriman toko asal dan
+	// Penerimaan toko tujuan.
+	hitungJenis := func(list any) map[string]int {
+		m := map[string]int{}
+		for _, x := range list.([]any) {
+			m[x.(map[string]any)["jenis"].(string)]++
+		}
+		return m
 	}
-	if _, out = call("GET", "/api/v1/laporan", tCabang, nil); len(data(out)["penjualan_cabang"].([]any)) != 0 {
-		t.Errorf("retur/permintaan cabang masuk laporan penjualan ke cabang")
+	_, out = call("GET", "/api/v1/laporan", tPusat, nil)
+	kirimPusat, terimaPusat := hitungJenis(data(out)["penjualan_cabang"]), hitungJenis(data(out)["penerimaan_toko"])
+	_, out = call("GET", "/api/v1/laporan", tCabang, nil)
+	kirimCabang, terimaCabang := hitungJenis(data(out)["penjualan_cabang"]), hitungJenis(data(out)["penerimaan_toko"])
+	if kirimPusat["kirim"] != 2 || kirimCabang["retur"] == 0 || terimaPusat["retur"] != kirimCabang["retur"] ||
+		terimaCabang["kirim"] != kirimPusat["kirim"] || kirimCabang["kirim"] != 0 {
+		t.Errorf("laporan antar toko: kirim pusat %v, terima pusat %v, kirim cabang %v, terima cabang %v",
+			kirimPusat, terimaPusat, kirimCabang, terimaCabang)
 	}
 }

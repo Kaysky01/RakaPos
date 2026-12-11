@@ -52,12 +52,22 @@ func (h *Handler) laporan(c *gin.Context) {
 		api.Error(c, err)
 		return
 	}
-	jualCabang, err := h.listJualCabang(c, storeID, dari, sampai)
+	jualCabang, err := h.listJualCabang(c, storeID, dari, sampai, false)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	terimaToko, err := h.listJualCabang(c, storeID, dari, sampai, true)
 	if err != nil {
 		api.Error(c, err)
 		return
 	}
 	menunggu, err := h.penarikanMenunggu(c, storeID)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	kas, err := h.arusKas(c, storeID, dari, sampai)
 	if err != nil {
 		api.Error(c, err)
 		return
@@ -71,7 +81,9 @@ func (h *Handler) laporan(c *gin.Context) {
 		"produk_terjual":       produk,
 		"bayar_sales":          bayarSales,
 		"penjualan_cabang":     jualCabang,
+		"penerimaan_toko":      terimaToko,
 		"penarikan_menunggu":   menunggu,
+		"kas":                  kas,
 	})
 }
 
@@ -146,8 +158,9 @@ func (h *Handler) grafik(ctx context.Context, storeID string, dari, sampai time.
 	err = scan(`SELECT DATE_FORMAT(created_at, ?), COALESCE(SUM(total), 0), COALESCE(SUM(modal_total), 0)
 		FROM retur_customer WHERE store_id = ? AND created_at >= ? AND created_at < ? GROUP BY 1`,
 		func(t *titikGrafik, total, modal int64) {
+			// Sama dengan ringkasan: omset berkurang nilai retur, lalu laba barang retur (nilai − modal) dikurangkan lagi.
 			t.Pendapatan -= total
-			t.LabaKotor -= total - modal
+			t.LabaKotor -= total + (total - modal)
 		})
 	return out, err
 }
@@ -257,7 +270,7 @@ func (h *Handler) produkTerjual(ctx context.Context, storeID string, dari, sampa
 // listBayarSales: pembayaran nota sales (hutang ke pemasok) dalam rentang, untuk Laporan KAS & Pembukuan.
 func (h *Handler) listBayarSales(ctx context.Context, storeID string, dari, sampai time.Time) ([]gin.H, error) {
 	rows, err := h.db.QueryContext(ctx, `
-		SELECT sa.nama, b.jumlah, n.no_nota, n.tanggal_order, n.tanggal_masuk, n.jatuh_tempo, b.metode, u.nama, b.created_at
+		SELECT n.id, sa.nama, b.jumlah, n.no_nota, n.tanggal_order, n.tanggal_masuk, n.jatuh_tempo, b.metode, u.nama, b.created_at
 		FROM nota_sales_bayar b
 		JOIN nota_sales n ON n.id = b.nota_sales_id
 		JOIN sales sa ON sa.id = n.sales_id
@@ -269,14 +282,14 @@ func (h *Handler) listBayarSales(ctx context.Context, storeID string, dari, samp
 	defer rows.Close()
 	out := []gin.H{}
 	for rows.Next() {
-		var sales, noNota, metode, kasir string
+		var notaID, sales, noNota, metode, kasir string
 		var jumlah int64
 		var order, jt sql.NullTime
 		var masuk, waktu time.Time
-		if err := rows.Scan(&sales, &jumlah, &noNota, &order, &masuk, &jt, &metode, &kasir, &waktu); err != nil {
+		if err := rows.Scan(&notaID, &sales, &jumlah, &noNota, &order, &masuk, &jt, &metode, &kasir, &waktu); err != nil {
 			return nil, err
 		}
-		out = append(out, gin.H{"sales": sales, "jumlah": jumlah, "no_nota": noNota, "tanggal_order": tglNull(order),
+		out = append(out, gin.H{"nota_id": notaID, "sales": sales, "jumlah": jumlah, "no_nota": noNota, "tanggal_order": tglNull(order),
 			"tanggal_masuk": masuk.Format("2006-01-02"), "jatuh_tempo": tglNull(jt), "metode": metode, "kasir": kasir,
 			"waktu": waktu.Format(time.RFC3339)})
 	}
@@ -287,18 +300,24 @@ func (h *Handler) listBayarSales(ctx context.Context, storeID string, dari, samp
 // dibatalkan) beserta nilai modal, jual (modal + laba), koli, staf gudang, kurir, dan staf cabang penerima.
 // Hanya laporan: tidak menambah omset, laba, atau kas toko ini (uang masuk saat cabang transfer ke pusat).
 // Jumlah memakai jumlah diterima kalau surat sudah diterima cabang.
-func (h *Handler) listJualCabang(ctx context.Context, storeID string, dari, sampai time.Time) ([]gin.H, error) {
+// Laporan Antar Toko, berlaku untuk semua toko (pusat & cabang), semua jenis surat (kirim, retur, permintaan):
+// masuk=false: Pengiriman Barang dari toko ini; masuk=true: Penerimaan Barang dari toko lain. Kolom "ke" = toko lawan.
+func (h *Handler) listJualCabang(ctx context.Context, storeID string, dari, sampai time.Time, masuk bool) ([]gin.H, error) {
+	lawan, saya := "k.ke_store_id", "k.dari_store_id"
+	if masuk {
+		lawan, saya = "k.dari_store_id", "k.ke_store_id"
+	}
 	rows, err := h.db.QueryContext(ctx, `
-		SELECT k.id, k.no_kirim, k.status, ke.nama, k.koli, COALESCE(k.staf_gudang, ''), COALESCE(k.kurir, ''),
+		SELECT k.id, k.no_kirim, k.status, CAST(k.jenis AS CHAR), ke.nama, k.koli, COALESCE(k.staf_gudang, ''), COALESCE(k.kurir, ''),
 		       COALESCE(ut.nama, ''), k.created_at,
 		       COALESCE(SUM(COALESCE(i.qty_terima, i.qty)), 0),
 		       COALESCE(SUM(COALESCE(i.qty_terima, i.qty) * i.harga_modal), 0),
 		       COALESCE(SUM(COALESCE(i.qty_terima, i.qty) * i.harga_jual), 0)
 		FROM kirim_toko k
-		JOIN stores ke ON ke.id = k.ke_store_id
+		JOIN stores ke ON ke.id = `+lawan+`
 		LEFT JOIN users ut ON ut.id = k.diterima_oleh
 		LEFT JOIN kirim_toko_item i ON i.kirim_id = k.id
-		WHERE k.dari_store_id = ? AND k.jenis = 'kirim' AND k.status <> 'batal' AND k.created_at >= ? AND k.created_at < ?
+		WHERE `+saya+` = ? AND k.status <> 'batal' AND k.created_at >= ? AND k.created_at < ?
 		GROUP BY k.id ORDER BY k.created_at, k.no_kirim`, storeID, dari, sampai)
 	if err != nil {
 		return nil, err
@@ -306,11 +325,11 @@ func (h *Handler) listJualCabang(ctx context.Context, storeID string, dari, samp
 	defer rows.Close()
 	out := []gin.H{}
 	for rows.Next() {
-		var id, no, status, ke, gudang, kurir, penerima string
+		var id, no, status, jenis, ke, gudang, kurir, penerima string
 		var koli sql.NullInt64
 		var waktu time.Time
 		var jumlah, modal, jual int64
-		if err := rows.Scan(&id, &no, &status, &ke, &koli, &gudang, &kurir, &penerima, &waktu, &jumlah, &modal, &jual); err != nil {
+		if err := rows.Scan(&id, &no, &status, &jenis, &ke, &koli, &gudang, &kurir, &penerima, &waktu, &jumlah, &modal, &jual); err != nil {
 			return nil, err
 		}
 		var koliVal any
@@ -321,7 +340,7 @@ func (h *Handler) listJualCabang(ctx context.Context, storeID string, dari, samp
 		if modal > 0 {
 			persen = float64(jual-modal) * 100 / float64(modal)
 		}
-		out = append(out, gin.H{"id": id, "no_kirim": no, "status": status, "ke": ke, "koli": koliVal,
+		out = append(out, gin.H{"id": id, "no_kirim": no, "status": status, "jenis": jenis, "ke": ke, "koli": koliVal,
 			"jumlah_barang": jumlah, "modal": modal, "laba": jual - modal, "persen": persen, "total": jual,
 			"staf_gudang": gudang, "kurir": kurir, "staf_cabang": penerima, "waktu": waktu.Format("2006-01-02 15:04:05")})
 	}
