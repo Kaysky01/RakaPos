@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import 'modal_tertutup.dart';
 import '../util/format.dart';
 import '../widgets/dialogs.dart';
 import 'models.dart';
@@ -53,7 +53,8 @@ class _CariItemDialogState extends State<_CariItemDialog> {
       _error = null;
     });
     try {
-      final it = ItemJual.fromJson(await widget.api.get('/penjualan/barcode/${Uri.encodeComponent(kode)}') as Map<String, dynamic>);
+      final it = ItemJual.fromJson(
+          await widget.api.get('/penjualan/barcode/${Uri.encodeComponent(kode)}') as Map<String, dynamic>);
       if (!mounted) return;
       setState(() {
         _hasil = [it, ..._hasil.where((h) => h.produkMerkId != it.produkMerkId)];
@@ -284,7 +285,9 @@ class _CariItemDialogState extends State<_CariItemDialog> {
                   ),
                 ),
                 Expanded(flex: 2, child: Text(it.merk, style: const TextStyle(fontSize: 13))),
-                Expanded(flex: 3, child: Text(it.mobil, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis)),
+                Expanded(
+                    flex: 3,
+                    child: Text(it.mobil, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis)),
                 Expanded(
                   child: Text(
                     habis ? 'Habis' : angka(it.stok),
@@ -304,7 +307,7 @@ class _CariItemDialogState extends State<_CariItemDialog> {
                       textAlign: TextAlign.right,
                       style: const TextStyle(fontSize: 12.5, height: 1.25),
                     );
-                    return _blur ? ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 4, sigmaY: 4), child: m) : m;
+                    return ModalTertutup(tutup: _blur, child: m);
                   }),
                 ),
                 Expanded(
@@ -401,7 +404,8 @@ class _PilihCustomerDialogState extends State<_PilihCustomerDialog> {
     try {
       final data = await widget.api.get('/customer', query: {'q': _q.text.trim()});
       if (!mounted) return;
-      setState(() => _hasil = [for (final j in (data as List? ?? const [])) Customer.fromJson(j as Map<String, dynamic>)]);
+      setState(
+          () => _hasil = [for (final j in (data as List? ?? const [])) Customer.fromJson(j as Map<String, dynamic>)]);
     } catch (e) {
       if (mounted) tampilkanError(context, e);
     } finally {
@@ -460,7 +464,8 @@ class _PilihCustomerDialogState extends State<_PilihCustomerDialog> {
                 child: _loading && _hasil.isEmpty
                     ? const Center(child: CircularProgressIndicator())
                     : _hasil.isEmpty
-                        ? const Center(child: Text('Customer tidak ditemukan', style: TextStyle(color: AppColors.textMuted)))
+                        ? const Center(
+                            child: Text('Customer tidak ditemukan', style: TextStyle(color: AppColors.textMuted)))
                         : ListView.separated(
                             itemCount: _hasil.length,
                             separatorBuilder: (_, __) => const Divider(height: 1),
@@ -469,7 +474,11 @@ class _PilihCustomerDialogState extends State<_PilihCustomerDialog> {
                               return ListTile(
                                 dense: true,
                                 title: Text(c.nama, style: const TextStyle(fontWeight: FontWeight.w600)),
-                                subtitle: Text([c.noMember, if ((c.telp ?? '').isNotEmpty) c.telp!, if ((c.alamat ?? '').isNotEmpty) c.alamat!].join(' · ')),
+                                subtitle: Text([
+                                  c.noMember,
+                                  if ((c.telp ?? '').isNotEmpty) c.telp!,
+                                  if ((c.alamat ?? '').isNotEmpty) c.alamat!
+                                ].join(' · ')),
                                 onTap: () => Navigator.pop(context, (customer: c)),
                               );
                             },
@@ -597,7 +606,10 @@ class _TambahJasaDialogState extends State<_TambahJasaDialog> {
         children: [
           FieldBaris(
             label: 'Keterangan',
-            child: TextField(controller: _ket, autofocus: true, decoration: const InputDecoration(hintText: 'mis. Pasang kampas rem')),
+            child: TextField(
+                controller: _ket,
+                autofocus: true,
+                decoration: const InputDecoration(hintText: 'mis. Pasang kampas rem')),
           ),
           FieldBaris(
             label: 'Nominal',
@@ -647,10 +659,10 @@ Future<void> detailItemDialog(BuildContext context, ItemJual it, {required bool 
             baris('Rak', teks((it.rak ?? '').isEmpty ? '-' : it.rak!)),
             baris('Stok', teks('${it.stok}')),
             const Divider(height: 20),
-            baris('Modal terbaru',
-                blurModal ? ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 4, sigmaY: 4), child: modal) : modal),
-            baris('Harga pasaran', teks('${rupiah(it.hargaPasaran)}  ·  ${tanggal(it.hargaPasaranTanggal)}', tebal: true)),
-            if (it.hargaBengkel > 0) baris('Harga bengkel', teks(rupiah(it.hargaBengkel), tebal: true)),
+            baris('Modal terbaru', ModalTertutup(tutup: blurModal, child: modal)),
+            baris('Harga pasaran',
+                teks('${rupiah(it.hargaPasaran)}  ·  ${tanggal(it.hargaPasaranTanggal)}', tebal: true)),
+            for (final h in it.hargaTambahan) baris('Harga ${h.$1}', teks(rupiah(h.$2), tebal: true)),
             for (final h in it.hargaMobil) baris('Harga ${h.$1}', teks(rupiah(h.$2), tebal: true)),
             if ((it.note ?? '').trim().isNotEmpty) ...[
               const Divider(height: 20),

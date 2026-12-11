@@ -15,6 +15,7 @@ func (h *Handler) RegisterKelola(r gin.IRouter) {
 	r.GET("/kelola-toko", h.daftarSemua)
 	r.POST("/kelola-toko", h.tambahToko)
 	r.PUT("/kelola-toko/:id", h.ubahToko)
+	r.PUT("/kelola-toko/regional/:id", h.ubahRegional)
 }
 
 type tokoKelola struct {
@@ -27,16 +28,18 @@ type tokoKelola struct {
 	Aktif        bool    `json:"aktif"`
 	KelompokID   string  `json:"kelompok_id"`
 	KelompokNama string  `json:"kelompok_nama"`
-	PusatID      string  `json:"pusat_id"`
-	JumlahAkun   int     `json:"jumlah_akun"`
-	TokoIni      bool    `json:"toko_ini"`
+	// PelangganGabung: daftar pelanggan dipakai bersama satu regional (PDF hal. 74).
+	PelangganGabung bool   `json:"pelanggan_gabung"`
+	PusatID         string `json:"pusat_id"`
+	JumlahAkun      int    `json:"jumlah_akun"`
+	TokoIni         bool   `json:"toko_ini"`
 }
 
 // daftarSemua: semua toko, urut per regional (pusat dulu, lalu cabangnya).
 func (h *Handler) daftarSemua(c *gin.Context) {
 	rows, err := h.db.QueryContext(c, `
 		SELECT s.id, s.kode, s.nama, s.alamat, s.telp, s.tipe, s.aktif,
-		       COALESCE(k.id, ''), COALESCE(k.nama, ''),
+		       COALESCE(k.id, ''), COALESCE(k.nama, ''), COALESCE(k.pelanggan_gabung, 0),
 		       COALESCE((SELECT p.id FROM stores p WHERE p.kelompok_id = s.kelompok_id AND p.tipe = 'pusat'
 		                 ORDER BY p.created_at LIMIT 1), s.id),
 		       (SELECT COUNT(*) FROM akses_toko a JOIN users u ON u.id = a.user_id
@@ -53,7 +56,7 @@ func (h *Handler) daftarSemua(c *gin.Context) {
 		var t tokoKelola
 		var alamat, telp sql.NullString
 		if err := rows.Scan(&t.ID, &t.Kode, &t.Nama, &alamat, &telp, &t.Tipe, &t.Aktif,
-			&t.KelompokID, &t.KelompokNama, &t.PusatID, &t.JumlahAkun); err != nil {
+			&t.KelompokID, &t.KelompokNama, &t.PelangganGabung, &t.PusatID, &t.JumlahAkun); err != nil {
 			api.Error(c, err)
 			return
 		}

@@ -157,9 +157,17 @@ func (h *Handler) buatNota(c *gin.Context, kirim bool) {
 
 	if b.CustomerID != nil && *b.CustomerID != "" {
 		var n int
-		if err := tx.QueryRowContext(c, `SELECT COUNT(*) FROM customer WHERE id = ? AND store_id = ? AND deleted_at IS NULL`,
+		if err := tx.QueryRowContext(c, `SELECT COUNT(*) FROM customer WHERE id = ? AND store_id IN `+
+			`(`+api.TokoPelangganSQL+`) AND deleted_at IS NULL`,
 			*b.CustomerID, storeID).Scan(&n); err != nil || n == 0 {
 			api.Error(c, api.BadRequest("Customer tidak ditemukan"))
+			return
+		}
+	}
+	// Batas bon customer; transaksi offline yang diputar ulang sudah terjadi, jadi tidak ditolak lagi.
+	if b.Metode == "bon" && !api.PutarUlangOffline(c) {
+		if err := cekBatasBon(c, tx, storeID, *b.CustomerID, "", total-b.Bayar); err != nil {
+			api.Error(c, err)
 			return
 		}
 	}

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../providers/auth_provider.dart';
+import '../util/perangkat.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../util/cetak.dart' show LabelBarcode, cetakLabel;
@@ -155,7 +156,8 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
     }
     try {
       await cetakLabel([
-        LabelBarcode(nama: p.nama, mobil: p.mobilLabel, merk: m.nama, barcode: s.barcode, rak: s.rak ?? '', jumlah: jumlah),
+        LabelBarcode(
+            nama: p.nama, mobil: p.mobilLabel, merk: m.nama, barcode: s.barcode, rak: s.rak ?? '', jumlah: jumlah),
       ]);
       if (mounted) tampilkanInfo(context, '$jumlah label ${p.nama} ${m.nama} dikirim ke printer');
     } catch (e) {
@@ -211,7 +213,7 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
               const SizedBox(width: 12),
               if (_loading) const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
               const Spacer(),
-              _Chip('Total Nilai Produk', rupiah(p.totalNilai)),
+              if (_nilai) _Chip('Total Nilai Produk', rupiah(p.totalNilai)),
             ],
           ),
           const SizedBox(height: 12),
@@ -293,7 +295,8 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
               _Info('Stok ideal', angka(k.stokIdeal), sub: k.stokIdealOtomatis ? 'otomatis' : null),
               _Info('Kosong', '${k.persenKosong}%'),
               const Spacer(),
-              tombolSekunder('Edit Kelompok', () => _jalankan(() => dialogKelompok(context, _api, produk: p, kelompok: k))),
+              tombolSekunder(
+                  'Edit Kelompok', () => _jalankan(() => dialogKelompok(context, _api, produk: p, kelompok: k))),
               const SizedBox(width: 8),
               tombolSekunder(
                 'Hapus Kelompok',
@@ -318,6 +321,9 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
     };
     return rak.isEmpty ? '-' : rak.join(', ');
   }
+
+  /// Pengaturan Umum "Hilangkan semua total nilai barang di katalog produk".
+  bool get _nilai => ref.watch(tokoProvider).valueOrNull?.tampilNilaiKatalog ?? true;
 
   Widget _kartuMerk(MerkDetail m, bool dalamKelompok) {
     final batch = _batch(m);
@@ -356,7 +362,9 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
                         ),
                         _Info(
                           'Harga per Mobil',
-                          m.hargaMobil.isEmpty ? '-' : m.hargaMobil.map((h) => '${h.mobil} ${rupiah(h.harga)}').join('  ·  '),
+                          m.hargaMobil.isEmpty
+                              ? '-'
+                              : m.hargaMobil.map((h) => '${h.mobil} ${rupiah(h.harga)}').join('  ·  '),
                         ),
                       ],
                     ),
@@ -364,10 +372,12 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
                   const SizedBox(width: 12),
                   tombolSekunder(
                     'Edit Merk',
-                    () => _jalankan(() => dialogMerk(context, _api, produkId: widget.produkId, mobil: _p!.mobil, merk: m)),
+                    () => _jalankan(
+                        () => dialogMerk(context, _api, produkId: widget.produkId, mobil: _p!.mobil, merk: m)),
                   ),
                   const SizedBox(width: 8),
-                  tombolUtama('Tambah Stok', () => _jalankan(() => dialogStok(context, _api, merk: m)), icon: Icons.add),
+                  tombolUtama('Tambah Stok', () => _jalankan(() => dialogStok(context, _api, merk: m)),
+                      icon: Icons.add),
                   const SizedBox(width: 8),
                   tombolSekunder(
                     'Hapus Merk',
@@ -394,7 +404,8 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
               onTapRow: (s, pos) => _aksiStok(m, s, pos),
               sel: (s, _) => [
                 Sel(s.sales.isEmpty ? '-' : s.sales),
-                Sel(_lihatModal ? rupiah(s.hargaModal) : (s.modalKode.isEmpty ? '•••' : s.modalKode), tebal: !_lihatModal),
+                Sel(_lihatModal ? rupiah(s.hargaModal) : (s.modalKode.isEmpty ? '•••' : s.modalKode),
+                    tebal: !_lihatModal),
                 Sel(s.sisa == s.jumlah ? '${s.sisa}' : '${s.sisa} / ${s.jumlah}',
                     warna: s.sisa == 0 ? AppColors.textMuted : null),
                 Sel(tanggal(s.tanggalMasuk)),
@@ -402,21 +413,22 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
                 Sel(s.rak ?? '-'),
               ],
             ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              color: AppColors.surfaceAlt,
-              alignment: Alignment.centerRight,
-              child: Text.rich(
-                TextSpan(children: [
-                  const TextSpan(text: 'Total Nilai Produk: ', style: TextStyle(color: AppColors.textSecondary)),
-                  TextSpan(
-                    text: rupiah(m.totalNilai),
-                    style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.accent),
-                  ),
-                ]),
-                style: const TextStyle(fontSize: 13),
+            if (_nilai)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                color: AppColors.surfaceAlt,
+                alignment: Alignment.centerRight,
+                child: Text.rich(
+                  TextSpan(children: [
+                    const TextSpan(text: 'Total Nilai Produk: ', style: TextStyle(color: AppColors.textSecondary)),
+                    TextSpan(
+                      text: rupiah(m.totalNilai),
+                      style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.accent),
+                    ),
+                  ]),
+                  style: const TextStyle(fontSize: 13),
+                ),
               ),
-            ),
           ],
         ),
       ),

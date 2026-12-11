@@ -1,6 +1,7 @@
 package penjualan
 
 import (
+	"context"
 	"database/sql"
 	"strings"
 	"time"
@@ -216,13 +217,7 @@ func (h *Handler) hapusItem(c *gin.Context) {
 	if sisaItem == 0 {
 		_, err = tx.ExecContext(c, `UPDATE penjualan SET deleted_at = NOW(), deleted_by = ? WHERE id = ?`, userID, notaID)
 	} else {
-		// Sisa hutang dihitung ulang: total baru - uang muka - pembayaran bon - retur yang memotong bon.
-		_, err = tx.ExecContext(c, `
-			UPDATE penjualan SET subtotal = ?, total = ? + jasa,
-			       sisa_hutang = IF(metode = 'bon', GREATEST(? + jasa - bayar
-			           - (SELECT COALESCE(SUM(jumlah), 0) FROM bayar_bon WHERE penjualan_id = ?)
-			           - (SELECT COALESCE(SUM(total), 0) FROM retur_customer WHERE penjualan_id = ? AND metode = 'bon'), 0), 0)
-			WHERE id = ?`, subtotal, subtotal, subtotal, notaID, notaID, notaID)
+		err = hitungUlangNota(c, tx, notaID)
 	}
 	if err != nil {
 		api.Error(c, err)
@@ -233,4 +228,18 @@ func (h *Handler) hapusItem(c *gin.Context) {
 		return
 	}
 	api.OK(c, gin.H{"nota_terhapus": sisaItem == 0})
+}
+
+// hitungUlangNota: subtotal/total dari item yang tidak dihapus; sisa hutang = total baru - uang muka -
+// pembayaran bon - retur yang memotong bon.
+func hitungUlangNota(ctx context.Context, tx *sql.Tx, notaID string) error {
+	_, err := tx.ExecContext(ctx, `
+		UPDATE penjualan pj JOIN (SELECT COALESCE(SUM(total), 0) AS sub FROM penjualan_item
+		                          WHERE penjualan_id = ? AND deleted_at IS NULL) x
+		SET pj.subtotal = x.sub, pj.total = x.sub + pj.jasa,
+		    pj.sisa_hutang = IF(pj.metode = 'bon', GREATEST(x.sub + pj.jasa - pj.bayar
+		        - (SELECT COALESCE(SUM(jumlah), 0) FROM bayar_bon WHERE penjualan_id = pj.id)
+		        - (SELECT COALESCE(SUM(total), 0) FROM retur_customer WHERE penjualan_id = pj.id AND metode = 'bon'), 0), 0)
+		WHERE pj.id = ?`, notaID, notaID)
+	return err
 }

@@ -262,19 +262,20 @@ func (h *Handler) hapusMaster(c *gin.Context) {
 	if !ok {
 		return
 	}
-	res, err := h.db.ExecContext(c, fmt.Sprintf(`DELETE FROM %s WHERE id = ? AND store_id = ?`, def.table),
-		c.Param("id"), api.KatalogID(c))
+	jenis := map[string]string{"produk": "Nama produk", "mobil": "Mobil", "merk": "Merk", "sales": "Sales", "rak": "Rak"}[def.jenis]
+	err := h.hapusKeSampah(c, jenis, fmt.Sprintf(`SELECT %s FROM %s WHERE id = ?`, def.cols[0], def.table), def.table,
+		c.Param("id"), fmt.Sprintf(`DELETE FROM %s WHERE id = ? AND store_id = ?`, def.table), c.Param("id"), api.KatalogID(c))
 	var me *mysql.MySQLError
 	if errors.As(err, &me) && me.Number == 1451 {
 		api.Fail(c, http.StatusConflict, "Nama masih dipakai produk")
 		return
 	}
-	if err != nil {
-		api.Error(c, err)
+	if errTidakAda(err) {
+		api.Fail(c, http.StatusNotFound, "Data tidak ditemukan")
 		return
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		api.Fail(c, http.StatusNotFound, "Data tidak ditemukan")
+	if err != nil {
+		api.Error(c, err)
 		return
 	}
 	api.OK(c, nil)

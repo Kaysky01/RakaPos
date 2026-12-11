@@ -14,26 +14,24 @@ import (
 func (h *Handler) listHargaPasaran(c *gin.Context) {
 	storeID, tokoID := api.KatalogID(c), api.StoreID(c)
 	filter, args := cariProduk(strings.TrimSpace(c.Query("q")))
-	// Harga modal = modal tertinggi batch toko ini yang masih ada sisa; kalau sudah habis semua, modal tertinggi yang pernah masuk.
+	// Harga modal = modal acuan menurut Setting Harga Modal (lihat modal.go), termasuk kenaikan massal yang masih berlaku.
 	// Stok, nilai, modal acuan, dan rata-rata jual dihitung sekali per tabel (agregat/ROW_NUMBER) lalu di-join,
 	// bukan subquery per baris: dengan ribuan produk ini puluhan kali lebih cepat.
+	setModal, err := LoadSettingModal(c, h.db, storeID)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
 	rows, err := h.db.QueryContext(c, `
 		SELECT pm.id, p.id, np.nama, m.nama, pm.harga_pasaran, pm.harga_pasaran_tanggal,
 		       COALESCE(rj.rata, 0), pm.harga_bengkel, pm.harga_pasaran_otomatis,
-		       COALESCE(mb.harga_modal, 0), mb.tanggal_masuk,
+		       COALESCE(`+ModalNaik("mb.harga_modal", "mb.terakhir", "pm")+`, 0), mb.tanggal_masuk,
 		       COALESCE(st.stok, 0), COALESCE(st.nilai, 0)
 		FROM produk_merk pm
 		JOIN produk p ON p.id = pm.produk_id
 		JOIN nama_produk np ON np.id = p.nama_produk_id
 		JOIN merk m ON m.id = pm.merk_id
-		LEFT JOIN (
-			SELECT produk_merk_id, harga_modal, tanggal_masuk FROM (
-				SELECT s.produk_merk_id, s.harga_modal, s.tanggal_masuk,
-				       ROW_NUMBER() OVER (PARTITION BY s.produk_merk_id
-				                          ORDER BY s.sisa > 0 DESC, s.harga_modal DESC, s.tanggal_masuk DESC) AS urut
-				FROM stok_masuk s WHERE s.store_id = ?
-			) t WHERE t.urut = 1
-		) mb ON mb.produk_merk_id = pm.id
+		LEFT JOIN `+setModal.ModalAcuanSub()+` mb ON mb.produk_merk_id = pm.id
 		LEFT JOIN (
 			SELECT s.produk_merk_id, SUM(s.sisa) AS stok, SUM(s.sisa * s.harga_modal) AS nilai
 			FROM stok_masuk s WHERE s.store_id = ? GROUP BY s.produk_merk_id
@@ -67,6 +65,11 @@ func (h *Handler) listHargaPasaran(c *gin.Context) {
 		api.Error(c, err)
 		return
 	}
+	hargaLain, err := LoadHargaLain(c, h.db, "pm.produk_id IN (SELECT id FROM produk WHERE store_id = ?)", storeID)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
 	out := []gin.H{}
 	for rows.Next() {
 		var pmID, produkID, produk, merk string
@@ -87,6 +90,10 @@ func (h *Handler) listHargaPasaran(c *gin.Context) {
 		if hm == nil {
 			hm = []HargaMobil{}
 		}
+		hl := hargaLain[pmID]
+		if hl == nil {
+			hl = []HargaLain{}
+		}
 		modalKode := ""
 		if modal > 0 {
 			modalKode = kode.Encode(modal, pmID)
@@ -95,7 +102,7 @@ func (h *Handler) listHargaPasaran(c *gin.Context) {
 			"produk_merk_id": pmID, "produk_id": produkID, "produk": produk, "mobil": mobilTeks(daftarMobil),
 			"merk": merk, "harga_pasaran": harga, "harga_pasaran_tanggal": nullTanggal(tgl), "harga_rata_jual": rata,
 			"harga_pasaran_otomatis": otomatis, "harga_bengkel": bengkel, "harga_modal": modal, "harga_modal_tanggal": nullTanggal(modalTgl), "modal_kode": modalKode,
-			"daftar_mobil": daftarMobil, "harga_mobil": hm,
+			"daftar_mobil": daftarMobil, "harga_mobil": hm, "harga_lain": hl,
 			// Total value = sisa stok × modal tiap batch; untung dihitung dari harga pasaran di frontend.
 			"total_stok": stok, "total_nilai": nilai,
 		})

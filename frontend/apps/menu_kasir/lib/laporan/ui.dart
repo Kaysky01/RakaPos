@@ -125,15 +125,31 @@ class TabelTotal<T> extends StatelessWidget {
   final List<Widget> Function(T row, int index) sel;
   final String kosong;
   final String? total;
+  final void Function(T row)? onTapRow;
 
-  const TabelTotal({super.key, required this.kolom, required this.rows, required this.sel, this.kosong = 'Belum ada data', this.total});
+  const TabelTotal({
+    super.key,
+    required this.kolom,
+    required this.rows,
+    required this.sel,
+    this.kosong = 'Belum ada data',
+    this.total,
+    this.onTapRow,
+  });
 
   @override
   Widget build(BuildContext context) => Panel(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            AppTable<T>(kolom: kolom, rows: rows, sel: sel, kosong: kosong, shrinkWrap: true),
+            AppTable<T>(
+              kolom: kolom,
+              rows: rows,
+              sel: sel,
+              kosong: kosong,
+              shrinkWrap: true,
+              onTapRow: onTapRow == null ? null : (r, _) => onTapRow!(r),
+            ),
             if (total != null)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

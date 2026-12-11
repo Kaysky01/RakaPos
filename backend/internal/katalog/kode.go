@@ -3,9 +3,11 @@ package katalog
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"hash/fnv"
 	"math/rand"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/rakapos/backend/internal/api"
+	"github.com/rs/zerolog/log"
 )
 
 // KunciKode: angka yang punya huruf pengganti di Setting Kode.
@@ -48,12 +51,15 @@ func EncodeKode(n int64, peta map[string]string) string {
 type KodeModal struct {
 	Peta map[string]string
 	Acak int
+	// Bulat: Pembulatan Tampilan Harga Modal (PDF hal. 54), dibulatkan ke atas sebelum dijadikan kode.
+	Bulat []Pembulatan
 }
 
 // Encode: kode modal dengan huruf acak di posisi acak (depan/tengah/belakang), mis. 125000 → ABEM → PABQEMY.
 // Huruf acak diambil dari huruf yang TIDAK dipakai di peta, jadi kode asli tetap bisa dibaca dengan membuangnya.
 // Acakan ditentukan dari seed (mis. id batch), jadi kode yang sama tidak berubah tiap layar dibuka ulang.
 func (k KodeModal) Encode(n int64, seed string) string {
+	n = bulatkan(n, k.Bulat)
 	return sisipAcak(EncodeKode(n, k.Peta), k.Peta, k.Acak, seed+"|"+strconv.FormatInt(n, 10))
 }
 
@@ -117,9 +123,15 @@ func LoadKodeModal(ctx context.Context, db *sql.DB, storeID string) (KodeModal, 
 		return KodeModal{}, err
 	}
 	k := KodeModal{Peta: peta}
-	err = db.QueryRowContext(ctx, `SELECT kode_acak_modal FROM stores WHERE id = ?`, storeID).Scan(&k.Acak)
+	var bulat []byte
+	err = db.QueryRowContext(ctx, `SELECT kode_acak_modal, modal_pembulatan FROM stores WHERE id = ?`, storeID).Scan(&k.Acak, &bulat)
 	if err == sql.ErrNoRows {
 		err = nil
+	}
+	if err == nil && len(bulat) > 0 {
+		if e := json.Unmarshal(bulat, &k.Bulat); e != nil {
+			log.Warn().Err(e).Msg("modal_pembulatan rusak, diabaikan")
+		}
 	}
 	return k, err
 }
@@ -143,7 +155,37 @@ func (h *Handler) getKodeHarga(c *gin.Context) {
 		api.Error(c, err)
 		return
 	}
-	api.OK(c, gin.H{"modal": modal.Peta, "pasaran": pasaran, "acak_modal": modal.Acak, "maks_acak": maksAcakModal})
+	bulat := modal.Bulat
+	if bulat == nil {
+		bulat = []Pembulatan{}
+	}
+	api.OK(c, gin.H{"modal": modal.Peta, "pasaran": pasaran, "acak_modal": modal.Acak, "maks_acak": maksAcakModal,
+		"pembulatan_modal": bulat})
+}
+
+// putPembulatanModal: Setting Kode "Pembulatan Tampilan Harga Modal". Daftar kosong = tanpa pembulatan.
+func (h *Handler) putPembulatanModal(c *gin.Context) {
+	var b struct {
+		Pembulatan []Pembulatan `json:"pembulatan"`
+	}
+	if !api.Bind(c, &b) {
+		return
+	}
+	sort.Slice(b.Pembulatan, func(i, j int) bool { return b.Pembulatan[i].Dari < b.Pembulatan[j].Dari })
+	if err := validasiPembulatan(b.Pembulatan); err != nil {
+		api.Error(c, err)
+		return
+	}
+	var nilai any
+	if len(b.Pembulatan) > 0 {
+		raw, _ := json.Marshal(b.Pembulatan)
+		nilai = string(raw)
+	}
+	if _, err := h.db.ExecContext(c, `UPDATE stores SET modal_pembulatan = ? WHERE id = ?`, nilai, api.KatalogID(c)); err != nil {
+		api.Error(c, err)
+		return
+	}
+	h.getKodeHarga(c)
 }
 
 // validasiPeta: 12 angka wajib terisi, satu huruf A–Z per angka, tidak boleh ada huruf kembar (kode harus bisa dibaca balik).

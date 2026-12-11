@@ -66,8 +66,7 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
 
   KalibrasiLabel get _tersimpan => _setingan!.daftar[_indeks];
 
-  bool get _berubah =>
-      _k != null && _k!.toJson().toString() != _tersimpan.toJson().toString();
+  bool get _berubah => _k != null && _k!.toJson().toString() != _tersimpan.toJson().toString();
 
   void _ubah(Map<String, dynamic> ubah) {
     setState(() => _k = _k!.salin(ubah));
@@ -96,8 +95,7 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
   Future<void> _simpan() async {
     final daftar = [..._setingan!.daftar];
     daftar[_indeks] = _k!;
-    await _tulis(SetinganLabel(daftar, _indeks),
-        pesan: 'Setingan "${_k!.nama}" disimpan dan dipakai untuk cetak');
+    await _tulis(SetinganLabel(daftar, _indeks), pesan: 'Setingan "${_k!.nama}" disimpan dan dipakai untuk cetak');
   }
 
   /// Pilih setingan lain: langsung jadi setingan yang dipakai untuk cetak.
@@ -136,24 +134,18 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
               TextField(
                 controller: c,
                 autofocus: true,
-                decoration: const InputDecoration(
-                    labelText: 'Nama setingan', hintText: 'mis. 5x4'),
+                decoration: const InputDecoration(labelText: 'Nama setingan', hintText: 'mis. 5x4'),
                 onSubmitted: (v) => Navigator.pop(ctx, v),
               ),
               const SizedBox(height: 8),
-              const Text(
-                  'Nilai awal disalin dari setingan yang sedang dibuka, lalu bisa diubah.',
-                  style: TextStyle(
-                      fontSize: 12.5, color: AppColors.textSecondary)),
+              const Text('Nilai awal disalin dari setingan yang sedang dibuka, lalu bisa diubah.',
+                  style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
             ],
           ),
         ),
         actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx, c.text),
-              child: const Text('Tambah')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Tambah')),
         ],
       ),
     );
@@ -161,8 +153,7 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
     if (nama == null || nama.trim().isEmpty || !mounted) return;
     final baru = _k!.salin({'nama': nama.trim()});
     final daftar = [..._setingan!.daftar, baru];
-    await _tulis(SetinganLabel(daftar, daftar.length - 1),
-        pesan: 'Setingan "${baru.nama}" ditambahkan');
+    await _tulis(SetinganLabel(daftar, daftar.length - 1), pesan: 'Setingan "${baru.nama}" ditambahkan');
     setState(() {
       _indeks = daftar.length - 1;
       _k = baru;
@@ -174,8 +165,7 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
   Future<void> _hapus() async {
     final daftar = [..._setingan!.daftar];
     if (daftar.length <= 1) return;
-    if (!await konfirmasiHapus(context,
-        pesan: 'Setingan "${_tersimpan.nama}" dihapus dari komputer ini.')) {
+    if (!await konfirmasiHapus(context, pesan: 'Setingan "${_tersimpan.nama}" dihapus dari komputer ini.')) {
       return;
     }
     final nama = _tersimpan.nama;
@@ -219,12 +209,10 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
     return KartuPengaturan(
       ikon: Icons.qr_code_2,
       judul: 'Setingan Stiker Barcode',
-      keterangan:
-          'Ikuti langkah 1 sampai 5 dari atas. Satu setingan untuk satu ukuran stiker (mis. "5x4", "4x3"); '
+      keterangan: 'Ikuti langkah 1 sampai 5 dari atas. Satu setingan untuk satu ukuran stiker (mis. "5x4", "4x3"); '
           'saat ganti gulungan stiker cukup pilih setingannya. Disimpan di komputer ini saja.',
       child: k == null || s == null
-          ? const Padding(
-              padding: EdgeInsets.all(12), child: LinearProgressIndicator())
+          ? const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator())
           : Wrap(
               spacing: 32,
               runSpacing: 16,
@@ -238,24 +226,17 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                       Langkah(
                         nomor: 1,
                         judul: 'Pilih printer stiker',
-                        keterangan:
-                            'Printer yang dipakai untuk semua cetak barcode di komputer ini.',
+                        keterangan: 'Printer yang dipakai untuk semua cetak barcode di komputer ini.',
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             DropdownButtonFormField<String>(
-                              initialValue: _daftarPrinter.contains(_printer)
-                                  ? _printer
-                                  : '',
+                              initialValue: _daftarPrinter.contains(_printer) ? _printer : '',
                               isExpanded: true,
-                              decoration: const InputDecoration(
-                                  labelText: 'Printer barcode'),
+                              decoration: const InputDecoration(labelText: 'Printer barcode'),
                               items: [
-                                const DropdownMenuItem(
-                                    value: '',
-                                    child: Text('Tanya setiap cetak')),
-                                for (final p in _daftarPrinter)
-                                  DropdownMenuItem(value: p, child: Text(p)),
+                                const DropdownMenuItem(value: '', child: Text('Tanya setiap cetak')),
+                                for (final p in _daftarPrinter) DropdownMenuItem(value: p, child: Text(p)),
                               ],
                               onChanged: _pilihPrinter,
                             ),
@@ -265,9 +246,7 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                                 child: Text(
                                     'Belum dipilih: setiap cetak akan muncul dialog Windows. Pilih printer stiker '
                                     '(mis. ZDesigner ZD230) supaya langsung tercetak.',
-                                    style: TextStyle(
-                                        fontSize: 12,
-                                        color: AppColors.warning)),
+                                    style: TextStyle(fontSize: 12, color: AppColors.warning)),
                               ),
                           ],
                         ),
@@ -275,8 +254,7 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                       Langkah(
                         nomor: 2,
                         judul: 'Ukuran stiker',
-                        keterangan:
-                            'Klik ukuran yang sama dengan gulungan stiker, atau isi sendiri. Ukur SATU stiker '
+                        keterangan: 'Klik ukuran yang sama dengan gulungan stiker, atau isi sendiri. Ukur SATU stiker '
                             'pakai penggaris (tanpa kertas putih di pinggir gulungan).',
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -285,12 +263,10 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                               children: [
                                 Expanded(
                                   child: DropdownButtonFormField<int>(
-                                    key: ValueKey(
-                                        'setingan-${s.daftar.length}-$_indeks'),
+                                    key: ValueKey('setingan-${s.daftar.length}-$_indeks'),
                                     initialValue: _indeks,
                                     isExpanded: true,
-                                    decoration: const InputDecoration(
-                                        labelText: 'Setingan dipakai'),
+                                    decoration: const InputDecoration(labelText: 'Setingan dipakai'),
                                     items: [
                                       for (final (i, x) in s.daftar.indexed)
                                         DropdownMenuItem(
@@ -299,22 +275,19 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                                               '${x.nama}   (${_fmt(x.lebar)}x${_fmt(x.tinggi)} mm, ${x.kolom} line)'),
                                         ),
                                     ],
-                                    onChanged: (i) =>
-                                        i == null ? null : _pilih(i),
+                                    onChanged: (i) => i == null ? null : _pilih(i),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
                                 IconButton.outlined(
-                                  tooltip:
-                                      'Tambah setingan (untuk ukuran stiker lain)',
+                                  tooltip: 'Tambah setingan (untuk ukuran stiker lain)',
                                   onPressed: _tambah,
                                   icon: const Icon(Icons.add),
                                 ),
                                 const SizedBox(width: 4),
                                 IconButton.outlined(
                                   tooltip: 'Hapus setingan ini',
-                                  onPressed:
-                                      s.daftar.length > 1 ? _hapus : null,
+                                  onPressed: s.daftar.length > 1 ? _hapus : null,
                                   icon: const Icon(Icons.delete_outline),
                                 ),
                               ],
@@ -322,16 +295,12 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                             const SizedBox(height: 10),
                             TextField(
                               controller: _nama,
-                              decoration: const InputDecoration(
-                                  labelText: 'Nama setingan',
-                                  hintText: 'mis. 5x4'),
+                              decoration: const InputDecoration(labelText: 'Nama setingan', hintText: 'mis. 5x4'),
                               onChanged: (v) => _ubah({'nama': v}),
                             ),
                             const SizedBox(height: 12),
                             const Text('Ukuran umum (klik untuk memakai):',
-                                style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: AppColors.textSecondary)),
+                                style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
                             const SizedBox(height: 6),
                             Wrap(
                               spacing: 6,
@@ -339,11 +308,8 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                               children: [
                                 for (final u in _ukuranUmum)
                                   ChoiceChip(
-                                    label: Text(
-                                        '${_fmt(u.lebar)}x${_fmt(u.tinggi)} mm · ${u.kolom} line'),
-                                    selected: k.lebar == u.lebar &&
-                                        k.tinggi == u.tinggi &&
-                                        k.kolom == u.kolom,
+                                    label: Text('${_fmt(u.lebar)}x${_fmt(u.tinggi)} mm · ${u.kolom} line'),
+                                    selected: k.lebar == u.lebar && k.tinggi == u.tinggi && k.kolom == u.kolom,
                                     onSelected: (_) => _ubah(u.isi),
                                   ),
                               ],
@@ -376,8 +342,7 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                                   satuan: 'mm',
                                   langkah: 0.5,
                                   onUbah: (v) => _ubah({'jarak_kolom': v})),
-                            const _Catatan(
-                                'Line = jumlah stiker berdampingan dalam satu baris gulungan. Lihat '
+                            const _Catatan('Line = jumlah stiker berdampingan dalam satu baris gulungan. Lihat '
                                 'gulungannya: 1 stiker per baris = 1 line, 2 stiker kiri-kanan = 2 line.'),
                           ],
                         ),
@@ -385,8 +350,7 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                       Langkah(
                         nomor: 3,
                         judul: 'Samakan ukuran kertas di driver printer',
-                        keterangan:
-                            'Ukuran kertas diambil dari driver printer Windows, jadi harus sama dengan '
+                        keterangan: 'Ukuran kertas diambil dari driver printer Windows, jadi harus sama dengan '
                             'langkah 2. Cukup sekali per ukuran gulungan.',
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -394,20 +358,16 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                             Container(
                               width: double.infinity,
                               padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                  color: AppColors.accentLight,
-                                  borderRadius: BorderRadius.circular(8)),
+                              decoration:
+                                  BoxDecoration(color: AppColors.accentLight, borderRadius: BorderRadius.circular(8)),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  const Text(
-                                      'Isi di Printing Preferences > Page Setup (atau Paper / Stock):',
+                                  const Text('Isi di Printing Preferences > Page Setup (atau Paper / Stock):',
                                       style: TextStyle(fontSize: 12.5)),
                                   const SizedBox(height: 6),
-                                  _NilaiDriver('Lebar (Width)',
-                                      '${_fmt(k.lebarBaris)} mm'),
-                                  _NilaiDriver('Tinggi (Height / Length)',
-                                      '${_fmt(k.tinggi)} mm'),
+                                  _NilaiDriver('Lebar (Width)', '${_fmt(k.lebarBaris)} mm'),
+                                  _NilaiDriver('Tinggi (Height / Length)', '${_fmt(k.tinggi)} mm'),
                                   const _NilaiDriver('Orientasi', 'Portrait'),
                                   if (k.kolom > 1)
                                     Padding(
@@ -415,24 +375,20 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                                       child: Text(
                                           'Lebar = ${k.kolom} stiker x ${_fmt(k.lebar)} mm + '
                                           '${k.kolom - 1} celah x ${_fmt(k.jarakKolom)} mm.',
-                                          style: const TextStyle(
-                                              fontSize: 12,
-                                              color: AppColors.textSecondary)),
+                                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
                                     ),
                                 ],
                               ),
                             ),
                             const SizedBox(height: 8),
                             OutlinedButton.icon(
-                              onPressed: () =>
-                                  bukaSetelanPrinter(context, _printer),
+                              onPressed: () => bukaSetelanPrinter(context, _printer),
                               icon: const Icon(Icons.open_in_new, size: 18),
                               label: Text(_printer == null
                                   ? 'Buka daftar printer Windows'
                                   : 'Buka Printing Preferences printer ini'),
                             ),
-                            const _Catatan(
-                                'Printer Zebra: setelah ganti gulungan, kalibrasi dulu: tahan tombol '
+                            const _Catatan('Printer Zebra: setelah ganti gulungan, kalibrasi dulu: tahan tombol '
                                 'feed sampai lampu berkedip 2 kali lalu lepas (atau Tools > Calibrate di '
                                 'Printing Preferences).'),
                           ],
@@ -441,8 +397,7 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                       Langkah(
                         nomor: 4,
                         judul: 'Cetak tes, lalu betulkan posisi',
-                        keterangan:
-                            'Cetak tes mencetak bingkai hitam. Bingkai harus jatuh tepat di pinggir tiap '
+                        keterangan: 'Cetak tes mencetak bingkai hitam. Bingkai harus jatuh tepat di pinggir tiap '
                             'stiker. Kalau bergeser, klik panah ke arah isi harus dipindah (0,5 mm per klik), '
                             'lalu cetak tes lagi.',
                         child: Column(
@@ -476,26 +431,31 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                         nomor: 5,
                         judul: 'Tampilan isi stiker',
                         keterangan:
-                            'Atur arah, besar tulisan, dan barcode. Pratinjau di kanan langsung berubah.',
+                            'Atur susunan isi, arah, besar tulisan, dan barcode. Pratinjau di kanan langsung berubah.',
                         terakhir: true,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            const JudulKecil('Susunan isi stiker (atas → bawah)'),
+                            SusunanStiker(
+                              susunan: k.susunan,
+                              onUbah: (v) => _ubah({'susunan': v}),
+                            ),
+                            const _Catatan(
+                                'Ceklis = dicetak. Panah untuk memindah urutan. Garis barcode selalu dicetak.'),
+                            const SizedBox(height: 10),
                             const JudulKecil('Arah isi stiker'),
                             SegmentedButton<int>(
                               segments: const [
                                 ButtonSegment(value: 0, label: Text('Normal')),
                                 ButtonSegment(value: 90, label: Text('90° ↻')),
-                                ButtonSegment(
-                                    value: 180, label: Text('Terbalik')),
+                                ButtonSegment(value: 180, label: Text('Terbalik')),
                                 ButtonSegment(value: 270, label: Text('90° ↺')),
                               ],
                               selected: {k.putaran},
-                              onSelectionChanged: (v) =>
-                                  _ubah({'putaran': v.first}),
+                              onSelectionChanged: (v) => _ubah({'putaran': v.first}),
                             ),
-                            const _Catatan(
-                                '90°: tulisan berdiri mengikuti sisi tinggi stiker (cocok untuk stiker '
+                            const _Catatan('90°: tulisan berdiri mengikuti sisi tinggi stiker (cocok untuk stiker '
                                 'yang lebih tinggi daripada lebarnya). Terbalik: kalau hasil cetak keluar terbalik.'),
                             const SizedBox(height: 10),
                             const JudulKecil('Besar tulisan'),
@@ -517,14 +477,11 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                                 satuan: 'pt',
                                 langkah: 0.5,
                                 onUbah: (v) => _ubah({'ukuran_mobil': v})),
-                            const _Catatan(
-                                'Tulisan terpotong di pratinjau? Kecilkan angkanya.'),
+                            const _Catatan('Tulisan terpotong di pratinjau? Kecilkan angkanya.'),
                             const SizedBox(height: 10),
                             const JudulKecil('Garis barcode'),
                             InputAngka(
-                                label: k.tinggiBarcode <= 0
-                                    ? 'Tinggi (0 = isi sisa tempat)'
-                                    : 'Tinggi',
+                                label: k.tinggiBarcode <= 0 ? 'Tinggi (0 = isi sisa tempat)' : 'Tinggi',
                                 nilai: k.tinggiBarcode,
                                 satuan: 'mm',
                                 langkah: 1,
@@ -535,8 +492,7 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                                 satuan: '%',
                                 langkah: 5,
                                 onUbah: (v) => _ubah({'lebar_barcode': v})),
-                            const _Catatan(
-                                'Barcode susah discan? Perbesar lebarnya; garis yang terlalu rapat '
+                            const _Catatan('Barcode susah discan? Perbesar lebarnya; garis yang terlalu rapat '
                                 'sulit dibaca scanner.'),
                           ],
                         ),
@@ -558,10 +514,7 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                           ),
                           TextButton(
                             onPressed: () {
-                              _ubah({
-                                ...KalibrasiLabel.bawaan.toJson(),
-                                'nama': k.nama
-                              });
+                              _ubah({...KalibrasiLabel.bawaan.toJson(), 'nama': k.nama});
                             },
                             child: const Text('Kembalikan bawaan'),
                           ),
@@ -570,10 +523,8 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                       if (_berubah)
                         const Padding(
                           padding: EdgeInsets.only(top: 6),
-                          child: Text(
-                              'Belum disimpan. Cetak Tes memakai nilai di atas walau belum disimpan.',
-                              style: TextStyle(
-                                  fontSize: 12, color: AppColors.warning)),
+                          child: Text('Belum disimpan. Cetak Tes memakai nilai di atas walau belum disimpan.',
+                              style: TextStyle(fontSize: 12, color: AppColors.warning)),
                         ),
                     ],
                   ),
@@ -581,6 +532,73 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                 _Pratinjau(k: k, gambar: _pratinjau),
               ],
             ),
+    );
+  }
+}
+
+/// Daftar bagian isi stiker: yang dicetak (urut sesuai [susunan]) lalu yang disembunyikan. Ceklis = tampil,
+/// panah = pindah urutan. Garis barcode tidak bisa disembunyikan.
+class SusunanStiker extends StatelessWidget {
+  final List<String> susunan;
+  final ValueChanged<List<String>> onUbah;
+
+  const SusunanStiker({super.key, required this.susunan, required this.onUbah});
+
+  @override
+  Widget build(BuildContext context) {
+    final semua = [...susunan, ...isiStiker.keys.where((e) => !susunan.contains(e))];
+    void pindah(String e, int arah) {
+      final l = [...susunan];
+      final i = l.indexOf(e), j = i + arah;
+      if (i < 0 || j < 0 || j >= l.length) return;
+      l
+        ..removeAt(i)
+        ..insert(j, e);
+      onUbah(l);
+    }
+
+    return Container(
+      decoration: BoxDecoration(border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(8)),
+      child: Column(
+        children: [
+          for (final e in semua)
+            Builder(builder: (_) {
+              final tampil = susunan.contains(e);
+              final i = susunan.indexOf(e);
+              return SizedBox(
+                height: 40,
+                child: Row(
+                  children: [
+                    Checkbox(
+                      value: tampil,
+                      onChanged: e == 'barcode'
+                          ? null
+                          : (v) => onUbah(v == true ? [...susunan, e] : susunan.where((x) => x != e).toList()),
+                    ),
+                    Expanded(
+                      child: Text(
+                        isiStiker[e]!,
+                        style: TextStyle(color: tampil ? null : AppColors.textSecondary, fontSize: 13.5),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Naik',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: tampil && i > 0 ? () => pindah(e, -1) : null,
+                      icon: const Icon(Icons.arrow_upward, size: 18),
+                    ),
+                    IconButton(
+                      tooltip: 'Turun',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: tampil && i < susunan.length - 1 ? () => pindah(e, 1) : null,
+                      icon: const Icon(Icons.arrow_downward, size: 18),
+                    ),
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
     );
   }
 }
@@ -594,15 +612,8 @@ class _Ukuran {
 
   const _Ukuran(this.lebar, this.tinggi, this.kolom, [this.lain = const {}]);
 
-  Map<String, dynamic> get isi => {
-        'lebar': lebar,
-        'tinggi': tinggi,
-        'kolom': kolom,
-        'jarak_kolom': 2,
-        'geser_x': 0,
-        'geser_y': 0,
-        ...lain
-      };
+  Map<String, dynamic> get isi =>
+      {'lebar': lebar, 'tinggi': tinggi, 'kolom': kolom, 'jarak_kolom': 2, 'geser_x': 0, 'geser_y': 0, ...lain};
 }
 
 const _ukuranUmum = [
@@ -611,8 +622,7 @@ const _ukuranUmum = [
   _Ukuran(50, 30, 2),
   _Ukuran(40, 30, 2),
   _Ukuran(60, 30, 1),
-  _Ukuran(33, 15, 3,
-      {'tepi': 1, 'ukuran_nama': 5, 'ukuran_kode': 4.5, 'ukuran_mobil': 4.5}),
+  _Ukuran(33, 15, 3, {'tepi': 1, 'ukuran_nama': 5, 'ukuran_kode': 4.5, 'ukuran_mobil': 4.5}),
   _Ukuran(100, 50, 1, {'ukuran_nama': 10, 'ukuran_kode': 9, 'ukuran_mobil': 8}),
 ];
 
@@ -670,22 +680,16 @@ class Langkah extends StatelessWidget {
           padding: EdgeInsets.only(left: 26, bottom: terakhir ? 8 : 22),
           decoration: terakhir
               ? null
-              : const BoxDecoration(
-                  border: Border(
-                      left: BorderSide(color: AppColors.border, width: 2))),
+              : const BoxDecoration(border: Border(left: BorderSide(color: AppColors.border, width: 2))),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Padding(
                 padding: const EdgeInsets.only(top: 3),
-                child: Text(judul,
-                    style: const TextStyle(
-                        fontSize: 14.5, fontWeight: FontWeight.w700)),
+                child: Text(judul, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700)),
               ),
               const SizedBox(height: 2),
-              Text(keterangan,
-                  style: const TextStyle(
-                      fontSize: 12.5, color: AppColors.textSecondary)),
+              Text(keterangan, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
               const SizedBox(height: 10),
               child,
             ],
@@ -698,13 +702,9 @@ class Langkah extends StatelessWidget {
             width: 26,
             height: 26,
             alignment: Alignment.center,
-            decoration: const BoxDecoration(
-                color: AppColors.accent, shape: BoxShape.circle),
-            child: Text('$nomor',
-                style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 13)),
+            decoration: const BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
+            child:
+                Text('$nomor', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13)),
           ),
         ),
       ],
@@ -725,13 +725,9 @@ class _Catatan extends StatelessWidget {
           children: [
             const Padding(
               padding: EdgeInsets.only(top: 1, right: 6),
-              child: Icon(Icons.info_outline,
-                  size: 14, color: AppColors.textMuted),
+              child: Icon(Icons.info_outline, size: 14, color: AppColors.textMuted),
             ),
-            Expanded(
-                child: Text(teks,
-                    style: const TextStyle(
-                        fontSize: 12, color: AppColors.textSecondary))),
+            Expanded(child: Text(teks, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary))),
           ],
         ),
       );
@@ -748,14 +744,8 @@ class _NilaiDriver extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 1),
         child: Row(
           children: [
-            SizedBox(
-                width: 190,
-                child: Text(label, style: const TextStyle(fontSize: 13))),
-            Text(nilai,
-                style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.accent)),
+            SizedBox(width: 190, child: Text(label, style: const TextStyle(fontSize: 13))),
+            Text(nilai, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.accent)),
           ],
         ),
       );
@@ -776,14 +766,9 @@ class MasalahUmum extends StatelessWidget {
         child: ExpansionTile(
           tilePadding: EdgeInsets.zero,
           childrenPadding: const EdgeInsets.only(bottom: 8),
-          leading:
-              const Icon(Icons.help_outline, size: 20, color: AppColors.accent),
-          title: const Text(
-              'Hasil cetak belum pas? Lihat masalah yang sering terjadi',
-              style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.accent)),
+          leading: const Icon(Icons.help_outline, size: 20, color: AppColors.accent),
+          title: const Text('Hasil cetak belum pas? Lihat masalah yang sering terjadi',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.accent)),
           children: [
             for (final (masalah, solusi) in daftar)
               Padding(
@@ -793,20 +778,13 @@ class MasalahUmum extends StatelessWidget {
                   children: [
                     const Padding(
                       padding: EdgeInsets.only(top: 2, right: 8),
-                      child: Icon(Icons.chevron_right,
-                          size: 16, color: AppColors.textMuted),
+                      child: Icon(Icons.chevron_right, size: 16, color: AppColors.textMuted),
                     ),
                     Expanded(
                       child: Text.rich(
                         TextSpan(children: [
-                          TextSpan(
-                              text: '$masalah\n',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w600)),
-                          TextSpan(
-                              text: solusi,
-                              style: const TextStyle(
-                                  color: AppColors.textSecondary)),
+                          TextSpan(text: '$masalah\n', style: const TextStyle(fontWeight: FontWeight.w600)),
+                          TextSpan(text: solusi, style: const TextStyle(color: AppColors.textSecondary)),
                         ]),
                         style: const TextStyle(fontSize: 12.5, height: 1.35),
                       ),
@@ -828,8 +806,7 @@ Future<void> bukaSetelanPrinter(BuildContext context, String? printer) async {
     if (printer == null) {
       await Process.start('explorer.exe', ['ms-settings:printers']);
     } else {
-      await Process.start(
-          'rundll32.exe', ['printui.dll,PrintUIEntry', '/e', '/n', printer]);
+      await Process.start('rundll32.exe', ['printui.dll,PrintUIEntry', '/e', '/n', printer]);
     }
   } catch (e) {
     if (context.mounted) tampilkanError(context, e);
@@ -846,34 +823,27 @@ class _DiagramUkuran extends StatelessWidget {
   Widget build(BuildContext context) {
     final skala = (300 / k.lebarBaris).clamp(0.8, 2.4);
     final celah = (k.jarakKolom * skala).clamp(6.0, 30.0);
-    const gaya = TextStyle(
-        fontSize: 11, color: AppColors.accent, fontWeight: FontWeight.w600);
+    const gaya = TextStyle(fontSize: 11, color: AppColors.accent, fontWeight: FontWeight.w600);
     Widget stiker(bool pertama) => Container(
           width: k.lebar * skala,
           height: k.tinggi * skala,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: Colors.white,
-            border: Border.all(
-                color: pertama ? AppColors.accent : AppColors.textMuted,
-                width: pertama ? 1.5 : 1),
+            border: Border.all(color: pertama ? AppColors.accent : AppColors.textMuted, width: pertama ? 1.5 : 1),
             borderRadius: BorderRadius.circular(3),
           ),
-          child: Icon(Icons.qr_code_2,
-              size: (k.tinggi * skala * 0.45).clamp(10, 40),
-              color: AppColors.textMuted),
+          child: Icon(Icons.qr_code_2, size: (k.tinggi * skala * 0.45).clamp(10, 40), color: AppColors.textMuted),
         );
     return Container(
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-          color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(8)),
+      decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(8)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
             width: k.lebar * skala,
-            child: Text('← lebar ${_fmt(k.lebar)} mm →',
-                textAlign: TextAlign.center, style: gaya),
+            child: Text('← lebar ${_fmt(k.lebar)} mm →', textAlign: TextAlign.center, style: gaya),
           ),
           const SizedBox(height: 2),
           Row(
@@ -884,9 +854,7 @@ class _DiagramUkuran extends StatelessWidget {
                 stiker(c == 0),
               ],
               const SizedBox(width: 6),
-              RotatedBox(
-                  quarterTurns: 1,
-                  child: Text('← tinggi ${_fmt(k.tinggi)} mm →', style: gaya)),
+              RotatedBox(quarterTurns: 1, child: Text('← tinggi ${_fmt(k.tinggi)} mm →', style: gaya)),
             ],
           ),
           const SizedBox(height: 4),
@@ -894,8 +862,7 @@ class _DiagramUkuran extends StatelessWidget {
             k.kolom > 1
                 ? '${k.kolom} line: ${k.kolom} stiker berjajar, celah ${_fmt(k.jarakKolom)} mm di antaranya'
                 : '1 line: satu stiker per baris',
-            style:
-                const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+            style: const TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
           ),
         ],
       ),
@@ -910,16 +877,11 @@ class _PadGeser extends StatelessWidget {
   final void Function(double dx, double dy) onGeser;
   final VoidCallback onNol;
 
-  const _PadGeser(
-      {required this.geserX,
-      required this.geserY,
-      required this.onGeser,
-      required this.onNol});
+  const _PadGeser({required this.geserX, required this.geserY, required this.onGeser, required this.onNol});
 
   @override
   Widget build(BuildContext context) {
-    Widget panah(IconData ikon, String tip, double dx, double dy) =>
-        IconButton.outlined(
+    Widget panah(IconData ikon, String tip, double dx, double dy) => IconButton.outlined(
           tooltip: tip,
           onPressed: () => onGeser(dx, dy),
           icon: Icon(ikon, size: 20),
@@ -935,10 +897,7 @@ class _PadGeser extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 panah(Icons.keyboard_arrow_left, 'Geser isi ke kiri', -0.5, 0),
-                IconButton(
-                    tooltip: 'Kembalikan ke tengah',
-                    onPressed: onNol,
-                    icon: const Icon(Icons.restart_alt)),
+                IconButton(tooltip: 'Kembalikan ke tengah', onPressed: onNol, icon: const Icon(Icons.restart_alt)),
                 panah(Icons.keyboard_arrow_right, 'Geser isi ke kanan', 0.5, 0),
               ],
             ),
@@ -950,19 +909,13 @@ class _PadGeser extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Posisi isi sekarang',
-                  style:
-                      TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              const Text('Posisi isi sekarang', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
               const SizedBox(height: 4),
-              Text('Mendatar: ${arah(geserX, 'kanan', 'kiri')}',
-                  style: const TextStyle(fontSize: 13)),
-              Text('Tegak: ${arah(geserY, 'bawah', 'atas')}',
-                  style: const TextStyle(fontSize: 13)),
+              Text('Mendatar: ${arah(geserX, 'kanan', 'kiri')}', style: const TextStyle(fontSize: 13)),
+              Text('Tegak: ${arah(geserY, 'bawah', 'atas')}', style: const TextStyle(fontSize: 13)),
               const SizedBox(height: 6),
-              const Text(
-                  'Contoh: bingkai tercetak terlalu ke kiri dari pinggir stiker → klik panah kanan.',
-                  style:
-                      TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+              const Text('Contoh: bingkai tercetak terlalu ke kiri dari pinggir stiker → klik panah kanan.',
+                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
             ],
           ),
         ),
@@ -976,8 +929,7 @@ String _saranNama(KalibrasiLabel k) {
   return '${cm(k.lebar)}x${cm(k.tinggi)}';
 }
 
-String _fmt(double v) =>
-    v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
+String _fmt(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
 
 class _Pratinjau extends StatelessWidget {
   final KalibrasiLabel k;
@@ -995,9 +947,7 @@ class _Pratinjau extends StatelessWidget {
         const JudulKecil('Pratinjau (bingkai = pinggir stiker)'),
         Container(
           padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-              color: const Color(0xFFF1F1F1),
-              borderRadius: BorderRadius.circular(8)),
+          decoration: BoxDecoration(color: const Color(0xFFF1F1F1), borderRadius: BorderRadius.circular(8)),
           child: SizedBox(
             width: k.lebarBaris * skala,
             height: k.tinggi * skala,
@@ -1005,8 +955,7 @@ class _Pratinjau extends StatelessWidget {
                 ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
                 : DecoratedBox(
                     decoration: const BoxDecoration(color: Colors.white),
-                    child: Image.memory(gambar!,
-                        fit: BoxFit.fill, gaplessPlayback: true),
+                    child: Image.memory(gambar!, fit: BoxFit.fill, gaplessPlayback: true),
                   ),
           ),
         ),
@@ -1029,8 +978,7 @@ class JudulKecil extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(bottom: 4),
-        child: Text(teks,
-            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+        child: Text(teks, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
       );
 }
 
@@ -1097,9 +1045,7 @@ class _InputAngkaState extends State<InputAngka> {
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         children: [
-          Expanded(
-              child:
-                  Text(widget.label, style: const TextStyle(fontSize: 13.5))),
+          Expanded(child: Text(widget.label, style: const TextStyle(fontSize: 13.5))),
           IconButton(
             visualDensity: VisualDensity.compact,
             icon: const Icon(Icons.remove, size: 18),
@@ -1120,10 +1066,7 @@ class _InputAngkaState extends State<InputAngka> {
             icon: const Icon(Icons.add, size: 18),
             onPressed: () => widget.onUbah(widget.nilai + widget.langkah),
           ),
-          SizedBox(
-              width: 34,
-              child: Text(widget.satuan,
-                  style: const TextStyle(color: AppColors.textSecondary))),
+          SizedBox(width: 34, child: Text(widget.satuan, style: const TextStyle(color: AppColors.textSecondary))),
         ],
       ),
     );

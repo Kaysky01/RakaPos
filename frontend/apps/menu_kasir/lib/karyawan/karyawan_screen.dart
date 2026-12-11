@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/auth_provider.dart';
+import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../util/format.dart';
 import '../widgets/app_table.dart';
 import '../widgets/dialogs.dart';
+import 'dialog_karyawan.dart';
+import 'setting_poin.dart';
 
 const _angkaStyle = TextStyle(fontSize: 13, fontFeatures: [FontFeature.tabularFigures()]);
 
@@ -23,6 +25,9 @@ class PoinKaryawan {
   final int poin;
   final int gajiBulanan;
   final int uangHarian;
+  final String? pekerjaan;
+  final String? tanggalMasuk;
+  final bool punyaAkun;
 
   const PoinKaryawan({
     required this.id,
@@ -35,7 +40,12 @@ class PoinKaryawan {
     required this.poin,
     this.gajiBulanan = 0,
     this.uangHarian = 0,
+    this.pekerjaan,
+    this.tanggalMasuk,
+    this.punyaAkun = true,
   });
+
+  String get pekerjaanLabel => (pekerjaan ?? '').trim().isNotEmpty ? pekerjaan! : (_labelPeran[role] ?? role);
 
   factory PoinKaryawan.fromJson(Map<String, dynamic> j) => PoinKaryawan(
         id: j['id'] as String,
@@ -48,12 +58,14 @@ class PoinKaryawan {
         poin: (j['poin'] as num?)?.toInt() ?? 0,
         gajiBulanan: (j['gaji_bulanan'] as num?)?.toInt() ?? 0,
         uangHarian: (j['uang_harian'] as num?)?.toInt() ?? 0,
+        pekerjaan: j['pekerjaan'] as String?,
+        tanggalMasuk: j['tanggal_masuk'] as String?,
+        punyaAkun: j['punya_akun'] as bool? ?? true,
       );
 }
 
-/// Daftar Karyawan: total penjualan tiap akun (pembuat nota) dan poinnya, plus gaji bulanan & uang harian
-/// (dipakai Pembukuan untuk sisa gaji dan uang harian). Klik baris untuk mengatur gaji.
-/// Poin = total penjualan periode ÷ nominal per poin (dibulatkan ke bawah), diatur di layar ini.
+/// Daftar Karyawan (PDF hal. 57–59): karyawan toko (dengan atau tanpa akun login), pekerjaan, tanggal masuk, gaji,
+/// total penjualan & point periode. Klik baris → Buka / Edit / Hapus. Point menurut Setting sistem point.
 class KaryawanScreen extends ConsumerStatefulWidget {
   const KaryawanScreen({super.key});
 
@@ -66,7 +78,8 @@ class _KaryawanScreenState extends ConsumerState<KaryawanScreen> {
   bool _loading = false;
   String? _error;
   List<PoinKaryawan> _list = [];
-  int _nominal = 0;
+  String _keterangan = '';
+  bool _poinAktif = true;
   int _totalSemua = 0;
   int _poinSemua = 0;
 
@@ -101,8 +114,11 @@ class _KaryawanScreenState extends ConsumerState<KaryawanScreen> {
       if (!mounted) return;
       final r = data['ringkasan'] as Map<String, dynamic>? ?? const {};
       setState(() {
-        _nominal = (data['poin_per_nominal'] as num?)?.toInt() ?? 0;
-        _list = [for (final k in (data['karyawan'] as List? ?? const [])) PoinKaryawan.fromJson(k as Map<String, dynamic>)];
+        _keterangan = data['keterangan'] as String? ?? '';
+        _poinAktif = data['poin_aktif'] as bool? ?? true;
+        _list = [
+          for (final k in (data['karyawan'] as List? ?? const [])) PoinKaryawan.fromJson(k as Map<String, dynamic>)
+        ];
         _totalSemua = (r['total'] as num?)?.toInt() ?? 0;
         _poinSemua = (r['poin'] as num?)?.toInt() ?? 0;
       });
@@ -129,29 +145,53 @@ class _KaryawanScreenState extends ConsumerState<KaryawanScreen> {
     if (r != null) _setRentang(r);
   }
 
-  Future<void> _ubahNominal() async {
-    final baru = await showDialog<int>(context: context, builder: (_) => _DialogNominal(awal: _nominal));
-    if (baru == null || baru == _nominal) return;
-    try {
-      await ref.read(apiServiceProvider).put('/karyawan/poin', {'poin_per_nominal': baru});
-      if (!mounted) return;
-      tampilkanInfo(context, 'Poin dihitung ulang: 1 poin tiap ${rupiah(baru)}');
+  Future<void> _settingPoin() async {
+    if (await dialogSettingPoin(context, ref.read(apiServiceProvider)) && mounted) {
+      tampilkanInfo(context, 'Setting sistem point disimpan');
       _muat();
-    } catch (e) {
-      if (mounted) tampilkanError(context, e);
     }
   }
 
-  Future<void> _aturGaji(PoinKaryawan k) async {
-    final hasil = await showDialog<(int, int)>(context: context, builder: (_) => _DialogGaji(karyawan: k));
-    if (hasil == null) return;
-    try {
-      await ref.read(apiServiceProvider).put('/karyawan/${k.id}/gaji', {'gaji_bulanan': hasil.$1, 'uang_harian': hasil.$2});
-      if (!mounted) return;
-      tampilkanInfo(context, 'Gaji ${k.nama} disimpan');
+  ApiService get _api => ref.read(apiServiceProvider);
+
+  Future<void> _tambah() async {
+    if (await dialogFormKaryawan(context, _api) && mounted) {
+      tampilkanInfo(context, 'Karyawan ditambahkan');
       _muat();
-    } catch (e) {
-      if (mounted) tampilkanError(context, e);
+    }
+  }
+
+  Future<void> _menu(PoinKaryawan k, Offset posisi) async {
+    final aksi = await menuAksi(context, posisi, [('buka', 'Buka'), ('edit', 'Edit'), ('hapus', 'Hapus')]);
+    if (!mounted || aksi == null) return;
+    switch (aksi) {
+      case 'buka':
+        if (await dialogBukaKaryawan(context, _api, k.id) && mounted) _muat();
+      case 'edit':
+        try {
+          final d = await _api.get('/karyawan/${k.id}') as Map<String, dynamic>;
+          if (!mounted) return;
+          if (await dialogFormKaryawan(context, _api, data: d) && mounted) {
+            tampilkanInfo(context, 'Data ${k.nama} disimpan');
+            _muat();
+          }
+        } catch (e) {
+          if (mounted) tampilkanError(context, e);
+        }
+      case 'hapus':
+        if (k.punyaAkun) {
+          tampilkanError(context, '${k.nama} punya akun login: hapus akunnya di Setting Daftar Akun');
+          return;
+        }
+        if (!await konfirmasiHapus(context, judul: 'Hapus karyawan ${k.nama}?') || !mounted) return;
+        try {
+          await _api.delete('/karyawan/${k.id}');
+          if (!mounted) return;
+          tampilkanInfo(context, '${k.nama} dihapus');
+          _muat();
+        } catch (e) {
+          if (mounted) tampilkanError(context, e);
+        }
     }
   }
 
@@ -173,8 +213,9 @@ class _KaryawanScreenState extends ConsumerState<KaryawanScreen> {
   }
 
   Widget _barFilter() {
-    final label =
-        _rentang.start == _rentang.end ? tanggal(_rentang.start) : '${tanggal(_rentang.start)}  –  ${tanggal(_rentang.end)}';
+    final label = _rentang.start == _rentang.end
+        ? tanggal(_rentang.start)
+        : '${tanggal(_rentang.start)}  –  ${tanggal(_rentang.end)}';
     Widget preset(String teks, DateTimeRange r) {
       final aktif = r.start == _rentang.start && r.end == _rentang.end;
       return TextButton(
@@ -189,6 +230,15 @@ class _KaryawanScreenState extends ConsumerState<KaryawanScreen> {
 
     return Row(
       children: [
+        SizedBox(
+          height: 40,
+          child: FilledButton.icon(
+            onPressed: _tambah,
+            icon: const Icon(Icons.person_add_alt_1, size: 18),
+            label: const Text('Tambah Karyawan'),
+          ),
+        ),
+        const SizedBox(width: 20),
         const Text('Periode', style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
         const SizedBox(width: 8),
         SizedBox(
@@ -204,16 +254,16 @@ class _KaryawanScreenState extends ConsumerState<KaryawanScreen> {
         preset('Bulan lalu', _bulanLalu()),
         const Spacer(),
         Text(
-          _nominal > 0 ? '1 poin tiap ${rupiah(_nominal)} penjualan' : '',
+          _poinAktif ? _keterangan : 'Sistem point dimatikan',
           style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
         ),
         const SizedBox(width: 8),
         SizedBox(
           height: 40,
           child: OutlinedButton.icon(
-            onPressed: _nominal > 0 ? _ubahNominal : null,
+            onPressed: _settingPoin,
             icon: const Icon(Icons.tune_outlined, size: 16),
-            label: const Text('Atur poin'),
+            label: const Text('Setting sistem point'),
           ),
         ),
       ],
@@ -228,17 +278,17 @@ class _KaryawanScreenState extends ConsumerState<KaryawanScreen> {
     return AppTable<PoinKaryawan>(
       kolom: const [
         Kolom('Nama', flex: 4),
-        Kolom('Username', flex: 3),
-        Kolom('Peran', flex: 2),
+        Kolom('Pekerjaan', flex: 3),
+        Kolom('Tanggal Masuk Kerja', flex: 3),
+        Kolom('Akun login', flex: 3),
         Kolom('Gaji bulanan', flex: 3, align: TextAlign.right),
-        Kolom('Uang harian', flex: 2, align: TextAlign.right),
         Kolom('Jumlah nota', flex: 2, align: TextAlign.right),
         Kolom('Total penjualan', flex: 3, align: TextAlign.right),
         Kolom('Poin', flex: 2, align: TextAlign.right),
       ],
       rows: _list,
-      kosong: 'Belum ada akun karyawan.',
-      onTapRow: (k, _) => _aturGaji(k),
+      kosong: 'Belum ada karyawan. Klik Tambah Karyawan.',
+      onTapRow: _menu,
       sel: (k, _) {
         final redup = !k.aktif;
         final warna = redup ? AppColors.textMuted : AppColors.textPrimary;
@@ -250,13 +300,17 @@ class _KaryawanScreenState extends ConsumerState<KaryawanScreen> {
             ]),
             overflow: TextOverflow.ellipsis,
           ),
-          Text(k.username, style: TextStyle(fontSize: 13, color: redup ? AppColors.textMuted : AppColors.textSecondary)),
-          Text(_labelPeran[k.role] ?? k.role, style: TextStyle(fontSize: 13, color: warna)),
-          Text(k.gajiBulanan > 0 ? rupiah(k.gajiBulanan) : 'Atur',
+          Text(k.pekerjaanLabel, style: TextStyle(fontSize: 13, color: warna)),
+          Text(k.tanggalMasuk == null ? '-' : tanggal(k.tanggalMasuk), style: _angkaStyle.copyWith(color: warna)),
+          Text(
+            k.punyaAkun ? '${k.username} · ${_labelPeran[k.role] ?? k.role}' : 'Belum ada',
+            overflow: TextOverflow.ellipsis,
+            style:
+                TextStyle(fontSize: 13, color: k.punyaAkun && !redup ? AppColors.textSecondary : AppColors.textMuted),
+          ),
+          Text(k.gajiBulanan > 0 ? rupiah(k.gajiBulanan) : '-',
               textAlign: TextAlign.right,
               style: _angkaStyle.copyWith(color: k.gajiBulanan > 0 ? warna : AppColors.textMuted)),
-          Text(k.uangHarian > 0 ? rupiah(k.uangHarian) : '-',
-              textAlign: TextAlign.right, style: _angkaStyle.copyWith(color: k.uangHarian > 0 ? warna : AppColors.textMuted)),
           Text(angka(k.jumlahNota), textAlign: TextAlign.right, style: _angkaStyle.copyWith(color: warna)),
           Text(rupiah(k.total), textAlign: TextAlign.right, style: _angkaStyle.copyWith(color: warna)),
           Text(
@@ -279,7 +333,9 @@ class _KaryawanScreenState extends ConsumerState<KaryawanScreen> {
           children: [
             Text(label, style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
             const SizedBox(width: 8),
-            Text(nilai, style: _angkaStyle.copyWith(fontSize: 15, fontWeight: FontWeight.w600, color: warna ?? AppColors.textPrimary)),
+            Text(nilai,
+                style: _angkaStyle.copyWith(
+                    fontSize: 15, fontWeight: FontWeight.w600, color: warna ?? AppColors.textPrimary)),
           ],
         );
     return Panel(
@@ -298,121 +354,6 @@ class _KaryawanScreenState extends ConsumerState<KaryawanScreen> {
             ),
           ),
           if (_loading) const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
-        ],
-      ),
-    );
-  }
-}
-
-class _DialogNominal extends StatefulWidget {
-  final int awal;
-
-  const _DialogNominal({required this.awal});
-
-  @override
-  State<_DialogNominal> createState() => _DialogNominalState();
-}
-
-class _DialogNominalState extends State<_DialogNominal> {
-  late final _ctrl = TextEditingController(text: angka(widget.awal));
-  String? _error;
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  void _simpan() {
-    final n = parseRupiah(_ctrl.text);
-    if (n < 1000) {
-      setState(() => _error = 'Minimal Rp 1.000');
-      return;
-    }
-    Navigator.pop(context, n);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return FormDialog(
-      judul: 'Atur poin karyawan',
-      onAksi: _simpan,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          FieldBaris(
-            label: '1 poin tiap',
-            child: TextField(
-              controller: _ctrl,
-              autofocus: true,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly, RibuanFormatter()],
-              onSubmitted: (_) => _simpan(),
-              decoration: InputDecoration(prefixText: 'Rp ', isDense: true, errorText: _error),
-            ),
-          ),
-          const Text(
-            'Berlaku untuk semua periode, termasuk penjualan lama.',
-            style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DialogGaji extends StatefulWidget {
-  final PoinKaryawan karyawan;
-
-  const _DialogGaji({required this.karyawan});
-
-  @override
-  State<_DialogGaji> createState() => _DialogGajiState();
-}
-
-class _DialogGajiState extends State<_DialogGaji> {
-  late final _gaji = TextEditingController(text: widget.karyawan.gajiBulanan > 0 ? angka(widget.karyawan.gajiBulanan) : '');
-  late final _harian = TextEditingController(text: widget.karyawan.uangHarian > 0 ? angka(widget.karyawan.uangHarian) : '');
-
-  @override
-  void dispose() {
-    _gaji.dispose();
-    _harian.dispose();
-    super.dispose();
-  }
-
-  void _simpan() => Navigator.pop(context, (parseRupiah(_gaji.text), parseRupiah(_harian.text)));
-
-  @override
-  Widget build(BuildContext context) {
-    final fmt = [FilteringTextInputFormatter.digitsOnly, RibuanFormatter()];
-    return FormDialog(
-      judul: 'Gaji ${widget.karyawan.nama}',
-      onAksi: _simpan,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          FieldBaris(
-            label: 'Gaji bulanan',
-            child: TextField(
-              controller: _gaji,
-              autofocus: true,
-              inputFormatters: fmt,
-              decoration: const InputDecoration(prefixText: 'Rp ', isDense: true),
-            ),
-          ),
-          FieldBaris(
-            label: 'Uang harian',
-            child: TextField(
-              controller: _harian,
-              inputFormatters: fmt,
-              onSubmitted: (_) => _simpan(),
-              decoration: const InputDecoration(prefixText: 'Rp ', isDense: true),
-            ),
-          ),
-          const Text(
-            'Gaji bulanan jadi batas Bon dan Ambil Gaji di Pembukuan. Uang harian jadi isian awal saat absen harian.',
-            style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
-          ),
         ],
       ),
     );

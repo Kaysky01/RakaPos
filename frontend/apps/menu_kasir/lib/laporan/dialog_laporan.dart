@@ -453,7 +453,7 @@ class _KinerjaDialogState extends ConsumerState<KinerjaDialog> {
                       children: [
                         Expanded(
                           child: Text(
-                            'Penjualan atas nama pembuat nota. 1 poin tiap ${rupiah(nInt(d['poin_per_nominal']))}. '
+                            'Penjualan atas nama pembuat nota. ${d['poin_aktif'] == false ? 'Sistem point dimatikan' : d['keterangan_poin'] ?? '1 poin tiap ${rupiah(nInt(d['poin_per_nominal']))}'}. '
                             'Kehadiran dari daftar hadir Uang Harian di Pembukuan.',
                             style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                           ),

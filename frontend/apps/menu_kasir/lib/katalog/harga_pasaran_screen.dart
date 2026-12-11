@@ -10,6 +10,7 @@ import '../widgets/app_table.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/widgets.dart';
 import 'dialog_katalog.dart';
+import 'harga_modal.dart';
 import 'harga_pasaran_otomatis.dart';
 import 'models.dart';
 import 'ui.dart';
@@ -91,6 +92,13 @@ class _HargaPasaranScreenState extends ConsumerState<HargaPasaranScreen> {
     if (mounted) _muat();
   }
 
+  Future<void> _settingModal() async {
+    if (await dialogSettingHargaModal(context, _api) && mounted) {
+      tampilkanInfo(context, 'Setting harga modal disimpan');
+      _muat();
+    }
+  }
+
   Future<void> _konfirmasiUsulan() async {
     if (await dialogUsulanHarga(context, _api) && mounted) _muat();
   }
@@ -107,6 +115,7 @@ class _HargaPasaranScreenState extends ConsumerState<HargaPasaranScreen> {
           'Otomatis',
           'Tanggal Update',
           'Harga per Mobil',
+          'Harga Tambahan',
           'Harga Rata-rata Penjualan',
         ],
         rows: [
@@ -119,6 +128,7 @@ class _HargaPasaranScreenState extends ConsumerState<HargaPasaranScreen> {
               r.hargaPasaranOtomatis ? 'Ya' : 'Tidak',
               tanggal(r.hargaPasaranTanggal),
               r.hargaMobil.map((h) => '${h.mobil} ${angka(h.harga)}').join(', '),
+              r.hargaLain.map((h) => '${h.nama} ${angka(h.harga)}').join(', '),
               r.hargaRataJual,
             ],
         ],
@@ -235,6 +245,12 @@ class _HargaPasaranScreenState extends ConsumerState<HargaPasaranScreen> {
                       onPressed: _settingOtomatis,
                       icon: const Icon(Icons.auto_fix_high, size: 18),
                       label: const Text('Setting Harga Pasaran Otomatis'),
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: _settingModal,
+                      icon: const Icon(Icons.price_change_outlined, size: 18),
+                      label: const Text('Setting Harga Modal'),
                     ),
                   ],
                 )),

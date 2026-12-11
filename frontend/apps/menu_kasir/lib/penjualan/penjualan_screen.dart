@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,12 +12,15 @@ import '../pelanggan/layar_pelanggan.dart' show layarPelangganTerbuka;
 import '../tampilan/logo.dart';
 import '../tampilan/mode_gelap.dart';
 import '../shell/pemilih_toko.dart';
+import 'modal_tertutup.dart';
+import '../pelanggan/iklan_media.dart';
 import '../util/cetak.dart' show Toko, cetakNota;
 import '../util/format.dart';
 import '../util/perangkat.dart';
+import '../util/suara.dart';
 import '../widgets/dialogs.dart';
 import '../hutang/hutang_customer_screen.dart' show dialogBayarBon;
-import '../pembukuan/dialog_retur_customer.dart' show dialogReturCustomer;
+import '../pembukuan/dialog_retur_customer.dart' show dialogMintaRetur;
 import 'keranjang_provider.dart';
 import 'models.dart';
 import 'penjualan_dialogs.dart';
@@ -126,6 +128,9 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
   Map<int, String> _errorBaris = {};
   final Map<int, FocusNode> _hargaFocus = {};
   Timer? _tampilanTimer;
+
+  /// Permintaan retur yang menunggu ACC kasir: dicek berkala sampai disetujui / ditolak.
+  final Map<String, Timer> _tungguRetur = {};
   String? _kunciKirim;
 
   ApiService get _api => ref.read(apiServiceProvider);
@@ -178,6 +183,9 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
   void dispose() {
     _tampilanTimer?.cancel();
     _tokoTimer?.cancel();
+    for (final t in _tungguRetur.values) {
+      t.cancel();
+    }
     HardwareKeyboard.instance.removeHandler(_tangkapScanner);
     for (final c in [_ket, _bonHari, _uang]) {
       c.dispose();
@@ -224,9 +232,23 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
         'keterangan': k.keterangan.trim().isEmpty ? null : k.keterangan.trim(),
         'items': [
           for (final b in k.baris)
-            {'nama': b.item.nama, 'merk': b.item.merk, 'barcode': b.item.barcodeNota, 'qty': b.qty, 'harga_satuan': b.harga, 'total': b.total},
+            {
+              'nama': b.item.nama,
+              'merk': b.item.merk,
+              'barcode': b.item.barcodeNota,
+              'qty': b.qty,
+              'harga_satuan': b.harga,
+              'total': b.total
+            },
           for (final j in k.jasa)
-            {'nama': 'Jasa', 'merk': j.keterangan, 'barcode': '', 'qty': 1, 'harga_satuan': j.nominal, 'total': j.nominal},
+            {
+              'nama': 'Jasa',
+              'merk': j.keterangan,
+              'barcode': '',
+              'qty': 1,
+              'harga_satuan': j.nominal,
+              'total': j.nominal
+            },
         ],
         'subtotal': k.subtotal,
         'jasa': k.totalJasa,
@@ -280,7 +302,9 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
     // Ada dialog terbuka di atas layar ini.
     if (ModalRoute.of(context)?.isCurrent == false) return false;
     // Sedang mengetik di kolom harga / keterangan: biarkan normal.
-    if (FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<EditableText>() != null) return false;
+    if (FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<EditableText>() != null) {
+      return false;
+    }
 
     final now = DateTime.now();
     if (now.difference(_ketikTerakhir).inMilliseconds > 2000) _bufScan.clear();
@@ -438,6 +462,7 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
       _notifier.selesai();
       setState(() => _isiDariKeranjang(ref.read(keranjangProvider).sekarang));
       tampilkanInfo(context, 'Nota ${data['no_nota']} dikirim ke kasir · ${rupiah(k.total)}');
+      if (ref.read(tokoProvider).valueOrNull?.suaraTotal ?? false) unawaited(ucapkanTotal(k.total));
       // Cash/transfer: nota langsung keluar di komputer penjualan ini. Bon dicetak di komputer kasir.
       if (!bon) unawaited(_cetakNotaPenjualan(k, data));
     } on ApiException catch (e) {
@@ -517,21 +542,22 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
         child: Theme(
           data: temaPenjualan(Theme.of(context)),
           child: Container(
-          color: _p.latar,
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _barAtas(state),
-              const SizedBox(height: 10),
-              Divider(height: 1, color: _garis),
-              const SizedBox(height: 12),
-              Expanded(child: _kartu(child: _tabelKeranjang(k))),
-              const SizedBox(height: 10),
-              SizedBox(height: 172, child: _bagianBawah(k)),
-            ],
+            color: _p.latar,
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _barAtas(state),
+                const SizedBox(height: 10),
+                BannerPenjualan(detik: ref.watch(tokoProvider).valueOrNull?.iklanDetik ?? 30),
+                Divider(height: 1, color: _garis),
+                const SizedBox(height: 12),
+                Expanded(child: _kartu(child: _tabelKeranjang(k))),
+                const SizedBox(height: 10),
+                SizedBox(height: 172, child: _bagianBawah(k)),
+              ],
+            ),
           ),
-        ),
         ),
       ),
     );
@@ -567,7 +593,8 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
                       onTutup: () async {
                         final t = state.tabs[i];
                         if (t.baris.isNotEmpty &&
-                            !await konfirmasiHapus(context, judul: 'Tutup tab Customer ${t.no}?', pesan: 'Isi keranjang akan dibuang.')) {
+                            !await konfirmasiHapus(context,
+                                judul: 'Tutup tab Customer ${t.no}?', pesan: 'Isi keranjang akan dibuang.')) {
                           return;
                         }
                         _gantiTab(() => _notifier.tutupTab(i));
@@ -582,7 +609,8 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
                     child: InkWell(
                       borderRadius: BorderRadius.circular(6),
                       onTap: () => _gantiTab(_notifier.tambahTab),
-                      child: const SizedBox(width: 32, height: 32, child: Icon(Icons.add, size: 20, color: Colors.white)),
+                      child:
+                          const SizedBox(width: 32, height: 32, child: Icon(Icons.add, size: 20, color: Colors.white)),
                     ),
                   ),
                 ),
@@ -781,7 +809,8 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
             Icon(ikon, size: 15, color: _teksAbu),
             const SizedBox(width: 4),
             Text(teks,
-                style: TextStyle(fontSize: 13.5, color: _teksTua, fontWeight: tebal ? FontWeight.w700 : FontWeight.w500)),
+                style:
+                    TextStyle(fontSize: 13.5, color: _teksTua, fontWeight: tebal ? FontWeight.w700 : FontWeight.w500)),
           ],
         );
     final ikonKategori = switch (c.kategori) {
@@ -864,7 +893,8 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
                         style: TextStyle(fontFamily: _mono, fontSize: 15, color: _teksTua),
                         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                         onChanged: (s) => _notifier.setBonHari(int.tryParse(s) ?? 0),
-                        decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 8)),
+                        decoration:
+                            const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 8)),
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -913,7 +943,8 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
                                   },
                           ),
                           const SizedBox(width: 6),
-                          _KotakKecil(ikon: Icons.add, latar: _hijauCheckout, tooltip: 'Pilih customer', onTap: _pilihCustomer),
+                          _KotakKecil(
+                              ikon: Icons.add, latar: _hijauCheckout, tooltip: 'Pilih customer', onTap: _pilihCustomer),
                         ],
                       ),
                     ),
@@ -932,9 +963,33 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
     _fokusScan();
   }
 
+  /// Retur dari layar penjualan dikirim ke kasir; kasir yang meng-ACC (PDF hal. 3).
   Future<void> _returBarang() async {
-    if (await dialogReturCustomer(context, _api) && mounted) tampilkanInfo(context, 'Retur disimpan, stok barang kembali');
+    final minta = await dialogMintaRetur(context, _api, terminal: ref.read(terminalProvider));
     _fokusScan();
+    if (minta == null || !mounted) return;
+    tampilkanInfo(context, 'Retur ${rupiah((minta['total'] as num).toInt())} dikirim ke kasir, menunggu ACC');
+    if (ref.read(tokoProvider).valueOrNull?.suaraRetur ?? false) {
+      unawaited(ucapkanRetur((minta['total'] as num).toInt()));
+    }
+    final id = minta['id'] as String;
+    _tungguRetur[id] = Timer.periodic(const Duration(seconds: 3), (_) => _cekRetur(id));
+  }
+
+  Future<void> _cekRetur(String id) async {
+    try {
+      final r = await _api.get('/retur-customer/minta/$id') as Map<String, dynamic>;
+      if (r['status'] == 'menunggu' || !mounted) return;
+      _tungguRetur.remove(id)?.cancel();
+      if (r['status'] == 'disetujui') {
+        tampilkanInfo(context, 'Retur ${rupiah((r['total'] as num).toInt())} sudah di-ACC kasir, stok barang kembali');
+      } else {
+        final alasan = (r['alasan'] as String?) ?? '';
+        tampilkanError(context, 'Retur ditolak kasir${alasan.isEmpty ? '' : ': $alasan'}');
+      }
+    } catch (_) {
+      // Server tidak terjangkau: dicoba lagi di putaran berikutnya.
+    }
   }
 
   Widget _ringkasan(Keranjang k) {
@@ -953,7 +1008,8 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
               const Text('Total', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: _tealTeks)),
               const Spacer(),
               Text(rupiah(k.total),
-                  style: const TextStyle(fontFamily: _mono, fontSize: 22, fontWeight: FontWeight.w700, color: _tealTeks)),
+                  style:
+                      const TextStyle(fontFamily: _mono, fontSize: 22, fontWeight: FontWeight.w700, color: _tealTeks)),
             ],
           ),
           if (k.totalJasa > 0)
@@ -1006,31 +1062,59 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
             ),
           ],
           const Spacer(),
-          SizedBox(
-            height: 44,
-            child: Material(
-              color: _prosesCheckout ? _hijauCheckout.withValues(alpha: 0.6) : _hijauCheckout,
-              borderRadius: BorderRadius.circular(8),
-              elevation: 2,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: _prosesCheckout ? null : _kirim,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    _prosesCheckout
-                        ? const SizedBox(
-                            width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                        : const Text('Checkout',
-                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white)),
-                    const Positioned(
-                      right: 14,
-                      child: Text('F12', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFFD1FAE5))),
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 44,
+                  child: Material(
+                    color: _prosesCheckout ? _hijauCheckout.withValues(alpha: 0.6) : _hijauCheckout,
+                    borderRadius: BorderRadius.circular(8),
+                    elevation: 2,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: _prosesCheckout ? null : _kirim,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          _prosesCheckout
+                              ? const SizedBox(
+                                  width: 22,
+                                  height: 22,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                              : const Text('Checkout',
+                                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Colors.white)),
+                          const Positioned(
+                            right: 14,
+                            child: Text('F12',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFFD1FAE5))),
+                          ),
+                        ],
+                      ),
                     ),
-                  ],
+                  ),
                 ),
               ),
-            ),
+              const SizedBox(width: 8),
+              // Tombol Suara (PDF hal. 1): bacakan total belanja untuk customer.
+              SizedBox(
+                width: 52,
+                height: 44,
+                child: Tooltip(
+                  message: 'Bacakan total belanja',
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      foregroundColor: _hijauCheckout,
+                      side: const BorderSide(color: _hijauCheckout, width: 1.5),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                    onPressed: k.total > 0 ? () => ucapkanTotal(k.total) : null,
+                    child: const Icon(Icons.volume_up_rounded, size: 24),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -1282,7 +1366,8 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
 
     Widget sel(int flex, Widget child, {Alignment align = Alignment.centerLeft}) => Expanded(
           flex: flex,
-          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Align(alignment: align, child: child)),
+          child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10), child: Align(alignment: align, child: child)),
         );
 
     final modal = Column(
@@ -1307,50 +1392,51 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
         children: [
           SizedBox(
             width: _lebarNo,
-            child: Center(
-                child: Text('${widget.nomor}', style: TextStyle(fontSize: 15, color: _teksAbu))),
+            child: Center(child: Text('${widget.nomor}', style: TextStyle(fontSize: 15, color: _teksAbu))),
           ),
           sel(
             _flexNama,
             InkWell(
               onTap: () => detailItemDialog(context, it, blurModal: widget.blurModal),
               child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text.rich(
-                  TextSpan(children: [
-                    TextSpan(text: it.nama, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _teksTua)),
-                    TextSpan(text: ' | ', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _teksTua)),
-                    TextSpan(
-                        text: it.barcode,
-                        style: TextStyle(fontFamily: _mono, fontSize: 16, fontWeight: FontWeight.w600, color: _p.teksKode)),
-                  ]),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${it.merk} | ${it.mobil}',
-                  style: TextStyle(fontSize: 15, color: _teksAbu),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (it.hargaMobil.isNotEmpty)
-                  Text(
-                    'Harga per mobil: ${it.hargaMobil.map((h) => '${h.$1} ${angka(h.$2)}').join('  ·  ')}',
-                    style: const TextStyle(fontSize: 14, color: AppColors.accent, fontWeight: FontWeight.w700),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text.rich(
+                    TextSpan(children: [
+                      TextSpan(
+                          text: it.nama, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _teksTua)),
+                      TextSpan(
+                          text: ' | ', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _teksTua)),
+                      TextSpan(
+                          text: it.barcode,
+                          style: TextStyle(
+                              fontFamily: _mono, fontSize: 16, fontWeight: FontWeight.w600, color: _p.teksKode)),
+                    ]),
                     overflow: TextOverflow.ellipsis,
                   ),
-                if (adaError)
-                  Text(widget.error!, style: const TextStyle(fontSize: 14, color: _merah, fontWeight: FontWeight.w700)),
-              ],
-            ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${it.merk} | ${it.mobil}',
+                    style: TextStyle(fontSize: 15, color: _teksAbu),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (it.hargaMobil.isNotEmpty)
+                    Text(
+                      'Harga per mobil: ${it.hargaMobil.map((h) => '${h.$1} ${angka(h.$2)}').join('  ·  ')}',
+                      style: const TextStyle(fontSize: 14, color: AppColors.accent, fontWeight: FontWeight.w700),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  if (adaError)
+                    Text(widget.error!,
+                        style: const TextStyle(fontSize: 14, color: _merah, fontWeight: FontWeight.w700)),
+                ],
+              ),
             ),
           ),
           sel(
             _flexModal,
-            widget.blurModal
-                ? ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 4, sigmaY: 4), child: modal)
-                : modal,
+            ModalTertutup(tutup: widget.blurModal, child: modal),
           ),
           sel(
             _flexPasaran,
@@ -1490,7 +1576,8 @@ class _BarisJasa extends StatelessWidget {
                   const Text('  |  ', style: TextStyle(fontSize: 16.5, color: AppColors.textMuted)),
                   Expanded(
                     child: Text(jasa.keterangan,
-                        style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
+                        style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700),
+                        overflow: TextOverflow.ellipsis),
                   ),
                 ],
               ),
@@ -1711,8 +1798,9 @@ class _JamPenjualanState extends State<_JamPenjualan> {
   }
 }
 
-/// Poin karyawan bulan berjalan (bar atas aplikasi Penjualan): "Point : 4" dan "Point Total : Rp ...";
-/// tooltip berisi sisa penjualan ke poin berikutnya.
+/// Point bulan berjalan (bar atas aplikasi Penjualan, PDF hal. 1 & 62): "Point Saya" = point akun ini,
+/// "Point Total" = point seluruh karyawan toko. Hanya point barang (jasa tidak). Masing-masing bisa
+/// disembunyikan di Setting sistem point; kalau sistem point dimatikan, keduanya hilang.
 class PoinSayaHeader extends ConsumerWidget {
   const PoinSayaHeader({super.key});
 
@@ -1721,11 +1809,14 @@ class PoinSayaHeader extends ConsumerWidget {
     ref.watch(modeGelapProvider);
     final d = ref.watch(poinSayaProvider);
     int n(String k) => (d?[k] as num?)?.toInt() ?? 0;
+    final saya = d == null || d['tampil_karyawan'] != false;
+    final toko = d == null || d['tampil_toko'] != false;
+    if (!saya && !toko) return const SizedBox.shrink();
     final pesan = d == null
-        ? 'Poin belum termuat'
-        : 'Poin bulan ini dari ${angka(n('jumlah_nota'))} nota lunas/bon\n'
-            '1 poin tiap ${rupiah(n('poin_per_nominal'))}\n'
-            'Kurang ${rupiah(n('kurang'))} lagi untuk poin berikutnya\n'
+        ? 'Point belum termuat'
+        : '${d['keterangan'] ?? ''}\n'
+            'Point bulan ini dari ${angka(n('jumlah_nota'))} nota lunas/bon (${rupiah(n('total'))})\n'
+            'Hanya point barang, jasa tidak dihitung di sini\n'
             'Nota terhitung setelah dibayar di kasir';
     final label = TextStyle(fontSize: 14, color: _p.teksSedang);
     const nilai = TextStyle(fontFamily: _mono, fontSize: 14, fontWeight: FontWeight.w700, color: _tealTeks);
@@ -1735,14 +1826,16 @@ class PoinSayaHeader extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Text.rich(TextSpan(children: [
-            TextSpan(text: 'Point : ', style: label),
-            TextSpan(text: d == null ? '-' : angka(n('poin')), style: nilai),
-          ])),
-          Text.rich(TextSpan(children: [
-            TextSpan(text: 'Point Total : ', style: label),
-            TextSpan(text: d == null ? '-' : rupiah(n('total')), style: nilai),
-          ])),
+          if (saya)
+            Text.rich(TextSpan(children: [
+              TextSpan(text: 'Point Saya : ', style: label),
+              TextSpan(text: d == null ? '-' : angka(n('poin')), style: nilai),
+            ])),
+          if (toko)
+            Text.rich(TextSpan(children: [
+              TextSpan(text: 'Point Total : ', style: label),
+              TextSpan(text: d == null ? '-' : angka(n('poin_toko')), style: nilai),
+            ])),
         ],
       ),
     );
@@ -1838,10 +1931,14 @@ class HeaderPenjualan extends ConsumerWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('RAKA', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1, color: _tealTeks)),
+              const Text('RAKA',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1, color: _tealTeks)),
               Text.rich(TextSpan(children: [
-                TextSpan(text: 'e', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: _p.teks, height: 1)),
-                const TextSpan(text: 'POS', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: _tealTeks, height: 1)),
+                TextSpan(
+                    text: 'e', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: _p.teks, height: 1)),
+                const TextSpan(
+                    text: 'POS',
+                    style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, color: _tealTeks, height: 1)),
               ])),
             ],
           ),

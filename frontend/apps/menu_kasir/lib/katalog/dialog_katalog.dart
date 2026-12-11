@@ -387,6 +387,9 @@ class _DialogMerkState extends _FormState<_DialogMerk> {
   /// Harga pasaran lain per mobil: pilih mobil dari daftar mobil produk, bisa ditambah.
   late final _hargaMobil = DaftarHargaMobil(widget.mobil, widget.merk?.hargaMobil ?? const []);
 
+  /// Harga pasaran tambahan bernama (Bengkel / Grosir / Oper toko / lainnya).
+  late final _hargaLain = DaftarHargaLain(widget.merk?.hargaLain ?? const []);
+
   bool get _edit => widget.merk != null;
   bool get _berkelompok => widget.merk?.kelompokId != null;
 
@@ -418,17 +421,21 @@ class _DialogMerkState extends _FormState<_DialogMerk> {
       c.dispose();
     }
     _hargaMobil.dispose();
+    _hargaLain.dispose();
     super.dispose();
   }
 
   void _simpan() {
     if (!_edit && _merk == null) return gagal('Pilih merk');
+    final salahLain = _hargaLain.salah;
+    if (salahLain != null) return gagal(salahLain);
     final pasaran = parseRupiah(_pasaran.text);
     final body = <String, dynamic>{
       'harga_pasaran_otomatis': _pasaranOtomatis,
       'sku': _isi(_sku),
       'rak': _isi(_rak)?.toUpperCase(),
       if (_hargaMobil.pilihan.isNotEmpty) 'harga_mobil': _hargaMobil.json,
+      'harga_lain': _hargaLain.json,
     };
     if (!_edit || pasaran != widget.merk!.hargaPasaran) body['harga_pasaran'] = pasaran;
     if (!_berkelompok) {
@@ -498,13 +505,15 @@ class _DialogMerkState extends _FormState<_DialogMerk> {
                   ]),
                 ),
                 IsianHargaMobil(data: _hargaMobil),
+                const SizedBox(height: 8),
+                IsianHargaLain(data: _hargaLain),
               ],
             ),
     );
   }
 }
 
-// ─── Edit Harga: pasaran, bengkel, per mobil ─────────────────────────────────
+// ─── Edit Harga: pasaran, per mobil, tambahan (bengkel/grosir/oper toko) ─────────────────────────────────
 
 Future<bool> dialogHarga(BuildContext context, ApiService api, HargaPasaranRow row) =>
     _tampil(context, _DialogHarga(api: api, row: row));
@@ -525,6 +534,9 @@ class _DialogHargaState extends _FormState<_DialogHarga> {
 
   /// Harga pasaran lain per mobil: pilih mobil dari daftar mobil produk, bisa ditambah.
   late final _hargaMobil = DaftarHargaMobil(widget.row.daftarMobil, widget.row.hargaMobil);
+
+  /// Harga pasaran tambahan bernama (Bengkel / Grosir / Oper toko / lainnya).
+  late final _hargaLain = DaftarHargaLain(widget.row.hargaLain);
 
   /// Batch stok merk ini di toko ini + isian harga modal masing-masing (null = masih dimuat).
   List<(StokBatch, TextEditingController)>? _batch;
@@ -552,11 +564,14 @@ class _DialogHargaState extends _FormState<_DialogHarga> {
       c.dispose();
     }
     _hargaMobil.dispose();
+    _hargaLain.dispose();
     super.dispose();
   }
 
   void _simpan() {
     final r = widget.row;
+    final salahLain = _hargaLain.salah;
+    if (salahLain != null) return gagal(salahLain);
     final pasaran = parseRupiah(_pasaran.text);
     // Hanya batch yang modalnya diubah yang dikirim.
     final modalBerubah = [
@@ -571,6 +586,7 @@ class _DialogHargaState extends _FormState<_DialogHarga> {
           if (pasaran != r.hargaPasaran) 'harga_pasaran': pasaran,
           'harga_pasaran_otomatis': _otomatis,
           if (_hargaMobil.pilihan.isNotEmpty) 'harga_mobil': _hargaMobil.json,
+          'harga_lain': _hargaLain.json,
         });
     });
   }
@@ -636,6 +652,8 @@ class _DialogHargaState extends _FormState<_DialogHarga> {
               child: TeksKecil('Otomatis: ikut rata-rata harga jual sesuai Setting Harga Pasaran Otomatis.'),
             ),
           IsianHargaMobil(data: _hargaMobil),
+          const SizedBox(height: 8),
+          IsianHargaLain(data: _hargaLain),
           const SizedBox(height: 12),
           const Align(
             alignment: Alignment.centerLeft,

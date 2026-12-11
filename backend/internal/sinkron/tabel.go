@@ -56,11 +56,19 @@ var DaftarTabel = []Tabel{
 	{Nama: "produk_merk_harga_mobil", PK: []string{"produk_merk_id", "mobil_id"}, BisaHapus: true,
 		Lingkup: `t.produk_merk_id IN (SELECT pm.id FROM produk_merk pm JOIN produk p ON p.id = pm.produk_id
 			WHERE p.store_id = @katalog)`},
+	{Nama: "produk_merk_harga_lain", PK: []string{"produk_merk_id", "nama"}, BisaHapus: true,
+		Lingkup: `t.produk_merk_id IN (SELECT pm.id FROM produk_merk pm JOIN produk p ON p.id = pm.produk_id
+			WHERE p.store_id = @katalog)`},
 	{Nama: "kode_harga", PK: []string{"store_id", "jenis", "angka"}, Lingkup: diKatalog, BisaHapus: true},
 	{Nama: "setting_harga_pasaran", PK: []string{"store_id"}, Lingkup: diKatalog},
 	{Nama: "setting_stok_ideal", PK: []string{"store_id"}, Lingkup: diKatalog},
+	// Rumus point per tanggal berlaku: dipakai menghitung "Point Saya" di layar penjualan saat offline.
+	{Nama: "poin_aturan", PK: []string{"id"}, Penuh: true, Lingkup: diToko},
 
-	{Nama: "customer", Transaksi: true, PK: []string{"id"}, Lingkup: diToko},
+	// Pelanggan gabung regional: customer toko lain se-regional ikut disalin supaya bisa dipilih saat offline.
+	{Nama: "customer", Transaksi: true, PK: []string{"id"}, Lingkup: `t.store_id IN (SELECT x.id FROM stores s JOIN stores x
+		ON x.id = s.id OR (x.kelompok_id = s.kelompok_id AND EXISTS (SELECT 1 FROM kelompok_toko k
+			WHERE k.id = s.kelompok_id AND k.pelanggan_gabung = 1)) WHERE s.id = @toko)`},
 	{Nama: "stok_masuk", Transaksi: true, PK: []string{"id"}, Lingkup: diToko, BisaHapus: true},
 	{Nama: "penjualan", Transaksi: true, PK: []string{"id"}, Lingkup: diToko},
 	{Nama: "penjualan_item", Transaksi: true, PK: []string{"id"},

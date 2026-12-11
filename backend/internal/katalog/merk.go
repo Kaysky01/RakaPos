@@ -21,6 +21,24 @@ type merkBody struct {
 	Rak                  *string `json:"rak"`
 	// nil = tidak diubah; berisi = mengganti semua harga per mobil merk ini.
 	HargaMobil *[]hargaMobilBody `json:"harga_mobil"`
+	// nil = tidak diubah; berisi = mengganti semua harga tambahan (Bengkel / Grosir / Oper toko ...).
+	HargaLain *[]HargaLain `json:"harga_lain"`
+}
+
+// simpanTambahan: harga per mobil & harga tambahan setelah baris produk_merk dibuat / diubah.
+func (b merkBody) simpanTambahan(ctx context.Context, tx *sql.Tx, produkID, pmID string) error {
+	if b.HargaMobil != nil {
+		if err := simpanHargaMobil(ctx, tx, produkID, pmID, *b.HargaMobil); err != nil {
+			return err
+		}
+	}
+	switch {
+	case b.HargaLain != nil:
+		return simpanHargaLain(ctx, tx, pmID, *b.HargaLain)
+	case b.HargaBengkel != nil:
+		return simpanBengkelLama(ctx, tx, pmID, *b.HargaBengkel)
+	}
+	return nil
 }
 
 func (b merkBody) validasi() error {
@@ -100,10 +118,7 @@ func (h *Handler) tambahMerk(c *gin.Context) {
 			strPtrOrNil(b.SKU), strPtrOrNil(b.Rak)); err != nil {
 			return err
 		}
-		if b.HargaMobil == nil {
-			return nil
-		}
-		return simpanHargaMobil(c, tx, produkID, id, *b.HargaMobil)
+		return b.simpanTambahan(c, tx, produkID, id)
 	})
 	if err != nil {
 		api.Error(c, err)
@@ -186,10 +201,7 @@ func (h *Handler) ubahMerk(c *gin.Context) {
 				return err
 			}
 		}
-		if b.HargaMobil == nil {
-			return nil
-		}
-		return simpanHargaMobil(c, tx, produkID, id, *b.HargaMobil)
+		return b.simpanTambahan(c, tx, produkID, id)
 	})
 	if err != nil {
 		api.Error(c, err)
@@ -212,7 +224,10 @@ func (h *Handler) hapusMerk(c *gin.Context) {
 		api.Error(c, err)
 		return
 	}
-	if _, err := h.db.ExecContext(c, `DELETE FROM produk_merk WHERE id = ?`, id); err != nil {
+	err := h.hapusKeSampah(c, "Merk produk", `SELECT CONCAT(np.nama, ' · ', m.nama) FROM produk_merk pm
+		JOIN produk p ON p.id = pm.produk_id JOIN nama_produk np ON np.id = p.nama_produk_id JOIN merk m ON m.id = pm.merk_id
+		WHERE pm.id = ?`, "produk_merk", id, `DELETE FROM produk_merk WHERE id = ?`, id)
+	if err != nil && !errTidakAda(err) {
 		api.Error(c, err)
 		return
 	}

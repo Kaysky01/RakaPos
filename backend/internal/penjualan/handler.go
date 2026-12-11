@@ -64,15 +64,22 @@ func (h *Handler) Register(r gin.IRouter) {
 	r.GET("/karyawan/poin", h.poinKaryawan)
 	r.PUT("/karyawan/poin", h.putPoinSetting)
 	r.GET("/karyawan/poin/saya", h.poinSaya)
+	r.GET("/poin/setting", h.getPoinSistem)
+	r.PUT("/poin/setting", h.putPoinSistem)
+	r.POST("/poin/perhitungan", h.simpanPerhitungan)
+	r.DELETE("/poin/perhitungan/:id", h.hapusPerhitungan)
 	r.PUT("/karyawan/:id/gaji", h.putGaji)
 
 	r.GET("/transaksi", h.listTransaksi)
 	r.DELETE("/transaksi/:id", h.hapusNota)
 	r.DELETE("/transaksi/item/:id", h.hapusItem)
+	r.GET("/recycle-bin", h.listSampah)
+	r.POST("/recycle-bin/:id/pulihkan", h.pulihkanSampah)
+	r.DELETE("/recycle-bin/:id", h.hapusSampah)
 }
 
 func (h *Handler) listCustomer(c *gin.Context) {
-	query := `SELECT id, nama, no_member, alamat, telp, catatan, kategori FROM customer WHERE store_id = ? AND deleted_at IS NULL`
+	query := `SELECT id, nama, no_member, alamat, telp, catatan, kategori FROM customer WHERE store_id IN (` + api.TokoPelangganSQL + `) AND deleted_at IS NULL`
 	args := []any{api.StoreID(c)}
 	if q := strings.TrimSpace(c.Query("q")); q != "" {
 		like := "%" + q + "%"
@@ -141,6 +148,16 @@ func (h *Handler) tambahCustomer(c *gin.Context) {
 	for coba := 0; ; coba++ {
 		n, _ := rand.Int(rand.Reader, big.NewInt(900000))
 		member := fmt.Sprintf("%06d", n.Int64()+100000)
+		// Pelanggan gabung regional: no member juga harus unik di toko lain se-regional.
+		var dipakai bool
+		if err := h.db.QueryRowContext(c, `SELECT EXISTS (SELECT 1 FROM customer WHERE no_member = ? AND store_id IN `+
+			`(`+api.TokoPelangganSQL+`))`, member, api.StoreID(c)).Scan(&dipakai); err != nil {
+			api.Error(c, err)
+			return
+		}
+		if dipakai && coba < 20 {
+			continue
+		}
 		_, err := h.db.ExecContext(c, `
 			INSERT INTO customer (id, store_id, nama, no_member, alamat, telp, catatan, kategori) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 			id, api.StoreID(c), nama, member, trimOrNil(b.Alamat), trimOrNil(b.Telp), trimOrNil(b.Catatan), kategori)
@@ -159,13 +176,14 @@ func (h *Handler) tambahCustomer(c *gin.Context) {
 }
 
 // itemJualSQL: satu baris per produk_merk dari katalog bersama; stok dan batch acuan hanya milik toko ini.
-// Batch acuan = FIFO berikutnya yang masih ada sisa, kalau habis pakai batch terakhir supaya kasir tetap melihat modal terakhir.
+// Batch acuan (barcode) = FIFO berikutnya yang masih ada sisa, kalau habis pakai batch terakhir.
+// Modal yang ditampilkan = modal acuan menurut Setting Harga Modal (katalog/modal.go), sama dengan di Setting Harga.
 // Barang dipilih & dibatasi (LIMIT) dulu di subquery x, baru stok/batch dihitung untuk barang yang tampil saja;
 // kalau dibalik, stok seluruh katalog ikut dihitung di setiap ketikan pencarian.
 const itemJualSQL = `
 	SELECT y.id, y.produk_id, y.nama, y.merk, y.kode, y.stok, y.harga_pasaran, y.harga_pasaran_tanggal,
 	       y.harga_bengkel, y.rak, y.note,
-	       b.barcode, b.harga_modal, b.tanggal_masuk
+	       b.barcode, %[3]s, mb.tanggal_masuk
 	FROM (
 		SELECT x.*,
 		       (SELECT COALESCE(SUM(s.sisa), 0) FROM stok_masuk s WHERE s.produk_merk_id = x.id AND s.store_id = ?) AS stok,
@@ -173,24 +191,35 @@ const itemJualSQL = `
 		         (SELECT s.id FROM stok_masuk s WHERE s.produk_merk_id = x.id AND s.store_id = ? AND s.sisa > 0
 		          ORDER BY s.tanggal_masuk, s.created_at LIMIT 1),
 		         (SELECT s.id FROM stok_masuk s WHERE s.produk_merk_id = x.id AND s.store_id = ?
-		          ORDER BY s.tanggal_masuk DESC, s.created_at DESC LIMIT 1)) AS batch_id
+		          ORDER BY s.tanggal_masuk DESC, s.created_at DESC LIMIT 1)) AS batch_id,
+		       (SELECT s.id FROM stok_masuk s WHERE s.produk_merk_id = x.id AND s.store_id = ?
+		        ORDER BY %[4]s LIMIT 1) AS modal_batch_id,
+		       (SELECT MAX(s.created_at) FROM stok_masuk s WHERE s.produk_merk_id = x.id AND s.store_id = ?) AS terakhir
 		FROM (
 			SELECT pm.id, p.id AS produk_id, np.nama, m.nama AS merk, CONCAT(np.kode_barcode, m.kode_barcode) AS kode,
-			       pm.harga_pasaran, pm.harga_pasaran_tanggal, pm.harga_bengkel, pm.rak, p.note
+			       pm.harga_pasaran, pm.harga_pasaran_tanggal, pm.harga_bengkel, pm.rak, p.note,
+			       pm.modal_naik_persen, pm.modal_naik_at
 			FROM produk_merk pm
 			JOIN produk p ON p.id = pm.produk_id
 			JOIN nama_produk np ON np.id = p.nama_produk_id
 			JOIN merk m ON m.id = pm.merk_id
-			WHERE p.store_id = ? %s
+			WHERE p.store_id = ? %[1]s
 			ORDER BY np.nama, m.nama
-			LIMIT %d
+			LIMIT %[2]d
 		) x
 	) y
 	LEFT JOIN stok_masuk b ON b.id = y.batch_id
+	LEFT JOIN stok_masuk mb ON mb.id = y.modal_batch_id
 	ORDER BY y.nama, y.merk`
 
 func (h *Handler) itemJual(ctx context.Context, storeID, tokoID, where string, limit int, args ...any) ([]gin.H, error) {
-	rows, err := h.db.QueryContext(ctx, fmt.Sprintf(itemJualSQL, where, limit), append([]any{tokoID, tokoID, tokoID, storeID}, args...)...)
+	setModal, err := katalog.LoadSettingModal(ctx, h.db, storeID)
+	if err != nil {
+		return nil, err
+	}
+	modal := katalog.ModalNaik("mb.harga_modal", "y.terakhir", "y")
+	rows, err := h.db.QueryContext(ctx, fmt.Sprintf(itemJualSQL, where, limit, modal, setModal.ModalUrutan()),
+		append([]any{tokoID, tokoID, tokoID, tokoID, tokoID, storeID}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -256,6 +285,18 @@ func (h *Handler) itemJual(ctx context.Context, storeID, tokoID, where string, l
 			hm = []katalog.HargaMobil{}
 		}
 		out[i]["harga_mobil"] = hm
+	}
+	// Harga tambahan bernama (Bengkel / Grosir / Oper toko ...).
+	hargaLain, err := katalog.HargaLainByIDs(ctx, h.db, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i, id := range ids {
+		hl := hargaLain[id]
+		if hl == nil {
+			hl = []katalog.HargaLain{}
+		}
+		out[i]["harga_lain"] = hl
 	}
 	return out, nil
 }

@@ -17,7 +17,11 @@ class TokoKelola {
   final String telp;
   final String tipe;
   final bool aktif;
+  final String kelompokId;
   final String kelompokNama;
+
+  /// Daftar pelanggan dipakai bersama satu regional (PDF hal. 74 "Kelompokkan daftar pelanggan").
+  final bool pelangganGabung;
   final String pusatId;
   final int jumlahAkun;
   final bool tokoIni;
@@ -30,7 +34,9 @@ class TokoKelola {
     required this.telp,
     required this.tipe,
     required this.aktif,
+    this.kelompokId = '',
     required this.kelompokNama,
+    this.pelangganGabung = false,
     required this.pusatId,
     required this.jumlahAkun,
     required this.tokoIni,
@@ -46,7 +52,9 @@ class TokoKelola {
         telp: j['telp'] as String? ?? '',
         tipe: j['tipe'] as String? ?? 'pusat',
         aktif: j['aktif'] as bool? ?? true,
+        kelompokId: j['kelompok_id'] as String? ?? '',
         kelompokNama: j['kelompok_nama'] as String? ?? '',
+        pelangganGabung: j['pelanggan_gabung'] as bool? ?? false,
         pusatId: j['pusat_id'] as String? ?? '',
         jumlahAkun: (j['jumlah_akun'] as num?)?.toInt() ?? 0,
         tokoIni: j['toko_ini'] as bool? ?? false,
@@ -114,10 +122,39 @@ class _KelolaTokoScreenState extends ConsumerState<KelolaTokoScreen> {
       return;
     }
     try {
-      final d = await _api.put('/kelola-toko/${t.id}', {'nama': t.nama, 'alamat': t.alamat, 'telp': t.telp, 'aktif': aktif});
+      final d =
+          await _api.put('/kelola-toko/${t.id}', {'nama': t.nama, 'alamat': t.alamat, 'telp': t.telp, 'aktif': aktif});
       if (!mounted) return;
       setState(() => _isi(d));
       ref.read(authProvider.notifier).segarkan();
+    } catch (e) {
+      if (mounted) tampilkanError(context, e);
+    }
+  }
+
+  Future<void> _pelanggan(TokoKelola t, bool gabung) async {
+    final ok = await konfirmasi(
+      context,
+      judul: gabung ? 'Gabungkan daftar pelanggan ${t.kelompokNama}?' : 'Pisahkan daftar pelanggan ${t.kelompokNama}?',
+      pesan: gabung
+          ? 'Pusat dan semua cabang di regional ini memakai daftar pelanggan yang sama: pelanggan dari toko mana pun '
+              'bisa dicari & dipakai bon di toko lain. Hutang tetap tercatat di toko tempat belanja, tapi batas bon '
+              'menghitung hutang pelanggan di semua toko. No member yang kebetulan sama diberi nomor baru.'
+          : 'Tiap toko kembali hanya melihat pelanggan yang didaftarkan di toko itu. Hutang yang sudah ada tidak berubah.',
+      ya: gabung ? 'Ya, Gabungkan' : 'Ya, Pisahkan',
+    );
+    if (!ok || !mounted) return;
+    try {
+      final d =
+          await _api.put('/kelola-toko/regional/${t.kelompokId}', {'pelanggan_gabung': gabung}) as Map<String, dynamic>;
+      if (!mounted) return;
+      final baru = (d['no_member_baru'] as num?)?.toInt() ?? 0;
+      tampilkanInfo(
+          context,
+          gabung
+              ? 'Daftar pelanggan ${t.kelompokNama} digabung${baru > 0 ? ' · $baru no member diganti karena sama' : ''}'
+              : 'Daftar pelanggan ${t.kelompokNama} dipisah per toko');
+      _muat();
     } catch (e) {
       if (mounted) tampilkanError(context, e);
     }
@@ -154,7 +191,9 @@ class _KelolaTokoScreenState extends ConsumerState<KelolaTokoScreen> {
           const SizedBox(height: 8),
           const Text(
             'Pusat memegang katalog produk untuk dirinya dan cabangnya. Tiap toko punya stok, transaksi, dan kas sendiri. '
-            'Siapa yang boleh membuka toko mana diatur di Setting Daftar Akun.',
+            'Siapa yang boleh membuka toko mana diatur di Setting Daftar Akun. '
+            'Daftar Pelanggan: Pisah = tiap toko punya pelanggan sendiri; Gabung = pusat & cabang satu regional '
+            'berbagi pelanggan.',
             style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
           ),
           const SizedBox(height: 16),
@@ -168,6 +207,7 @@ class _KelolaTokoScreenState extends ConsumerState<KelolaTokoScreen> {
                           kolom: const [
                             Kolom('Toko', flex: 4),
                             Kolom('Regional', flex: 3),
+                            Kolom('Daftar Pelanggan', flex: 3),
                             Kolom('Alamat / Telp', flex: 4),
                             Kolom('Akun', flex: 1, align: TextAlign.center),
                             Kolom('Aktif', flex: 1, align: TextAlign.center),
@@ -201,6 +241,26 @@ class _KelolaTokoScreenState extends ConsumerState<KelolaTokoScreen> {
                               ),
                             ),
                             Sel(t.kelompokNama),
+                            if (t.pusat && t.kelompokId.isNotEmpty)
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: SegmentedButton<bool>(
+                                  showSelectedIcon: false,
+                                  style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                                  segments: const [
+                                    ButtonSegment(value: false, label: Text('Pisah')),
+                                    ButtonSegment(value: true, label: Text('Gabung')),
+                                  ],
+                                  selected: {t.pelangganGabung},
+                                  onSelectionChanged: (s) => _pelanggan(t, s.first),
+                                ),
+                              )
+                            else
+                              Sel(
+                                  t.pusat
+                                      ? '-'
+                                      : (t.pelangganGabung ? 'Gabung (ikut regional)' : 'Pisah (ikut regional)'),
+                                  warna: AppColors.textMuted),
                             Sel([t.alamat, t.telp].where((x) => x.isNotEmpty).join(' · ')),
                             Sel('${t.jumlahAkun}'),
                             Center(
@@ -243,7 +303,8 @@ class _Label extends StatelessWidget {
         decoration: BoxDecoration(
             color: pusat ? AppColors.accentLight : const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(4)),
         child: Text(teks,
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: pusat ? AppColors.accent : AppColors.textSecondary)),
+            style: TextStyle(
+                fontSize: 11, fontWeight: FontWeight.w700, color: pusat ? AppColors.accent : AppColors.textSecondary)),
       );
 }
 
@@ -272,7 +333,10 @@ class _DialogTokoState extends State<_DialogToko> {
 
   bool get _edit => widget.toko != null;
   bool get _cabang => !_edit && widget.tipe == 'cabang';
-  List<TokoKelola> get _daftarPusat => [for (final t in widget.daftar) if (t.pusat && t.aktif) t];
+  List<TokoKelola> get _daftarPusat => [
+        for (final t in widget.daftar)
+          if (t.pusat && t.aktif) t
+      ];
 
   @override
   void dispose() {
@@ -334,7 +398,8 @@ class _DialogTokoState extends State<_DialogToko> {
                 isExpanded: true,
                 items: [
                   for (final p in _daftarPusat)
-                    DropdownMenuItem(value: p.id, child: Text('${p.nama}  ·  ${p.kelompokNama}', overflow: TextOverflow.ellipsis)),
+                    DropdownMenuItem(
+                        value: p.id, child: Text('${p.nama}  ·  ${p.kelompokNama}', overflow: TextOverflow.ellipsis)),
                 ],
                 onChanged: (v) => setState(() => _pusat = v),
               ),

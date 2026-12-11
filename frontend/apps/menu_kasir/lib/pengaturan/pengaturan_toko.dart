@@ -62,18 +62,26 @@ Future<({Uint8List data, String tipe})?> _pilihGambar(
   required List<String> ekstensi,
   required int maksByte,
 }) async {
-  final f = await openFile(acceptedTypeGroups: [XTypeGroup(label: 'Gambar', extensions: ekstensi)]);
+  final f = await openFile(acceptedTypeGroups: [
+    XTypeGroup(label: ekstensi.contains('mp4') ? 'Gambar / Video' : 'Gambar', extensions: ekstensi)
+  ]);
   if (f == null) return null;
-  final data = await f.readAsBytes();
-  if (data.length > maksByte) {
-    if (context.mounted) tampilkanError(context, 'Ukuran gambar maksimal ${maksByte ~/ (1 << 20)} MB');
+  final video = f.name.toLowerCase().endsWith('.mp4');
+  // Video boleh lebih besar dari gambar (gambar dikompres server, video disimpan apa adanya).
+  final maks = video ? 30 << 20 : maksByte;
+  if (await f.length() > maks) {
+    if (context.mounted) {
+      tampilkanError(context, 'Ukuran ${video ? 'video' : 'gambar'} maksimal ${maks ~/ (1 << 20)} MB');
+    }
     return null;
   }
+  final data = await f.readAsBytes();
   final tipe = switch (f.name.split('.').last.toLowerCase()) {
     'png' => 'image/png',
     'jpg' || 'jpeg' => 'image/jpeg',
     'webp' => 'image/webp',
     'bmp' => 'image/bmp',
+    'mp4' => 'video/mp4',
     _ => '',
   };
   if (tipe.isEmpty) {
@@ -201,7 +209,8 @@ class _KartuIdentitasTokoState extends ConsumerState<KartuIdentitasToko> {
                         onPressed: _hapusLogo,
                         child: const Text('Hapus logo', style: TextStyle(color: AppColors.error)),
                       ),
-                    const Text('PNG/JPG/WEBP, maks 5 MB (otomatis dikompres)', style: TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+                    const Text('PNG/JPG/WEBP, maks 5 MB (otomatis dikompres)',
+                        style: TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
                   ],
                 ),
                 const SizedBox(width: 24),
@@ -248,32 +257,71 @@ class KartuModeTampilan extends ConsumerWidget {
       ikon: Icons.visibility_off_outlined,
       judul: 'Mode Tampilan',
       keterangan: 'Berlaku untuk semua komputer penjualan.',
-      child: SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('Sembunyikan harga modal'),
-        subtitle: const Text('Kolom modal di layar Penjualan, Cari Item, dan detail barang dibuat samar.'),
-        value: toko?.sembunyikanModal ?? true,
-        onChanged: toko == null
-            ? null
-            : (v) async {
-                try {
-                  await ref.read(apiServiceProvider).put('/toko', {
-                    'nama': toko.nama,
-                    'alamat': toko.alamat,
-                    'telp': toko.telp,
-                    'sembunyikan_modal': v,
-                  });
-                  ref.invalidate(tokoProvider);
-                } catch (e) {
-                  if (context.mounted) tampilkanError(context, e);
-                }
-              },
-      ),
+      child: Column(children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Sembunyikan harga modal'),
+          subtitle: const Text('Kolom modal di layar Penjualan, Cari Item, dan detail barang dibuat samar.'),
+          value: toko?.sembunyikanModal ?? true,
+          onChanged: toko == null
+              ? null
+              : (v) async {
+                  try {
+                    await ref.read(apiServiceProvider).put('/toko', {
+                      'nama': toko.nama,
+                      'alamat': toko.alamat,
+                      'telp': toko.telp,
+                      'sembunyikan_modal': v,
+                    });
+                    ref.invalidate(tokoProvider);
+                  } catch (e) {
+                    if (context.mounted) tampilkanError(context, e);
+                  }
+                },
+        ),
+        // PDF hal. 73 "Bintang Modal".
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Bintang modal'),
+          subtitle: const Text('Modal ditutup ★★★★★ (bukan samar); tekan & tahan kolom modal untuk melihat kodenya.'),
+          value: toko?.modalBintang ?? false,
+          onChanged: toko == null || !toko.sembunyikanModal
+              ? null
+              : (v) async {
+                  try {
+                    await ref.read(apiServiceProvider).put('/toko/penjualan', {'modal_bintang': v});
+                    ref.invalidate(tokoProvider);
+                  } catch (e) {
+                    if (context.mounted) tampilkanError(context, e);
+                  }
+                },
+        ),
+      ]),
     );
   }
 }
 
-/// Gambar iklan untuk Layar Pelanggan; berganti tiap 30 detik.
+/// Bagian layar yang bisa diberi gambar (PDF hal. 61 & 73).
+const _posisiIklan = [
+  ('atas', 'Layar pelanggan · bagian atas', 'Menggantikan kotak nama toko & alamat. Ukuran ideal 1920×120.'),
+  (
+    'tengah',
+    'Layar pelanggan · bagian tengah (gambar / video)',
+    'Iklan utama di samping daftar belanja. Ideal 16:9 (1600×900). Video MP4 maks 30 MB, diputar sampai selesai tanpa suara.',
+  ),
+  (
+    'bawah',
+    'Layar pelanggan · bagian bawah',
+    'Menggantikan tulisan "Terima kasih sudah berbelanja". Ukuran ideal 1300×110.'
+  ),
+  (
+    'penjualan',
+    'Layar penjualan (karyawan) · banner atas',
+    'Strip gambar di atas layar penjualan, mis. promo atau pengumuman. Ukuran ideal 1920×90.',
+  ),
+];
+
+/// Gambar & iklan: layar pelanggan bagian atas/tengah/bawah dan banner layar penjualan; berganti tiap N detik.
 class KartuIklan extends ConsumerStatefulWidget {
   const KartuIklan({super.key});
 
@@ -282,9 +330,10 @@ class KartuIklan extends ConsumerStatefulWidget {
 }
 
 class _KartuIklanState extends ConsumerState<KartuIklan> {
-  List<String>? _ids;
+  List<({String id, String posisi, bool video})>? _daftar;
   final Map<String, Uint8List> _gambar = {};
-  bool _proses = false;
+  String? _proses;
+  final _detik = TextEditingController();
 
   ApiService get _api => ref.read(apiServiceProvider);
 
@@ -294,15 +343,24 @@ class _KartuIklanState extends ConsumerState<KartuIklan> {
     _muat();
   }
 
-  /// Respons /iklan berisi daftar id; gambar yang belum ada di cache diambil satu per satu.
+  @override
+  void dispose() {
+    _detik.dispose();
+    super.dispose();
+  }
+
+  /// Respons /iklan berisi daftar id; gambar yang belum ada di cache diambil satu per satu (video tidak diunduh).
   Future<void> _terapkan(dynamic data) async {
-    final ids = [for (final j in (data as List)) (j as Map<String, dynamic>)['id'] as String];
-    for (final id in ids.where((id) => !_gambar.containsKey(id))) {
-      final d = await _api.get('/iklan/$id') as Map<String, dynamic>;
-      _gambar[id] = base64Decode(d['base64'] as String);
+    final daftar = [
+      for (final j in (data as List).cast<Map<String, dynamic>>())
+        (id: j['id'] as String, posisi: j['posisi'] as String? ?? 'tengah', video: j['video'] == true),
+    ];
+    for (final x in daftar.where((x) => !x.video && !_gambar.containsKey(x.id))) {
+      final d = await _api.get('/iklan/${x.id}') as Map<String, dynamic>;
+      _gambar[x.id] = base64Decode(d['base64'] as String);
     }
-    _gambar.removeWhere((id, _) => !ids.contains(id));
-    if (mounted) setState(() => _ids = ids);
+    _gambar.removeWhere((id, _) => !daftar.any((x) => x.id == id));
+    if (mounted) setState(() => _daftar = daftar);
   }
 
   Future<void> _muat() async {
@@ -313,21 +371,22 @@ class _KartuIklanState extends ConsumerState<KartuIklan> {
     }
   }
 
-  Future<void> _tambah() async {
-    final g = await _pilihGambar(context, ekstensi: const ['png', 'jpg', 'jpeg', 'webp', 'bmp'], maksByte: 10 << 20);
+  Future<void> _tambah(String posisi) async {
+    final g = await _pilihGambar(context,
+        ekstensi: ['png', 'jpg', 'jpeg', 'webp', 'bmp', if (posisi == 'tengah') 'mp4'], maksByte: 10 << 20);
     if (g == null) return;
-    setState(() => _proses = true);
+    setState(() => _proses = posisi);
     try {
-      await _terapkan(await _api.post('/iklan', {'tipe': g.tipe, 'base64': base64Encode(g.data)}));
+      await _terapkan(await _api.post('/iklan', {'posisi': posisi, 'tipe': g.tipe, 'base64': base64Encode(g.data)}));
     } catch (e) {
       if (mounted) tampilkanError(context, e);
     } finally {
-      if (mounted) setState(() => _proses = false);
+      if (mounted) setState(() => _proses = null);
     }
   }
 
-  Future<void> _hapus(int nomor, String id) async {
-    if (!await konfirmasiHapus(context, judul: 'Hapus gambar iklan $nomor?')) return;
+  Future<void> _hapus(String judul, String id) async {
+    if (!await konfirmasiHapus(context, judul: 'Hapus $judul?')) return;
     try {
       await _terapkan(await _api.delete('/iklan/$id'));
     } catch (e) {
@@ -335,81 +394,137 @@ class _KartuIklanState extends ConsumerState<KartuIklan> {
     }
   }
 
+  Future<void> _simpanDetik() async {
+    final n = int.tryParse(_detik.text.trim());
+    if (n == null || n < 3 || n > 3600) {
+      tampilkanError(context, 'Isi 3 sampai 3600 detik');
+      return;
+    }
+    try {
+      await _api.put('/toko/penjualan', {'iklan_detik': n});
+      ref.invalidate(tokoProvider);
+      if (mounted) tampilkanInfo(context, 'Lama tampil per gambar: $n detik');
+    } catch (e) {
+      if (mounted) tampilkanError(context, e);
+    }
+  }
+
+  Widget _kotak({required Widget? child, Color? warna, Color? garis}) => Container(
+        width: 192,
+        height: 108,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: warna ?? AppColors.surfaceAlt,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: garis ?? AppColors.border),
+        ),
+        child: child,
+      );
+
   @override
   Widget build(BuildContext context) {
-    final ids = _ids;
+    final daftar = _daftar;
+    final detik = ref.watch(tokoProvider).valueOrNull?.iklanDetik;
+    if (detik != null && _detik.text.isEmpty) _detik.text = '$detik';
     return KartuPengaturan(
       ikon: Icons.slideshow_outlined,
-      judul: 'Iklan Layar Pelanggan',
-      keterangan: 'Gambar berganti tiap 30 detik di Layar Pelanggan semua komputer penjualan. '
-          'Ukuran ideal 16:9 (mis. 1600×900), maks 10 MB per gambar (otomatis dikompres ke WebP), maks 20 gambar.',
-      child: ids == null
+      judul: 'Gambar & Iklan',
+      keterangan: 'Tampil di Layar Pelanggan dan layar penjualan semua komputer toko ini. Tiap bagian boleh banyak '
+          'gambar (maks 20) yang berganti bergiliran. Gambar maks 10 MB, otomatis dikompres. Bagian yang kosong '
+          'memakai tampilan bawaan.',
+      child: daftar == null
           ? const SizedBox(height: 40, child: Center(child: CircularProgressIndicator()))
-          : Wrap(
-              spacing: 12,
-              runSpacing: 12,
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final (i, id) in ids.indexed)
-                  Stack(
+                Row(children: [
+                  const Text('Lama tampil per gambar', style: TextStyle(fontWeight: FontWeight.w600)),
+                  const SizedBox(width: 12),
+                  SizedBox(
+                    width: 90,
+                    child: TextField(
+                      controller: _detik,
+                      textAlign: TextAlign.right,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(isDense: true, suffixText: 'detik'),
+                      onSubmitted: (_) => _simpanDetik(),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  TextButton(onPressed: _simpanDetik, child: const Text('Simpan')),
+                ]),
+                for (final (posisi, judul, ket) in _posisiIklan) ...[
+                  const SizedBox(height: 18),
+                  Text(judul, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 2),
+                  Text(ket, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
                     children: [
-                      Container(
-                        width: 192,
-                        height: 108,
-                        clipBehavior: Clip.antiAlias,
-                        decoration: BoxDecoration(
-                          color: AppColors.surfaceAlt,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: AppColors.border),
+                      for (final (i, x) in daftar.where((x) => x.posisi == posisi).indexed)
+                        Stack(
+                          children: [
+                            _kotak(
+                              warna: x.video ? Colors.black : null,
+                              child: x.video
+                                  ? const Center(
+                                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                                        Icon(Icons.play_circle_outline, color: Colors.white, size: 36),
+                                        Text('Video', style: TextStyle(color: Colors.white)),
+                                      ]),
+                                    )
+                                  : _gambar[x.id] == null
+                                      ? null
+                                      : Image.memory(_gambar[x.id]!, fit: BoxFit.contain),
+                            ),
+                            Positioned(
+                              left: 6,
+                              top: 6,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                decoration:
+                                    BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(6)),
+                                child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 12)),
+                              ),
+                            ),
+                            Positioned(
+                              right: 2,
+                              top: 2,
+                              child: IconButton.filledTonal(
+                                tooltip: 'Hapus',
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => _hapus('${x.video ? 'video' : 'gambar'} ${i + 1} · $judul', x.id),
+                                icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.error),
+                              ),
+                            ),
+                          ],
                         ),
-                        child: _gambar[id] == null ? null : Image.memory(_gambar[id]!, fit: BoxFit.contain),
-                      ),
-                      Positioned(
-                        left: 6,
-                        top: 6,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                          decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(6)),
-                          child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 12)),
-                        ),
-                      ),
-                      Positioned(
-                        right: 2,
-                        top: 2,
-                        child: IconButton.filledTonal(
-                          tooltip: 'Hapus gambar',
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () => _hapus(i + 1, id),
-                          icon: const Icon(Icons.delete_outline, size: 18, color: AppColors.error),
+                      InkWell(
+                        onTap: _proses != null ? null : () => _tambah(posisi),
+                        borderRadius: BorderRadius.circular(8),
+                        child: _kotak(
+                          warna: AppColors.accentLight,
+                          garis: AppColors.accent,
+                          child: Center(
+                            child: _proses == posisi
+                                ? const CircularProgressIndicator()
+                                : Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.add_photo_alternate_outlined, color: AppColors.accent),
+                                      const SizedBox(height: 4),
+                                      Text(posisi == 'tengah' ? 'Tambah gambar / video' : 'Tambah gambar',
+                                          style: const TextStyle(color: AppColors.accent, fontWeight: FontWeight.w600)),
+                                    ],
+                                  ),
+                          ),
                         ),
                       ),
                     ],
                   ),
-                InkWell(
-                  onTap: _proses ? null : _tambah,
-                  borderRadius: BorderRadius.circular(8),
-                  child: Container(
-                    width: 192,
-                    height: 108,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: AppColors.accent),
-                      color: AppColors.accentLight,
-                    ),
-                    child: Center(
-                      child: _proses
-                          ? const CircularProgressIndicator()
-                          : const Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.add_photo_alternate_outlined, color: AppColors.accent),
-                                SizedBox(height: 4),
-                                Text('Tambah gambar',
-                                    style: TextStyle(color: AppColors.accent, fontWeight: FontWeight.w600)),
-                              ],
-                            ),
-                    ),
-                  ),
-                ),
+                ],
               ],
             ),
     );

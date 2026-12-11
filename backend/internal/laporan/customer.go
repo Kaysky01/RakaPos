@@ -109,7 +109,7 @@ func (h *Handler) returCustomer(c *gin.Context) {
 			if it.Qty < 1 {
 				return api.BadRequest("Jumlah retur minimal 1")
 			}
-			nilai, err := returSatu(c, tx, storeID, userID, b.Metode, it.PenjualanItemID, it.Qty)
+			nilai, err := returSatu(c, tx, storeID, returOleh{user: userID}, b.Metode, it.PenjualanItemID, it.Qty)
 			if err != nil {
 				return err
 			}
@@ -124,7 +124,13 @@ func (h *Handler) returCustomer(c *gin.Context) {
 	api.OK(c, gin.H{"total": total})
 }
 
-func returSatu(ctx context.Context, tx *sql.Tx, storeID, userID, metode, itemID string, qty int) (int64, error) {
+// returOleh: siapa yang meretur. user = staf yang melayani retur; kasir & permintaan diisi kalau retur
+// berasal dari permintaan layar penjualan yang di-ACC kasir.
+type returOleh struct {
+	user, kasir, permintaan string
+}
+
+func returSatu(ctx context.Context, tx *sql.Tx, storeID string, oleh returOleh, metode, itemID string, qty int) (int64, error) {
 	var notaID, nama, mobil, merk, metodeNota string
 	var pmID sql.NullString
 	var qtyJual int
@@ -149,8 +155,19 @@ func returSatu(ctx context.Context, tx *sql.Tx, storeID, userID, metode, itemID 
 		itemID).Scan(&sudah); err != nil {
 		return 0, err
 	}
-	if qty > qtyJual-sudah {
-		return 0, api.BadRequest(fmt.Sprintf("Retur %s %s melebihi jumlah yang bisa diretur (%d)", nama, merk, qtyJual-sudah))
+	// Jumlah yang sedang menunggu ACC kasir (permintaan lain) ikut dihitung supaya tidak diretur dua kali.
+	var tunggu int
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(i.qty), 0) FROM retur_permintaan_item i
+		JOIN retur_permintaan p ON p.id = i.permintaan_id
+		WHERE i.penjualan_item_id = ? AND p.status = 'menunggu' AND p.id <> ?`, itemID, oleh.permintaan).Scan(&tunggu); err != nil {
+		return 0, err
+	}
+	if bisa := qtyJual - sudah - tunggu; qty > bisa {
+		if tunggu > 0 {
+			return 0, api.BadRequest(fmt.Sprintf("Retur %s %s melebihi jumlah yang bisa diretur (%d; %d menunggu ACC kasir)",
+				nama, merk, max(bisa, 0), tunggu))
+		}
+		return 0, api.BadRequest(fmt.Sprintf("Retur %s %s melebihi jumlah yang bisa diretur (%d)", nama, merk, bisa))
 	}
 	nilai := int64(qty) * harga
 
@@ -175,9 +192,10 @@ func returSatu(ctx context.Context, tx *sql.Tx, storeID, userID, metode, itemID 
 	}
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO retur_customer (id, store_id, penjualan_id, penjualan_item_id, produk_merk_id, nama_produk, mobil, merk,
-		                            qty, harga_satuan, total, modal_total, metode, user_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		uuid.NewString(), storeID, notaID, itemID, ns(pmID), nama, mobil, merk, qty, harga, nilai, modal, metode, userID)
+		                            qty, harga_satuan, total, modal_total, metode, user_id, kasir_id, permintaan_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		uuid.NewString(), storeID, notaID, itemID, ns(pmID), nama, mobil, merk, qty, harga, nilai, modal, metode, oleh.user,
+		kosongNil(oleh.kasir), kosongNil(oleh.permintaan))
 	return nilai, err
 }
 

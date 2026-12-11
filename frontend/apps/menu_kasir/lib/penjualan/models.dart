@@ -19,6 +19,9 @@ class ItemJual {
   /// Harga per mobil (mobil, harga) sebagai acuan harga jual selain harga pasaran.
   final List<(String, int)> hargaMobil;
 
+  /// Harga pasaran tambahan bernama (nama, harga), mis. Bengkel / Grosir / Oper toko.
+  final List<(String, int)> hargaLain;
+
   const ItemJual({
     required this.produkMerkId,
     required this.nama,
@@ -35,6 +38,7 @@ class ItemJual {
     this.rak,
     this.note,
     this.hargaMobil = const [],
+    this.hargaLain = const [],
   });
 
   factory ItemJual.fromJson(Map<String, dynamic> j) => ItemJual(
@@ -56,7 +60,15 @@ class ItemJual {
           for (final h in (j['harga_mobil'] as List? ?? const []).cast<Map<String, dynamic>>())
             (h['mobil'] as String? ?? '', (h['harga'] as num?)?.toInt() ?? 0),
         ],
+        hargaLain: [
+          for (final h in (j['harga_lain'] as List? ?? const []).cast<Map<String, dynamic>>())
+            (h['nama'] as String? ?? '', (h['harga'] as num?)?.toInt() ?? 0),
+        ],
       );
+
+  /// Harga tambahan untuk ditampilkan; server lama (tanpa harga_lain) → harga bengkel saja.
+  List<(String, int)> get hargaTambahan =>
+      hargaLain.isNotEmpty ? hargaLain : [if (hargaBengkel > 0) ('Bengkel', hargaBengkel)];
 }
 
 class Customer {

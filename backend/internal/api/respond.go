@@ -70,6 +70,12 @@ func TipeToko(c *gin.Context) string { return c.GetString("tipe_toko") }
 const TokoKelompokSQL = `SELECT t.id FROM stores t JOIN stores k ON k.id = ?
 	WHERE t.id = k.id OR (k.kelompok_id IS NOT NULL AND t.kelompok_id = k.kelompok_id)`
 
+// TokoPelangganSQL: subquery id toko yang berbagi daftar pelanggan dengan toko ini (parameter: StoreID).
+// Regional dengan pelanggan_gabung = 1: semua toko regional itu; selain itu hanya toko ini sendiri.
+const TokoPelangganSQL = `SELECT t.id FROM stores s JOIN stores t ON t.id = s.id
+	OR (t.kelompok_id = s.kelompok_id AND EXISTS (SELECT 1 FROM kelompok_toko k WHERE k.id = s.kelompok_id AND k.pelanggan_gabung = 1))
+	WHERE s.id = ?`
+
 func UserID(c *gin.Context) string { return c.GetString("user_id") }
 
 // Pemilik: akun pemilik, boleh semua toko & semua panel.

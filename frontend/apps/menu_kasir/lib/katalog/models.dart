@@ -146,6 +146,18 @@ class HargaMobil {
         harga = _i(j['harga']);
 }
 
+/// Harga pasaran tambahan bernama (mis. Bengkel, Grosir, Oper toko).
+class HargaLain {
+  final String nama;
+  final int harga;
+
+  const HargaLain(this.nama, this.harga);
+
+  HargaLain.fromJson(Map<String, dynamic> j)
+      : nama = _s(j['nama']),
+        harga = _i(j['harga']);
+}
+
 class StokBatch {
   final String id;
   final String? salesId;
@@ -193,6 +205,7 @@ class MerkDetail {
   final int persenKosong;
   final int totalNilai;
   final List<HargaMobil> hargaMobil;
+  final List<HargaLain> hargaLain;
   final List<StokBatch> stok;
 
   MerkDetail.fromJson(Map<String, dynamic> j)
@@ -215,6 +228,7 @@ class MerkDetail {
         persenKosong = _i(j['persen_kosong']),
         totalNilai = _i(j['total_nilai']),
         hargaMobil = _list(j['harga_mobil'], HargaMobil.fromJson),
+        hargaLain = _list(j['harga_lain'], HargaLain.fromJson),
         stok = _list(j['stok'], StokBatch.fromJson);
 }
 
@@ -303,6 +317,7 @@ class HargaPasaranRow {
   final String modalKode;
   final List<MobilProduk> daftarMobil;
   final List<HargaMobil> hargaMobil;
+  final List<HargaLain> hargaLain;
 
   /// Sisa stok toko ini dan nilainya (sisa × modal tiap batch).
   final int totalStok;
@@ -324,6 +339,7 @@ class HargaPasaranRow {
         modalKode = _s(j['modal_kode']),
         daftarMobil = _list(j['daftar_mobil'], MobilProduk.fromJson),
         hargaMobil = _list(j['harga_mobil'], HargaMobil.fromJson),
+        hargaLain = _list(j['harga_lain'], HargaLain.fromJson),
         totalStok = _i(j['total_stok']),
         totalNilai = _i(j['total_nilai']);
 }

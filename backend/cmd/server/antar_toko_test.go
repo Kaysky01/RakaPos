@@ -228,4 +228,64 @@ func TestAntarToko(t *testing.T) {
 		notaStore != pusat {
 		t.Errorf("hutang sales tidak di pusat: %v %v", notaStore, err)
 	}
+	// Penjualan ke cabang (PDF hal. 9): sisa 2 unit pusat @1500 dikirim dengan laba Rp 200 dan laba 10%.
+	_, sebelum := stok(cabang)
+	code, out = call("POST", "/api/v1/antar-toko", tPusat, map[string]any{
+		"ke_store_id": cabang, "items": []map[string]any{{"produk_merk_id": pm, "qty": 1, "laba": 200}}})
+	if code != 200 {
+		t.Fatalf("kirim laba Rp: %d %v", code, out)
+	}
+	kirimA := data(out)["id"].(string)
+	if code, _ := call("POST", "/api/v1/antar-toko", tPusat, map[string]any{
+		"ke_store_id": cabang, "items": []map[string]any{{"produk_merk_id": pm, "qty": 1, "laba": -5}}}); code != 400 {
+		t.Errorf("laba negatif: %d", code)
+	}
+	code, out = call("POST", "/api/v1/antar-toko", tPusat, map[string]any{
+		"ke_store_id": cabang, "koli": 3, "staf_gudang": "Cindy", "kurir": "Herman",
+		"items": []map[string]any{{"produk_merk_id": pm, "qty": 1, "laba_persen": 10}}})
+	if code != 200 {
+		t.Fatalf("kirim laba persen: %d %v", code, out)
+	}
+	kirimB := data(out)["id"].(string)
+	// Koli/kurir dilengkapi belakangan dari pusat; cabang tidak boleh mengubah.
+	if code, _ := call("PUT", "/api/v1/antar-toko/"+kirimA+"/info", tCabang, map[string]any{"koli": 1}); code != 404 {
+		t.Errorf("cabang ubah info kirim: %d", code)
+	}
+	code, out = call("PUT", "/api/v1/antar-toko/"+kirimA+"/info", tPusat, map[string]any{"koli": 1, "kurir": "Budi"})
+	if code != 200 {
+		t.Fatalf("ubah info kirim: %d %v", code, out)
+	}
+	if k := data(out)["kirim"].(map[string]any); k["koli"] != float64(1) || k["kurir"] != "Budi" || k["nilai_jual"] != float64(1700) {
+		t.Errorf("info kirim A: %v", k)
+	}
+	for _, id := range []string{kirimA, kirimB} {
+		if code, out := call("POST", "/api/v1/antar-toko/"+id+"/terima", tCabang, nil); code != 200 {
+			t.Fatalf("terima %s: %d %v", id, code, out)
+		}
+	}
+	// Modal batch cabang = harga jual: 1700 + 1650.
+	if _, nilai := stok(cabang); nilai-sebelum != 3350 {
+		t.Errorf("modal cabang dari harga jual: +%d, mau +3350", nilai-sebelum)
+	}
+	code, out = call("GET", "/api/v1/laporan", tPusat, nil)
+	if code != 200 {
+		t.Fatalf("laporan pusat: %d %v", code, out)
+	}
+	cabangList := data(out)["penjualan_cabang"].([]any)
+	if len(cabangList) != 3 { // kiriman pertama, A, B (yang dibatalkan tidak ikut)
+		t.Fatalf("penjualan_cabang = %d baris, mau 3: %v", len(cabangList), cabangList)
+	}
+	b := cabangList[2].(map[string]any)
+	if b["koli"] != float64(3) || b["staf_gudang"] != "Cindy" || b["kurir"] != "Herman" || b["staf_cabang"] != "cabang" ||
+		b["modal"] != float64(1500) || b["laba"] != float64(150) || b["total"] != float64(1650) || b["persen"] != float64(10) {
+		t.Errorf("baris laporan kirim B: %v", b)
+	}
+	// Kiriman pertama: dihitung dari jumlah diterima (4 dari 5), tanpa laba.
+	if a := cabangList[0].(map[string]any); a["jumlah_barang"] != float64(4) || a["modal"] != float64(5000) || a["laba"] != float64(0) {
+		t.Errorf("baris laporan kiriman pertama: %v", a)
+	}
+	// Cabang tidak melihat penjualan ke cabang di laporannya sendiri.
+	if _, out := call("GET", "/api/v1/laporan", tCabang, nil); len(data(out)["penjualan_cabang"].([]any)) != 0 {
+		t.Errorf("laporan cabang ikut berisi penjualan ke cabang")
+	}
 }

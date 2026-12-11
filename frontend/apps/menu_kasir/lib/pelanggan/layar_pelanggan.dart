@@ -9,6 +9,7 @@ import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../util/cetak.dart';
 import '../util/format.dart';
+import 'iklan_media.dart';
 
 /// Jendela terpisah untuk monitor pelanggan (PDF hal. 1 "Layar Bagian Pembeli").
 /// Dibuka dengan argumen `--pelanggan <terminal>`; membaca isi keranjang terminal itu dari server.
@@ -78,13 +79,12 @@ class _LayarPelanggan extends StatefulWidget {
 class _LayarPelangganState extends State<_LayarPelanggan> {
   final _api = ApiService();
   Timer? _poll;
-  Timer? _slide;
   Map<String, dynamic> _data = const {'status': 'kosong', 'items': []};
   Toko _toko = const Toko(nama: 'RAKA POS');
   // Iklan & logo diatur dari Pengaturan Umum (Admin) dan disimpan di server.
-  List<String> _iklanIds = [];
-  final Map<String, Uint8List> _iklan = {};
-  int _iklanKe = 0;
+  // Iklan per bagian layar (PDF hal. 73): atas, tengah (gambar/video), bawah.
+  late final _pemuat = PemuatIklan(_api);
+  List<IklanMedia> _semuaIklan = const [];
   Uint8List? _logo;
   int _logoVersi = -1;
   bool _putus = false;
@@ -106,20 +106,16 @@ class _LayarPelangganState extends State<_LayarPelanggan> {
     _token = Timer.periodic(const Duration(seconds: 5), (_) async {
       if (await _api.bacaUlangToken() && mounted) {
         _logoVersi = -1;
-        _iklanIds = [];
+        _semuaIklan = const [];
         _muatToko();
         _muatIklan();
       }
-    });
-    _slide = Timer.periodic(const Duration(seconds: 30), (_) {
-      if (_iklanIds.length > 1) setState(() => _iklanKe = (_iklanKe + 1) % _iklanIds.length);
     });
   }
 
   @override
   void dispose() {
     _poll?.cancel();
-    _slide?.cancel();
     _info?.cancel();
     _token?.cancel();
     super.dispose();
@@ -130,9 +126,8 @@ class _LayarPelangganState extends State<_LayarPelanggan> {
       final t = Toko.fromJson(await _api.get('/toko') as Map<String, dynamic>);
       Uint8List? logo = _logo;
       if (t.logoVersi != _logoVersi) {
-        logo = t.adaLogo
-            ? base64Decode((await _api.get('/toko/logo') as Map<String, dynamic>)['base64'] as String)
-            : null;
+        logo =
+            t.adaLogo ? base64Decode((await _api.get('/toko/logo') as Map<String, dynamic>)['base64'] as String) : null;
       }
       if (mounted) {
         setState(() {
@@ -146,18 +141,8 @@ class _LayarPelangganState extends State<_LayarPelanggan> {
 
   Future<void> _muatIklan() async {
     try {
-      final ids = [for (final j in (await _api.get('/iklan') as List)) (j as Map<String, dynamic>)['id'] as String];
-      for (final id in ids.where((id) => !_iklan.containsKey(id))) {
-        final d = await _api.get('/iklan/$id') as Map<String, dynamic>;
-        _iklan[id] = base64Decode(d['base64'] as String);
-      }
-      _iklan.removeWhere((id, _) => !ids.contains(id));
-      if (mounted) {
-        setState(() {
-          _iklanIds = ids;
-          if (_iklanKe >= ids.length) _iklanKe = 0;
-        });
-      }
+      final d = await _pemuat.muat();
+      if (mounted) setState(() => _semuaIklan = d);
     } catch (_) {}
   }
 
@@ -182,6 +167,7 @@ class _LayarPelangganState extends State<_LayarPelanggan> {
     int n(String k) => (_data[k] as num?)?.toInt() ?? 0;
     final metode = _data['metode'] as String? ?? 'cash';
     final dibayar = status == 'lunas' || status == 'bon';
+    final atas = _iklanDi('atas'), bawah = _iklanDi('bawah');
 
     return Scaffold(
       backgroundColor: AppColors.accent,
@@ -189,28 +175,40 @@ class _LayarPelangganState extends State<_LayarPelanggan> {
         padding: const EdgeInsets.all(12),
         child: Column(
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
-              child: Row(
-                children: [
-                  if (_logo != null)
-                    SizedBox(height: 48, width: 48, child: Image.memory(_logo!, fit: BoxFit.contain, gaplessPlayback: true))
-                  else
-                    const Icon(Icons.storefront, size: 36, color: AppColors.accent),
-                  const SizedBox(width: 12),
-                  Text(_toko.nama, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
-                  const Spacer(),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (_toko.alamat.isNotEmpty) Text('Alamat : ${_toko.alamat}', style: const TextStyle(fontSize: 15)),
-                      if (_toko.telp.isNotEmpty) Text('No Telp Toko : ${_toko.telp}', style: const TextStyle(fontSize: 15)),
-                    ],
-                  ),
-                ],
+            // Gambar bagian atas menggantikan kotak nama toko & alamat.
+            if (atas.isNotEmpty)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(height: 84, child: RotasiIklan(isi: atas, detik: _toko.iklanDetik)),
+              )
+            else
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+                child: Row(
+                  children: [
+                    if (_logo != null)
+                      SizedBox(
+                          height: 48,
+                          width: 48,
+                          child: Image.memory(_logo!, fit: BoxFit.contain, gaplessPlayback: true))
+                    else
+                      const Icon(Icons.storefront, size: 36, color: AppColors.accent),
+                    const SizedBox(width: 12),
+                    Text(_toko.nama, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+                    const Spacer(),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (_toko.alamat.isNotEmpty)
+                          Text('Alamat : ${_toko.alamat}', style: const TextStyle(fontSize: 15)),
+                        if (_toko.telp.isNotEmpty)
+                          Text('No Telp Toko : ${_toko.telp}', style: const TextStyle(fontSize: 15)),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
             const SizedBox(height: 12),
             Expanded(
               child: Row(
@@ -223,18 +221,26 @@ class _LayarPelangganState extends State<_LayarPelanggan> {
                       children: [
                         Expanded(child: _panelIklan()),
                         const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
-                          child: Column(
-                            children: [
-                              const Text('TERIMA KASIH SUDAH BERBELANJA DI TOKO KAMI',
-                                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-                              if (_toko.telp.isNotEmpty)
-                                Text('Kirim kritik dan saran melalui WA ${_toko.telp}', style: const TextStyle(fontSize: 15)),
-                            ],
+                        // Gambar bagian bawah menggantikan tulisan terima kasih.
+                        if (bawah.isNotEmpty)
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: SizedBox(height: 80, child: RotasiIklan(isi: bawah, detik: _toko.iklanDetik)),
+                          )
+                        else
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
+                            child: Column(
+                              children: [
+                                const Text('TERIMA KASIH SUDAH BERBELANJA DI TOKO KAMI',
+                                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
+                                if (_toko.telp.isNotEmpty)
+                                  Text('Kirim kritik dan saran melalui WA ${_toko.telp}',
+                                      style: const TextStyle(fontSize: 15)),
+                              ],
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),
@@ -261,7 +267,9 @@ class _LayarPelangganState extends State<_LayarPelanggan> {
                           ),
                           Expanded(
                             child: items.isEmpty
-                                ? const Center(child: Text('Selamat datang', style: TextStyle(fontSize: 22, color: AppColors.textMuted)))
+                                ? const Center(
+                                    child: Text('Selamat datang',
+                                        style: TextStyle(fontSize: 22, color: AppColors.textMuted)))
                                 : ListView.builder(
                                     itemCount: items.length,
                                     itemBuilder: (_, i) {
@@ -271,16 +279,28 @@ class _LayarPelangganState extends State<_LayarPelanggan> {
                                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
                                         child: Row(
                                           children: [
-                                            SizedBox(width: 26, child: Text('${i + 1}', style: const TextStyle(fontSize: 15))),
+                                            SizedBox(
+                                                width: 26,
+                                                child: Text('${i + 1}', style: const TextStyle(fontSize: 15))),
                                             Expanded(
-                                              child: Text.rich(TextSpan(children: [
-                                                TextSpan(text: '${it['nama']} ${it['merk']}',
-                                                    style: const TextStyle(fontWeight: FontWeight.w700)),
-                                                if ((it['barcode'] as String? ?? '').isNotEmpty)
-                                                  TextSpan(text: '  |  ${it['barcode']}', style: const TextStyle(color: AppColors.textSecondary)),
-                                              ]), style: const TextStyle(fontSize: 15), maxLines: 2, overflow: TextOverflow.ellipsis),
+                                              child: Text.rich(
+                                                  TextSpan(children: [
+                                                    TextSpan(
+                                                        text: '${it['nama']} ${it['merk']}',
+                                                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                                                    if ((it['barcode'] as String? ?? '').isNotEmpty)
+                                                      TextSpan(
+                                                          text: '  |  ${it['barcode']}',
+                                                          style: const TextStyle(color: AppColors.textSecondary)),
+                                                  ]),
+                                                  style: const TextStyle(fontSize: 15),
+                                                  maxLines: 2,
+                                                  overflow: TextOverflow.ellipsis),
                                             ),
-                                            SizedBox(width: 44, child: Text('${it['qty']}', textAlign: TextAlign.center, style: const TextStyle(fontSize: 15))),
+                                            SizedBox(
+                                                width: 44,
+                                                child: Text('${it['qty']}',
+                                                    textAlign: TextAlign.center, style: const TextStyle(fontSize: 15))),
                                             SizedBox(
                                               width: 120,
                                               child: Text(rupiah((it['total'] as num).toInt()),
@@ -299,20 +319,30 @@ class _LayarPelangganState extends State<_LayarPelanggan> {
                               children: [
                                 _BarisTotal('Total', rupiah(n('total')), besar: true),
                                 _BarisTotal(
-                                  metode == 'bon' ? 'Bon (DP)' : metode == 'transfer' ? 'Transfer' : 'Cash',
+                                  metode == 'bon'
+                                      ? 'Bon (DP)'
+                                      : metode == 'transfer'
+                                          ? 'Transfer'
+                                          : 'Cash',
                                   dibayar ? rupiah(n('bayar')) : '-',
                                 ),
                                 _BarisTotal(
                                   status == 'bon' ? 'Sisa Hutang' : 'Kembalian',
                                   dibayar ? rupiah(status == 'bon' ? n('sisa_hutang') : n('kembalian')) : '-',
-                                  warna: dibayar ? (status == 'bon' ? const Color(0xFFB91C1C) : const Color(0xFF15803D)) : null,
+                                  warna: dibayar
+                                      ? (status == 'bon' ? const Color(0xFFB91C1C) : const Color(0xFF15803D))
+                                      : null,
                                 ),
                               ],
                             ),
                           ),
                           Container(
                             padding: const EdgeInsets.all(14),
-                            color: dibayar ? const Color(0xFFDCFCE7) : status == 'menunggu' ? const Color(0xFFFEF3C7) : Colors.white,
+                            color: dibayar
+                                ? const Color(0xFFDCFCE7)
+                                : status == 'menunggu'
+                                    ? const Color(0xFFFEF3C7)
+                                    : Colors.white,
                             child: Text(
                               _putus
                                   ? 'Menghubungkan ke server…'
@@ -337,10 +367,16 @@ class _LayarPelangganState extends State<_LayarPelanggan> {
     );
   }
 
+  List<IklanMedia> _iklanDi(String posisi) => [
+        for (final m in _semuaIklan)
+          if (m.posisi == posisi) m
+      ];
+
   Widget _panelIklan() {
+    final tengah = _iklanDi('tengah');
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
-      child: _iklanIds.isEmpty
+      child: tengah.isEmpty
           ? Container(
               color: Colors.white,
               alignment: Alignment.center,
@@ -348,27 +384,16 @@ class _LayarPelangganState extends State<_LayarPelanggan> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(_toko.nama, style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w800, color: AppColors.accent)),
+                  Text(_toko.nama,
+                      style: const TextStyle(fontSize: 40, fontWeight: FontWeight.w800, color: AppColors.accent)),
                   const SizedBox(height: 12),
-                  const Text('Gambar iklan diatur di aplikasi Admin: Pengaturan Umum > Iklan Layar Pelanggan.',
+                  const Text('Gambar iklan diatur di aplikasi Admin: Pengaturan Umum > Gambar & Iklan.',
                       textAlign: TextAlign.center, style: TextStyle(color: AppColors.textMuted)),
                 ],
               ),
             )
-          : AnimatedSwitcher(
-              duration: const Duration(milliseconds: 600),
-              transitionBuilder: (child, anim) => SlideTransition(
-                position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(anim),
-                child: child,
-              ),
-              // Iklan memenuhi seluruh panel (cover); buat gambar iklan kira-kira 16:9 supaya tidak banyak terpotong.
-              child: Image.memory(_iklan[_iklanIds[_iklanKe]]!,
-                  key: ValueKey(_iklanIds[_iklanKe]),
-                  fit: BoxFit.cover,
-                  width: double.infinity,
-                  height: double.infinity,
-                  gaplessPlayback: true),
-            ),
+          // Iklan memenuhi seluruh panel (cover); buat gambar/video kira-kira 16:9 supaya tidak banyak terpotong.
+          : ColoredBox(color: Colors.black, child: RotasiIklan(isi: tengah, detik: _toko.iklanDetik)),
     );
   }
 }

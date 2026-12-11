@@ -94,7 +94,7 @@ func setupRouter(db *sql.DB) *gin.Engine {
 	if err := router.SetTrustedProxies([]string{"127.0.0.1", "::1"}); err != nil {
 		log.Fatal().Err(err).Msg("trusted proxies")
 	}
-	router.Use(middleware.HeaderKeamanan(), middleware.CORS(), middleware.BatasBody(16<<20), middleware.Gzip())
+	router.Use(middleware.HeaderKeamanan(), middleware.CORS(), middleware.BatasBody(16<<20, map[string]int64{"POST /api/v1/iklan": 42 << 20}), middleware.Gzip())
 	if config.ModeLokal() {
 		router.Use(middleware.ModeLokal(db))
 	}

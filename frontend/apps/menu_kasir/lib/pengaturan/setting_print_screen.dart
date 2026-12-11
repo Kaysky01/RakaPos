@@ -8,6 +8,7 @@ import 'package:printing/printing.dart';
 import '../tampilan/logo.dart';
 import '../theme/app_theme.dart';
 import '../util/cetak.dart';
+import '../util/laci.dart';
 import '../util/perangkat.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/page_header.dart';
@@ -158,6 +159,15 @@ class _KartuPrinterNotaState extends ConsumerState<KartuPrinterNota> {
     if (!mounted) return;
     setState(() => _tersimpan = _s);
     tampilkanInfo(context, 'Setelan nota disimpan untuk komputer ini');
+  }
+
+  Future<void> _tesLaci() async {
+    try {
+      await bukaLaci(pin: _s!.pinLaci);
+      if (mounted) tampilkanInfo(context, 'Perintah buka laci dikirim ke printer nota');
+    } catch (e) {
+      if (mounted) tampilkanError(context, e);
+    }
   }
 
   Future<void> _tes() async {
@@ -313,6 +323,34 @@ class _KartuPrinterNotaState extends ConsumerState<KartuPrinterNota> {
                           satuan: 'lembar',
                           langkah: 1,
                           onUbah: (v) => _ubah({'salinan': v})),
+                      const SizedBox(height: 10),
+                      const JudulKecil('Laci kasir'),
+                      _Saklar('Buka laci otomatis saat Enter (pembayaran / retur cash)', s.bukaLaci,
+                          (v) => _ubah({'buka_laci': v})),
+                      Row(
+                        children: [
+                          const Text('Colokan laci', style: TextStyle(fontSize: 13)),
+                          const SizedBox(width: 12),
+                          SegmentedButton<int>(
+                            showSelectedIcon: false,
+                            style: const ButtonStyle(visualDensity: VisualDensity.compact),
+                            segments: const [
+                              ButtonSegment(value: 0, label: Text('Pin 2 (umum)')),
+                              ButtonSegment(value: 1, label: Text('Pin 5')),
+                            ],
+                            selected: {s.pinLaci},
+                            onSelectionChanged: (v) => _ubah({'pin_laci': v.first}),
+                          ),
+                          const SizedBox(width: 8),
+                          TextButton.icon(
+                            onPressed: _tesLaci,
+                            icon: const Icon(Icons.point_of_sale, size: 18),
+                            label: const Text('Tes buka laci'),
+                          ),
+                        ],
+                      ),
+                      const _Ket('Laci dicolok ke printer nota. Kalau tombol tes tidak membuka laci, simpan dulu lalu coba '
+                          'Pin 5. Pastikan printer nota di atas sudah dipilih.'),
                       const SizedBox(height: 10),
                       Wrap(
                         spacing: 8,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../antar_toko/antar_toko_screen.dart';
 import '../customer/daftar_customer_dialog.dart';
 import '../providers/auth_provider.dart';
 import '../theme/app_theme.dart';
@@ -216,6 +217,7 @@ class _LaporanScreenState extends ConsumerState<LaporanScreen> {
         _produkTerjual(d),
         const SizedBox(height: 22),
         _bayarSales(d),
+        _jualCabang(d),
       ],
     );
   }
@@ -478,6 +480,58 @@ class _LaporanScreenState extends ConsumerState<LaporanScreen> {
               ),
             ],
           ),
+        ),
+      ],
+    );
+  }
+
+  /// PDF hal. 9: barang pusat yang dikirim ke toko cabang (modal + laba). Terpisah, tidak masuk omset/kas.
+  Widget _jualCabang(Map<String, dynamic> d) {
+    final list = daftar(d['penjualan_cabang']);
+    if (list.isEmpty) return const SizedBox.shrink();
+    int jml(String k) => list.fold<int>(0, (a, x) => a + nInt(x[k]));
+    final modal = jml('modal'), laba = jml('laba');
+    String persen(num p) => '${p.toStringAsFixed(p == p.roundToDouble() ? 0 : 1)}%';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const JudulSeksi('Laporan Penjualan ke Toko Cabang'),
+        const Text(
+          'Barang yang dikirim ke cabang (modal + laba). Terpisah dari omset & kas. Klik baris untuk detail barang.',
+          style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+        ),
+        const SizedBox(height: 6),
+        TabelTotal<Map<String, dynamic>>(
+          kolom: const [
+            Kolom('Ket', flex: 3),
+            Kolom('Koli', flex: 1, align: TextAlign.center),
+            Kolom('Jumlah barang', flex: 2, align: TextAlign.center),
+            Kolom('Modal', flex: 2, align: TextAlign.right),
+            Kolom('Laba', flex: 2, align: TextAlign.right),
+            Kolom('Total', flex: 2, align: TextAlign.right),
+            Kolom('Staf gudang', flex: 2),
+            Kolom('Kurir', flex: 2),
+            Kolom('Staf cabang', flex: 2),
+            Kolom('Tanggal / waktu', flex: 2),
+          ],
+          rows: list,
+          total: 'modal ${rupiah(modal)}  ·  laba ${rupiah(laba)}'
+              '${modal > 0 ? ' (${persen(laba * 100 / modal)})' : ''}  ·  ${rupiah(jml('total'))}',
+          onTapRow: (x) async {
+            if (await bukaDetailKirim(context, '${x['id']}')) _muat();
+          },
+          sel: (x, _) => [
+            Sel('${x['ke']} · ${x['no_kirim']}${x['status'] == 'dikirim' ? ' (belum diterima)' : ''}'),
+            Sel(x['koli'] == null ? '-' : '${x['koli']}'),
+            Sel(angka(nInt(x['jumlah_barang']))),
+            selAngka(rupiah(nInt(x['modal']))),
+            selAngka('${rupiah(nInt(x['laba']))} (${persen(x['persen'] as num? ?? 0)})'),
+            selAngka(rupiah(nInt(x['total']))),
+            Sel('${x['staf_gudang'] ?? ''}'.isEmpty ? '-' : '${x['staf_gudang']}'),
+            Sel('${x['kurir'] ?? ''}'.isEmpty ? '-' : '${x['kurir']}'),
+            Sel('${x['staf_cabang'] ?? ''}'.isEmpty ? '-' : '${x['staf_cabang']}'),
+            Sel(waktu(x['waktu'])),
+          ],
         ),
       ],
     );

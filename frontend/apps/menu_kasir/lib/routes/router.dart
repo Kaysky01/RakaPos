@@ -22,6 +22,9 @@ import '../pengaturan/pengaturan_screen.dart';
 import '../pengaturan/pengaturan_umum_screen.dart';
 import '../pengaturan/kode_harga_screen.dart';
 import '../pengaturan/kelola_toko_screen.dart';
+import '../pengaturan/hapus_penjualan_screen.dart';
+import '../pengaturan/history_login_screen.dart';
+import '../pengaturan/recycle_bin_screen.dart';
 import '../pengaturan/riwayat_screen.dart';
 import '../pengaturan/server_lokal_screen.dart';
 import '../pengaturan/data_offline_screen.dart';
@@ -69,6 +72,9 @@ final goRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/data-offline', pageBuilder: (_, __) => _page(const DataOfflineScreen())),
           GoRoute(path: '/server-lokal', pageBuilder: (_, __) => _page(const ServerLokalScreen())),
           GoRoute(path: '/riwayat', pageBuilder: (_, __) => _page(const RiwayatScreen())),
+          GoRoute(path: '/history-login', pageBuilder: (_, __) => _page(const HistoryLoginScreen())),
+          GoRoute(path: '/recycle-bin', pageBuilder: (_, __) => _page(const RecycleBinScreen())),
+          GoRoute(path: '/hapus-penjualan', pageBuilder: (_, __) => _page(const HapusPenjualanScreen())),
           GoRoute(path: '/kelola-toko', pageBuilder: (_, __) => _page(const KelolaTokoScreen())),
           GoRoute(path: '/semua-toko', pageBuilder: (_, __) => _page(const SemuaTokoScreen())),
           GoRoute(path: '/antar-toko', pageBuilder: (_, __) => _page(const AntarTokoScreen())),
@@ -108,7 +114,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
           for (final m in allMenu)
-            if (!const {'/pengaturan-umum', '/data-offline', '/server-lokal', '/riwayat', '/semua-toko', '/antar-toko', '/kelola-toko', '/pengaturan', '/setting-penjualan', '/setting-print', '/setting-akun', '/transaksi', '/katalog', '/order-produk', '/sudah-diorder', '/nota-sales', '/karyawan', '/setting-kode', '/laporan', '/pembukuan', '/hutang-customer'}
+            if (!const {'/pengaturan-umum', '/history-login', '/recycle-bin', '/hapus-penjualan', '/data-offline', '/server-lokal', '/riwayat', '/semua-toko', '/antar-toko', '/kelola-toko', '/pengaturan', '/setting-penjualan', '/setting-print', '/setting-akun', '/transaksi', '/katalog', '/order-produk', '/sudah-diorder', '/nota-sales', '/karyawan', '/setting-kode', '/laporan', '/pembukuan', '/hutang-customer'}
                 .contains(m.path))
               GoRoute(path: m.path, pageBuilder: (_, __) => _page(BelumDibuatScreen(judul: m.label))),
         ],

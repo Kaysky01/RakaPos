@@ -8,6 +8,7 @@ import '../providers/auth_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/page_header.dart';
+import 'pembulatan_modal.dart';
 import 'pengaturan_toko.dart';
 
 /// Angka yang punya huruf pengganti, urut seperti di Setting Kode.
@@ -310,6 +311,8 @@ class _SettingKodeScreenState extends ConsumerState<SettingKodeScreen> {
         ),
         const SizedBox(height: 16),
         contoh,
+        const SizedBox(height: 16),
+        const KartuPembulatanModal(),
       ],
     );
   }

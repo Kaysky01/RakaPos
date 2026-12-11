@@ -255,6 +255,7 @@ type merkDetail struct {
 	PersenKosong         int          `json:"persen_kosong"`
 	TotalNilai           int64        `json:"total_nilai"`
 	HargaMobil           []HargaMobil `json:"harga_mobil"`
+	HargaLain            []HargaLain  `json:"harga_lain"`
 	Stok                 []stokJSON   `json:"stok"`
 }
 
@@ -362,10 +363,18 @@ func (h *Handler) detailProduk(ctx context.Context, storeID, tokoID, id string) 
 	if err != nil {
 		return nil, err
 	}
+	hargaLain, err := LoadHargaLain(ctx, h.db, "pm.produk_id = ?", id)
+	if err != nil {
+		return nil, err
+	}
 	for _, m := range merks {
 		m.HargaMobil = hargaMobil[m.ID]
 		if m.HargaMobil == nil {
 			m.HargaMobil = []HargaMobil{}
+		}
+		m.HargaLain = hargaLain[m.ID]
+		if m.HargaLain == nil {
+			m.HargaLain = []HargaLain{}
 		}
 	}
 
@@ -539,14 +548,18 @@ func (h *Handler) getProdukByID(c *gin.Context, id string) {
 	api.OK(c, d)
 }
 
+// hapusProduk: produk beserta merk, stok, dan harganya masuk Recycle bin (bisa dipulihkan).
 func (h *Handler) hapusProduk(c *gin.Context) {
-	res, err := h.db.ExecContext(c, `DELETE FROM produk WHERE id = ? AND store_id = ?`, c.Param("id"), api.KatalogID(c))
-	if err != nil {
-		api.Error(c, err)
+	err := h.hapusKeSampah(c, "Produk", `SELECT CONCAT(np.nama, COALESCE(CONCAT(' · ', (SELECT GROUP_CONCAT(mo.nama ORDER BY x.urutan SEPARATOR ', ')
+			FROM produk_mobil x JOIN mobil mo ON mo.id = x.mobil_id WHERE x.produk_id = p.id)), ''))
+		FROM produk p JOIN nama_produk np ON np.id = p.nama_produk_id WHERE p.id = ?`,
+		"produk", c.Param("id"), `DELETE FROM produk WHERE id = ? AND store_id = ?`, c.Param("id"), api.KatalogID(c))
+	if errTidakAda(err) {
+		api.Error(c, api.NotFound("Produk tidak ditemukan"))
 		return
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		api.Error(c, api.NotFound("Produk tidak ditemukan"))
+	if err != nil {
+		api.Error(c, err)
 		return
 	}
 	api.OK(c, nil)

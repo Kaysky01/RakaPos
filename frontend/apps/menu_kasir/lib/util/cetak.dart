@@ -19,6 +19,25 @@ class Toko {
   /// Setting Penjualan: jumlah (pcs) di layar penjualan tidak bisa diketik, bertambah hanya lewat scan.
   final bool kunciPcs;
 
+  /// Setting Penjualan: layar penjualan membacakan total transaksi / total retur.
+  final bool suaraTotal;
+  final bool suaraRetur;
+
+  /// Batas bon per customer: total hutang (Rupiah) dan jumlah nota bon belum lunas. 0 = tanpa batas.
+  final int batasBon;
+  final int batasNotaBon;
+
+  /// Saklar tampilan Pengaturan Umum (PDF hal. 61): total nilai di katalog / di Transaksi, kolom stok ideal di
+  /// Order Produk, dan stok sistem disembunyikan saat stok opname.
+  final bool tampilNilaiKatalog;
+  final bool tampilNilaiTransaksi;
+  final bool tampilStokIdealOrder;
+  final bool opnameSembunyiStok;
+
+  /// Pengaturan Tampilan Penjualan: lama tampil per gambar iklan (detik); modal ditutup bintang (bukan blur).
+  final int iklanDetik;
+  final bool modalBintang;
+
   const Toko({
     required this.nama,
     this.alamat = '',
@@ -28,6 +47,16 @@ class Toko {
     this.logoVersi = 0,
     this.sembunyikanModal = true,
     this.kunciPcs = false,
+    this.suaraTotal = false,
+    this.suaraRetur = false,
+    this.batasBon = 0,
+    this.batasNotaBon = 0,
+    this.tampilNilaiKatalog = true,
+    this.tampilNilaiTransaksi = true,
+    this.tampilStokIdealOrder = true,
+    this.opnameSembunyiStok = true,
+    this.iklanDetik = 30,
+    this.modalBintang = false,
   });
 
   factory Toko.fromJson(Map<String, dynamic> j) => Toko(
@@ -39,6 +68,16 @@ class Toko {
         logoVersi: (j['logo_versi'] as num?)?.toInt() ?? 0,
         sembunyikanModal: j['sembunyikan_modal'] as bool? ?? true,
         kunciPcs: j['kunci_pcs'] as bool? ?? false,
+        suaraTotal: j['suara_total'] as bool? ?? false,
+        suaraRetur: j['suara_retur'] as bool? ?? false,
+        batasBon: (j['batas_bon'] as num?)?.toInt() ?? 0,
+        batasNotaBon: (j['batas_nota_bon'] as num?)?.toInt() ?? 0,
+        tampilNilaiKatalog: j['tampil_nilai_katalog'] as bool? ?? true,
+        tampilNilaiTransaksi: j['tampil_nilai_transaksi'] as bool? ?? true,
+        tampilStokIdealOrder: j['tampil_stok_ideal_order'] as bool? ?? true,
+        opnameSembunyiStok: j['opname_sembunyi_stok'] as bool? ?? true,
+        iklanDetik: (j['iklan_detik'] as num?)?.toInt() ?? 30,
+        modalBintang: j['modal_bintang'] as bool? ?? false,
       );
 }
 
@@ -120,6 +159,12 @@ class SetelanNota {
   /// Cetak otomatis setelah kasir mengesahkan pembayaran (Enter).
   final bool cetakOtomatis;
 
+  /// Buka laci uang (tersambung ke printer nota) saat Enter pembayaran / retur yang memakai uang cash.
+  final bool bukaLaci;
+
+  /// Colokan laci di printer: 0 = pin 2 (paling umum), 1 = pin 5.
+  final int pinLaci;
+
   const SetelanNota({
     this.lebarKertas = 80,
     this.lebarCetak = 72,
@@ -136,6 +181,8 @@ class SetelanNota {
     this.jarakBawah = 12,
     this.salinan = 1,
     this.cetakOtomatis = true,
+    this.bukaLaci = true,
+    this.pinLaci = 0,
   });
 
   static const bawaan = SetelanNota();
@@ -160,6 +207,8 @@ class SetelanNota {
       jarakBawah: d('jarak_bawah', 12).clamp(0, 60),
       salinan: d('salinan', 1).round().clamp(1, 5),
       cetakOtomatis: b('cetak_otomatis', true),
+      bukaLaci: b('buka_laci', true),
+      pinLaci: d('pin_laci', 0).round() == 1 ? 1 : 0,
     );
   }
 
@@ -179,6 +228,8 @@ class SetelanNota {
         'jarak_bawah': jarakBawah,
         'salinan': salinan,
         'cetak_otomatis': cetakOtomatis,
+        'buka_laci': bukaLaci,
+        'pin_laci': pinLaci,
       };
 
   SetelanNota salin(Map<String, dynamic> ubah) => SetelanNota.fromJson({...toJson(), ...ubah});
@@ -403,6 +454,29 @@ String barcodeTerbaca(String kode) => kode.length >= 8 && !kode.contains(' ')
     ? '${kode.substring(0, kode.length - 4)} ${kode.substring(kode.length - 4)}'
     : kode;
 
+/// Bagian isi stiker yang bisa disusun ulang (Setting Print → Print Barcode, PDF hal. 60).
+const isiStiker = {
+  'nama': 'Nama produk + merk',
+  'kode': 'Kode barcode (tulisan)',
+  'barcode': 'Garis barcode',
+  'mobil': 'Nama mobil',
+};
+
+/// Susunan bawaan (PDF hal. 54): nama produk, kode barcode, barcode, nama mobil.
+const susunanStikerBawaan = ['nama', 'kode', 'barcode', 'mobil'];
+
+/// Susunan dari data tersimpan: hanya bagian yang dikenal, tanpa dobel; garis barcode wajib ada (ditambahkan di
+/// posisi bawaannya kalau hilang). Data lama tanpa susunan → bawaan.
+List<String> bacaSusunanStiker(Object? v) {
+  if (v is! List) return susunanStikerBawaan;
+  final out = <String>[];
+  for (final x in v) {
+    if (x is String && isiStiker.containsKey(x) && !out.contains(x)) out.add(x);
+  }
+  if (!out.contains('barcode')) out.insert(out.length.clamp(0, 2), 'barcode');
+  return List.unmodifiable(out);
+}
+
 /// Setingan stiker barcode untuk printer di komputer ini (bisa banyak, mis. "5x4" dan "4x3", supaya ganti
 /// ukuran stiker tidak perlu menyetel ulang). Semua ukuran dalam mm, ukuran tulisan dalam pt (seperti di Word).
 class KalibrasiLabel {
@@ -435,6 +509,9 @@ class KalibrasiLabel {
   /// 90/270: tulisan memanjang mengikuti sisi tinggi stiker. 180: stiker keluar terbalik.
   final int putaran;
 
+  /// Urutan bagian isi stiker dari atas ke bawah; bagian yang tidak ada di daftar tidak dicetak.
+  final List<String> susunan;
+
   const KalibrasiLabel({
     this.nama = '6x3',
     this.lebar = 60,
@@ -450,6 +527,7 @@ class KalibrasiLabel {
     this.tinggiBarcode = 0,
     this.lebarBarcode = 100,
     this.putaran = 0,
+    this.susunan = susunanStikerBawaan,
   });
 
   static const bawaan = KalibrasiLabel();
@@ -480,6 +558,7 @@ class KalibrasiLabel {
         270 => 270,
         _ => 0,
       },
+      susunan: bacaSusunanStiker(j['susunan']),
     );
   }
 
@@ -498,6 +577,7 @@ class KalibrasiLabel {
         'tinggi_barcode': tinggiBarcode,
         'lebar_barcode': lebarBarcode,
         'putaran': putaran,
+        'susunan': susunan,
       };
 
   /// Salinan dengan sebagian nilai diganti; nilai dibatasi ke rentang wajar lewat fromJson.
@@ -510,7 +590,8 @@ class KalibrasiLabel {
 }
 
 /// PDF stiker barcode sesuai setingan: satu halaman = satu baris gulungan berisi [KalibrasiLabel.kolom] stiker.
-/// Urutan isi (PDF hal. 54): nama produk, kode barcode, barcode, nama mobil. No rak tidak dicetak.
+/// Urutan isi mengikuti [KalibrasiLabel.susunan] (bawaan PDF hal. 54: nama produk, kode barcode, barcode,
+/// nama mobil). No rak tidak dicetak.
 /// [tes] mengisi semua kolom dengan contoh dan menambahkan bingkai + tanda tengah untuk mengecek posisi.
 Future<Uint8List> pdfLabel(List<LabelBarcode> labels, KalibrasiLabel k, {bool tes = false}) async {
   const mm = PdfPageFormat.mm;
@@ -542,20 +623,23 @@ Future<Uint8List> pdfLabel(List<LabelBarcode> labels, KalibrasiLabel k, {bool te
       width: lebarIsi * k.lebarBarcode / 100,
       height: otomatis ? null : k.tinggiBarcode * mm,
     );
+    final bagian = <pw.Widget>[];
+    for (final e in k.susunan) {
+      final w = switch (e) {
+        'nama' => teks('${l.nama} ${l.merk}', k.ukuranNama, tebal: true),
+        'kode' => teks(barcodeTerbaca(l.barcode), k.ukuranKode, spasi: 0.5),
+        'barcode' => otomatis ? pw.Expanded(child: pw.Center(child: garis)) : garis,
+        'mobil' => l.mobil.isEmpty ? null : teks(l.mobil, k.ukuranMobil),
+        _ => null,
+      };
+      if (w == null) continue;
+      if (bagian.isNotEmpty) bagian.add(pw.SizedBox(height: 1));
+      bagian.add(w);
+    }
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.center,
       mainAxisAlignment: otomatis ? pw.MainAxisAlignment.start : pw.MainAxisAlignment.spaceEvenly,
-      children: [
-        teks('${l.nama} ${l.merk}', k.ukuranNama, tebal: true),
-        pw.SizedBox(height: 1),
-        teks(barcodeTerbaca(l.barcode), k.ukuranKode, spasi: 0.5),
-        pw.SizedBox(height: 1),
-        if (otomatis) pw.Expanded(child: pw.Center(child: garis)) else garis,
-        if (l.mobil.isNotEmpty) ...[
-          pw.SizedBox(height: 1),
-          teks(l.mobil, k.ukuranMobil),
-        ],
-      ],
+      children: bagian,
     );
   }
 

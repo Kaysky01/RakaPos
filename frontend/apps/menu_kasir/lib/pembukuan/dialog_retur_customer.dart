@@ -13,7 +13,14 @@ import '../widgets/dialogs.dart';
 /// Retur Barang Customer (PDF Pembukuan). Mengembalikan true kalau retur tersimpan.
 /// Stok kembali ke toko; cash/transfer mengurangi saldo kas, bon memotong hutang nota asal.
 Future<bool> dialogReturCustomer(BuildContext context, ApiService api) async =>
-    await showDialog<bool>(context: context, builder: (_) => _DialogReturCustomer(api: api)) ?? false;
+    await showDialog<Object>(context: context, builder: (_) => _DialogReturCustomer(api: api)) != null;
+
+/// Retur dari layar penjualan (PDF hal. 3): tidak langsung dijalankan, dikirim ke kasir untuk di-ACC.
+/// Mengembalikan permintaan yang tersimpan ({id, total, status}) atau null kalau dibatalkan.
+Future<Map<String, dynamic>?> dialogMintaRetur(BuildContext context, ApiService api, {required String terminal}) async {
+  final hasil = await showDialog<Object>(context: context, builder: (_) => _DialogReturCustomer(api: api, terminal: terminal));
+  return hasil is Map<String, dynamic> ? hasil : null;
+}
 
 class _Item {
   final Map<String, dynamic> d;
@@ -32,7 +39,10 @@ class _Item {
 class _DialogReturCustomer extends StatefulWidget {
   final ApiService api;
 
-  const _DialogReturCustomer({required this.api});
+  /// Diisi kalau dibuka dari layar penjualan: retur menunggu ACC kasir komputer ini.
+  final String? terminal;
+
+  const _DialogReturCustomer({required this.api, this.terminal});
 
   @override
   State<_DialogReturCustomer> createState() => _DialogReturCustomerState();
@@ -104,17 +114,21 @@ class _DialogReturCustomerState extends State<_DialogReturCustomer> {
       'transfer' => 'Uang dikembalikan lewat transfer (saldo rekening berkurang)',
       _ => 'Uang dikembalikan cash (saldo cash berkurang)',
     };
-    if (!await konfirmasi(context, judul: 'Apakah Sudah Benar ?', ya: 'Ya, Retur',
-        pesan: '${pilih.length} barang · ${rupiah(_total)}\n$ket. Stok barang kembali ke toko.')) {
+    final minta = widget.terminal != null;
+    if (!await konfirmasi(context, judul: 'Apakah Sudah Benar ?', ya: minta ? 'Ya, Kirim ke Kasir' : 'Ya, Retur',
+        pesan: '${pilih.length} barang · ${rupiah(_total)}\n$ket. Stok barang kembali ke toko.'
+            '${minta ? '\n\nRetur dijalankan setelah di-ACC kasir.' : ''}')) {
       return;
     }
     setState(() => _simpan = true);
     try {
-      await widget.api.post('/retur-customer', {
+      final body = {
         'metode': _metode,
         'items': [for (final b in pilih) {'penjualan_item_id': b.id, 'qty': b.jumlah}],
-      });
-      if (mounted) Navigator.pop(context, true);
+        if (minta) 'terminal': widget.terminal,
+      };
+      final hasil = await widget.api.post(minta ? '/retur-customer/minta' : '/retur-customer', body);
+      if (mounted) Navigator.pop(context, minta ? hasil as Map<String, dynamic> : true);
     } catch (e) {
       if (mounted) {
         setState(() => _simpan = false);
@@ -183,6 +197,8 @@ class _DialogReturCustomerState extends State<_DialogReturCustomer> {
                         b.cek = v ?? false;
                         if (b.cek) {
                           _dipilih[b.id] = b;
+                          // Barang dari bon yang belum lunas: otomatis "Customer belum bayar (bon)" (PDF hal. 3).
+                          if (_dipilih.length == 1) _metode = b.notaBon ? 'bon' : (_metode == 'bon' ? 'cash' : _metode);
                         } else {
                           _dipilih.remove(b.id);
                         }
@@ -236,7 +252,7 @@ class _DialogReturCustomerState extends State<_DialogReturCustomer> {
                     onPressed: _simpan ? null : _retur,
                     child: _simpan
                         ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                        : const Text('Retur'),
+                        : Text(widget.terminal != null ? 'Kirim ke Kasir' : 'Retur'),
                   ),
                 ],
               ),

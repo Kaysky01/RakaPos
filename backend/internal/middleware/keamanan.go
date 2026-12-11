@@ -77,8 +77,13 @@ func HeaderKeamanan() gin.HandlerFunc {
 }
 
 // BatasBody menolak body request lebih besar dari n byte (upload gambar base64 terbesar ±14 MB).
-func BatasBody(n int64) gin.HandlerFunc {
+// khusus: batas lain untuk route tertentu, kunci "METHOD /path" (mis. upload video iklan).
+func BatasBody(n int64, khusus map[string]int64) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		n := n
+		if k, ok := khusus[c.Request.Method+" "+c.Request.URL.Path]; ok {
+			n = k
+		}
 		if c.Request.ContentLength > n {
 			c.AbortWithStatusJSON(http.StatusRequestEntityTooLarge, gin.H{"error": "Data yang dikirim terlalu besar"})
 			return

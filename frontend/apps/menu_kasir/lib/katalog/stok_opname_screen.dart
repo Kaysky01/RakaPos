@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../util/perangkat.dart';
 import '../util/format.dart';
 import '../widgets/app_table.dart';
 import '../widgets/dialogs.dart';
@@ -86,7 +87,8 @@ class _StokOpnameScreenState extends ConsumerState<StokOpnameScreen> {
   }
 
   Future<void> _mulai() async {
-    final id = await showDialog<String>(context: context, barrierDismissible: false, builder: (_) => _DialogMulai(api: _api));
+    final id =
+        await showDialog<String>(context: context, barrierDismissible: false, builder: (_) => _DialogMulai(api: _api));
     if (id != null && mounted) context.go('/katalog/stok-opname/$id');
   }
 
@@ -242,10 +244,12 @@ class _DialogMulaiState extends State<_DialogMulai> {
           FieldBaris(label: 'Rak', child: IsianSaran(controller: _rak, saran: _rakList, hint: 'Kosong = semua rak')),
           FieldBaris(
             label: 'Produk',
-            child: TextField(controller: _cari, decoration: const InputDecoration(hintText: 'Nama / mobil / merk, kosong = semua')),
+            child: TextField(
+                controller: _cari, decoration: const InputDecoration(hintText: 'Nama / mobil / merk, kosong = semua')),
           ),
           FieldBaris(label: 'Catatan', child: TextField(controller: _catatan)),
-          const TeksKecil('Stok sistem dicatat saat opname dimulai. Penjualan selama penghitungan tidak dianggap selisih.'),
+          const TeksKecil(
+              'Stok sistem dicatat saat opname dimulai. Penjualan selama penghitungan tidak dianggap selisih.'),
         ],
       ),
     );
@@ -290,7 +294,9 @@ class _StokOpnameDetailScreenState extends ConsumerState<StokOpnameDetailScreen>
   bool _berubah = false;
 
   /// Stok sistem disembunyikan saat menghitung supaya penghitung tidak terpengaruh angka sistem.
-  bool _lihatSistem = false;
+  /// Awalnya mengikuti Pengaturan Umum "Tampilkan/blur stok barang (jika opname barang)"; tombol mata menimpanya.
+  bool? _lihat;
+  bool get _lihatSistem => _lihat ?? !(ref.watch(tokoProvider).valueOrNull?.opnameSembunyiStok ?? true);
   String _q = '';
 
   ApiService get _api => ref.read(apiServiceProvider);
@@ -388,7 +394,7 @@ class _StokOpnameDetailScreenState extends ConsumerState<StokOpnameDetailScreen>
       if (!mounted) return;
       setState(() {
         _pakai(d);
-        _lihatSistem = true;
+        _lihat = true;
       });
       tampilkanInfo(context, 'Stok opname selesai, stok sudah disesuaikan');
     } catch (e) {
@@ -447,7 +453,8 @@ class _StokOpnameDetailScreenState extends ConsumerState<StokOpnameDetailScreen>
         keyboardType: TextInputType.number,
         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-        decoration: const InputDecoration(isDense: true, hintText: '-', contentPadding: EdgeInsets.symmetric(vertical: 8)),
+        decoration:
+            const InputDecoration(isDense: true, hintText: '-', contentPadding: EdgeInsets.symmetric(vertical: 8)),
         onChanged: (_) => setState(() => _berubah = true),
       ),
     );
@@ -501,7 +508,8 @@ class _StokOpnameDetailScreenState extends ConsumerState<StokOpnameDetailScreen>
                   'Dimulai ${waktu(d['dibuat_at'])} oleh ${d['dibuat_oleh']}',
                   if (d['filter_rak'] != null) 'Rak ${d['filter_rak']}',
                   if (d['filter_cari'] != null) 'Pencarian "${d['filter_cari']}"',
-                  if (d['selesai_at'] != null) '${_labelStatus(status)} ${waktu(d['selesai_at'])} oleh ${d['selesai_oleh']}',
+                  if (d['selesai_at'] != null)
+                    '${_labelStatus(status)} ${waktu(d['selesai_at'])} oleh ${d['selesai_oleh']}',
                   if (d['catatan'] != null) 'Catatan: ${d['catatan']}',
                 ].join('  ·  ')),
               ),
@@ -517,12 +525,13 @@ class _StokOpnameDetailScreenState extends ConsumerState<StokOpnameDetailScreen>
               if (status == 'selesai') ...[
                 const SizedBox(width: 24),
                 const Text('Nilai selisih: ', style: TextStyle(color: AppColors.textSecondary)),
-                Text(rupiah(nilaiTotal), style: TextStyle(fontWeight: FontWeight.w700, color: _warnaSelisih(nilaiTotal))),
+                Text(rupiah(nilaiTotal),
+                    style: TextStyle(fontWeight: FontWeight.w700, color: _warnaSelisih(nilaiTotal))),
               ],
               const Spacer(),
               if (_draft)
                 TextButton.icon(
-                  onPressed: () => setState(() => _lihatSistem = !_lihatSistem),
+                  onPressed: () => setState(() => _lihat = !_lihatSistem),
                   icon: Icon(_lihatSistem ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 18),
                   label: Text(_lihatSistem ? 'Sembunyikan stok sistem' : 'Tampilkan stok sistem'),
                 ),

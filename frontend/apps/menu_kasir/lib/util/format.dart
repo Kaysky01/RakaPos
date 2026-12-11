@@ -29,6 +29,12 @@ String waktu(Object? v) {
   return d == null ? '-' : '${tanggal(d)}, ${_two(d.hour)}:${_two(d.minute)}';
 }
 
+/// "14.25"
+String jam(Object? v) {
+  final d = _parse(v);
+  return d == null ? '-' : '${_two(d.hour)}.${_two(d.minute)}';
+}
+
 /// DateTime → "2025-07-20" untuk query API
 String isoTanggal(DateTime d) => '${d.year}-${_two(d.month)}-${_two(d.day)}';
 

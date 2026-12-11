@@ -195,6 +195,11 @@ func (h *Handler) bayarKasir(c *gin.Context) {
 			if !custID.Valid {
 				return api.BadRequest("Bon wajib memilih customer di komputer penjualan")
 			}
+			if !api.PutarUlangOffline(c) {
+				if err := cekBatasBon(c, tx, storeID, custID.String, id, total-b.Bayar); err != nil {
+					return err
+				}
+			}
 			n := int(bonHari.Int64)
 			if b.BonHari != nil {
 				n = *b.BonHari
@@ -334,31 +339,70 @@ func (h *Handler) getToko(c *gin.Context) {
 	var nama string
 	var alamat, telp sql.NullString
 	var komputer, logoVersi int
-	var adaLogo, sembunyiModal, kunciPcs bool
+	var adaLogo, sembunyiModal, kunciPcs, suaraTotal, suaraRetur bool
+	var nilaiKatalog, nilaiTransaksi, idealOrder, opnameSembunyi, modalBintang bool
+	var iklanDetik int
 	var tipe string
 	var kelompok sql.NullString
+	var batasBon int64
+	var batasNotaBon int
 	if err := h.db.QueryRowContext(c, `SELECT s.nama, s.alamat, s.telp, s.jumlah_komputer, s.logo IS NOT NULL, s.logo_versi,
-		s.sembunyikan_modal, s.tipe, k.nama, s.kunci_pcs
+		s.sembunyikan_modal, s.tipe, k.nama, s.kunci_pcs, s.suara_total, s.suara_retur, s.batas_bon, s.batas_nota_bon,
+		s.tampil_nilai_katalog, s.tampil_nilai_transaksi, s.tampil_stok_ideal_order, s.opname_sembunyi_stok,
+		s.iklan_detik, s.modal_bintang
 		FROM stores s LEFT JOIN kelompok_toko k ON k.id = s.kelompok_id WHERE s.id = ?`, api.StoreID(c)).
-		Scan(&nama, &alamat, &telp, &komputer, &adaLogo, &logoVersi, &sembunyiModal, &tipe, &kelompok, &kunciPcs); err != nil {
+		Scan(&nama, &alamat, &telp, &komputer, &adaLogo, &logoVersi, &sembunyiModal, &tipe, &kelompok, &kunciPcs,
+			&suaraTotal, &suaraRetur, &batasBon, &batasNotaBon, &nilaiKatalog, &nilaiTransaksi, &idealOrder, &opnameSembunyi, &iklanDetik, &modalBintang); err != nil {
 		api.Error(c, err)
 		return
 	}
 	api.OK(c, gin.H{"nama": nama, "alamat": nullStr(alamat), "telp": nullStr(telp), "jumlah_komputer": komputer,
 		"ada_logo": adaLogo, "logo_versi": logoVersi, "sembunyikan_modal": sembunyiModal,
-		"tipe": tipe, "kelompok": nullStr(kelompok), "kunci_pcs": kunciPcs})
+		"tipe": tipe, "kelompok": nullStr(kelompok), "kunci_pcs": kunciPcs,
+		"suara_total": suaraTotal, "suara_retur": suaraRetur, "batas_bon": batasBon, "batas_nota_bon": batasNotaBon,
+		"tampil_nilai_katalog": nilaiKatalog, "tampil_nilai_transaksi": nilaiTransaksi,
+		"tampil_stok_ideal_order": idealOrder, "opname_sembunyi_stok": opnameSembunyi,
+		"iklan_detik": iklanDetik, "modal_bintang": modalBintang})
 }
 
-// putSettingPenjualan: Setting Penjualan (admin). kunci_pcs = jumlah di layar penjualan hanya bertambah lewat scan.
+// putSettingPenjualan: Setting Penjualan (admin). kunci_pcs = jumlah di layar penjualan hanya bertambah lewat scan;
+// suara_total / suara_retur = total dibacakan; batas_bon / batas_nota_bon = batas bon per customer (0 = tanpa batas).
 func (h *Handler) putSettingPenjualan(c *gin.Context) {
 	var b struct {
-		KunciPcs *bool `json:"kunci_pcs"`
+		KunciPcs     *bool  `json:"kunci_pcs"`
+		SuaraTotal   *bool  `json:"suara_total"`
+		SuaraRetur   *bool  `json:"suara_retur"`
+		BatasBon     *int64 `json:"batas_bon"`
+		BatasNotaBon *int   `json:"batas_nota_bon"`
+		// Saklar tampilan (Pengaturan Umum hal. 61).
+		NilaiKatalog   *bool `json:"tampil_nilai_katalog"`
+		NilaiTransaksi *bool `json:"tampil_nilai_transaksi"`
+		IdealOrder     *bool `json:"tampil_stok_ideal_order"`
+		OpnameSembunyi *bool `json:"opname_sembunyi_stok"`
+		// Pengaturan Tampilan Penjualan (hal. 73): lama tampil per gambar iklan; modal ditutup bintang.
+		IklanDetik   *int  `json:"iklan_detik"`
+		ModalBintang *bool `json:"modal_bintang"`
 	}
 	if !api.Bind(c, &b) {
 		return
 	}
-	if _, err := h.db.ExecContext(c, `UPDATE stores SET kunci_pcs = COALESCE(?, kunci_pcs) WHERE id = ?`,
-		b.KunciPcs, api.StoreID(c)); err != nil {
+	if b.IklanDetik != nil && (*b.IklanDetik < 3 || *b.IklanDetik > 3600) {
+		api.Error(c, api.BadRequest("Lama tampil per gambar 3 sampai 3600 detik"))
+		return
+	}
+	if (b.BatasBon != nil && *b.BatasBon < 0) || (b.BatasNotaBon != nil && *b.BatasNotaBon < 0) {
+		api.Error(c, api.BadRequest("Batas bon tidak boleh negatif (0 = tanpa batas)"))
+		return
+	}
+	if _, err := h.db.ExecContext(c, `UPDATE stores SET kunci_pcs = COALESCE(?, kunci_pcs),
+		suara_total = COALESCE(?, suara_total), suara_retur = COALESCE(?, suara_retur),
+		batas_bon = COALESCE(?, batas_bon), batas_nota_bon = COALESCE(?, batas_nota_bon),
+		tampil_nilai_katalog = COALESCE(?, tampil_nilai_katalog), tampil_nilai_transaksi = COALESCE(?, tampil_nilai_transaksi),
+		tampil_stok_ideal_order = COALESCE(?, tampil_stok_ideal_order), opname_sembunyi_stok = COALESCE(?, opname_sembunyi_stok),
+		iklan_detik = COALESCE(?, iklan_detik), modal_bintang = COALESCE(?, modal_bintang)
+		WHERE id = ?`,
+		b.KunciPcs, b.SuaraTotal, b.SuaraRetur, b.BatasBon, b.BatasNotaBon,
+		b.NilaiKatalog, b.NilaiTransaksi, b.IdealOrder, b.OpnameSembunyi, b.IklanDetik, b.ModalBintang, api.StoreID(c)); err != nil {
 		api.Error(c, err)
 		return
 	}

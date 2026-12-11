@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -28,7 +29,10 @@ func (h *Handler) RegisterAntarToko(r gin.IRouter) {
 	r.POST("/antar-toko", h.kirim)
 	r.POST("/antar-toko/:id/terima", h.terimaKirim)
 	r.POST("/antar-toko/:id/batal", h.batalKirim)
+	r.PUT("/antar-toko/:id/info", h.ubahInfoKirim)
 	r.GET("/semua-toko/kiriman", h.semuaKiriman)
+	h.registerOrderanProses(r)
+	h.registerAntarTokoDuaArah(r)
 }
 
 // semuaKiriman: halaman Semua Toko (pemilik) — kiriman antar toko di seluruh toko, yang belum diterima dulu.
@@ -115,7 +119,8 @@ type kirimJSON struct {
 	Dari        string  `json:"dari"`
 	KeID        string  `json:"ke_id"`
 	Ke          string  `json:"ke"`
-	Arah        string  `json:"arah"` // keluar | masuk (dilihat dari toko aktif)
+	Arah        string  `json:"arah"`  // keluar | masuk (dilihat dari toko aktif)
+	Jenis       string  `json:"jenis"` // kirim | retur | permintaan
 	Tanggal     string  `json:"tanggal"`
 	Selesai     *string `json:"selesai"`
 	Dibuat      string  `json:"dibuat_oleh"`
@@ -124,6 +129,11 @@ type kirimJSON struct {
 	JumlahKirim int     `json:"jumlah_kirim"`
 	JumlahTerim int     `json:"jumlah_terima"`
 	NilaiModal  int64   `json:"nilai_modal"`
+	// Penjualan ke cabang (PDF hal. 9): nilai jual = modal + laba; dihitung dari jumlah diterima kalau sudah diterima.
+	NilaiJual  int64  `json:"nilai_jual"`
+	Koli       *int   `json:"koli"`
+	StafGudang string `json:"staf_gudang"`
+	Kurir      string `json:"kurir"`
 }
 
 const kolomKirim = `
@@ -132,7 +142,9 @@ const kolomKirim = `
 	       (SELECT COUNT(DISTINCT i.produk_merk_id) FROM kirim_toko_item i WHERE i.kirim_id = k.id),
 	       (SELECT COALESCE(SUM(i.qty), 0) FROM kirim_toko_item i WHERE i.kirim_id = k.id),
 	       (SELECT COALESCE(SUM(i.qty_terima), 0) FROM kirim_toko_item i WHERE i.kirim_id = k.id),
-	       (SELECT COALESCE(SUM(i.qty * i.harga_modal), 0) FROM kirim_toko_item i WHERE i.kirim_id = k.id)
+	       (SELECT COALESCE(SUM(COALESCE(i.qty_terima, i.qty) * i.harga_modal), 0) FROM kirim_toko_item i WHERE i.kirim_id = k.id),
+	       (SELECT COALESCE(SUM(COALESCE(i.qty_terima, i.qty) * i.harga_jual), 0) FROM kirim_toko_item i WHERE i.kirim_id = k.id),
+	       k.koli, COALESCE(k.staf_gudang, ''), COALESCE(k.kurir, ''), k.jenis
 	FROM kirim_toko k
 	JOIN stores d ON d.id = k.dari_store_id
 	JOIN stores ke ON ke.id = k.ke_store_id
@@ -143,10 +155,16 @@ func scanKirim(c *gin.Context, sc interface{ Scan(...any) error }) (kirimJSON, e
 	var k kirimJSON
 	var dibuat time.Time
 	var selesai sql.NullTime
+	var koli sql.NullInt64
 	err := sc.Scan(&k.ID, &k.NoKirim, &k.Status, &k.Catatan, &k.DariID, &k.Dari, &k.KeID, &k.Ke, &dibuat, &selesai,
-		&k.Dibuat, &k.Penerima, &k.JumlahJenis, &k.JumlahKirim, &k.JumlahTerim, &k.NilaiModal)
+		&k.Dibuat, &k.Penerima, &k.JumlahJenis, &k.JumlahKirim, &k.JumlahTerim, &k.NilaiModal, &k.NilaiJual,
+		&koli, &k.StafGudang, &k.Kurir, &k.Jenis)
 	if err != nil {
 		return k, err
+	}
+	if koli.Valid {
+		v := int(koli.Int64)
+		k.Koli = &v
 	}
 	k.Tanggal = dibuat.Format("2006-01-02 15:04")
 	if selesai.Valid {
@@ -204,6 +222,7 @@ type kirimItemJSON struct {
 	Merk        string `json:"merk"`
 	Barcode     string `json:"barcode"`
 	HargaModal  int64  `json:"harga_modal"`
+	HargaJual   int64  `json:"harga_jual"`
 	Qty         int    `json:"qty"`
 	QtyTerima   *int   `json:"qty_terima"`
 	TanggalAsal string `json:"tanggal_masuk"`
@@ -218,7 +237,7 @@ func (h *Handler) detailKirim(c *gin.Context) {
 		return
 	}
 	rows, err := h.db.QueryContext(c, `
-		SELECT i.id, i.produk_merk_id, np.nama, m.nama, i.barcode, i.harga_modal, i.qty, i.qty_terima, i.tanggal_masuk
+		SELECT i.id, i.produk_merk_id, np.nama, m.nama, i.barcode, i.harga_modal, i.harga_jual, i.qty, i.qty_terima, i.tanggal_masuk
 		FROM kirim_toko_item i
 		JOIN produk_merk pm ON pm.id = i.produk_merk_id
 		JOIN produk p ON p.id = pm.produk_id
@@ -236,7 +255,7 @@ func (h *Handler) detailKirim(c *gin.Context) {
 		var it kirimItemJSON
 		var terima sql.NullInt64
 		var tgl time.Time
-		if err := rows.Scan(&it.ID, &it.ProdukMerk, &it.Nama, &it.Merk, &it.Barcode, &it.HargaModal, &it.Qty, &terima, &tgl); err != nil {
+		if err := rows.Scan(&it.ID, &it.ProdukMerk, &it.Nama, &it.Merk, &it.Barcode, &it.HargaModal, &it.HargaJual, &it.Qty, &terima, &tgl); err != nil {
 			api.Error(c, err)
 			return
 		}
@@ -264,25 +283,84 @@ func (h *Handler) detailKirim(c *gin.Context) {
 }
 
 // kirim: buat surat kirim dari toko aktif (pusat) ke cabang; stok diambil FIFO per batch.
-func (h *Handler) kirim(c *gin.Context) {
-	var b struct {
-		KeStoreID string `json:"ke_store_id"`
-		Catatan   string `json:"catatan"`
-		Items     []struct {
-			ProdukMerkID string `json:"produk_merk_id"`
-			Qty          int    `json:"qty"`
-		} `json:"items"`
+type kirimItem struct {
+	ProdukMerkID string `json:"produk_merk_id"`
+	Qty          int    `json:"qty"`
+	// Laba per unit di atas modal (Rp), atau persen dari modal kalau laba_persen diisi.
+	Laba       int64   `json:"laba"`
+	LabaPersen float64 `json:"laba_persen"`
+}
+
+type kirimBody struct {
+	KeStoreID  string      `json:"ke_store_id"`
+	Catatan    string      `json:"catatan"`
+	Koli       *int        `json:"koli"`
+	StafGudang string      `json:"staf_gudang"`
+	Kurir      string      `json:"kurir"`
+	Items      []kirimItem `json:"items"`
+	// Jenis diisi server: "" / kirim = pusat ke cabang; retur / permintaan = cabang ke pusatnya (tanpa laba).
+	Jenis string `json:"-"`
+}
+
+// PusatTujuan memastikan toko aktif adalah cabang dan id adalah toko pusat regionalnya.
+func PusatTujuan(c *gin.Context, db queryRower, id string) error {
+	if api.TipeToko(c) != "cabang" {
+		return &api.Err{Status: http.StatusForbidden, Pesan: "Retur / kirim ke pusat hanya dari toko cabang"}
 	}
+	var n int
+	if err := db.QueryRowContext(c, `
+		SELECT COUNT(*) FROM stores WHERE id = ? AND tipe = 'pusat' AND id IN (`+api.TokoKelompokSQL+`)`,
+		id, api.KatalogID(c)).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return api.BadRequest("Toko tujuan harus toko pusat regional ini")
+	}
+	return nil
+}
+
+// pusatSaya: id toko pusat regional toko aktif (kosong kalau tidak ada).
+func pusatSaya(c *gin.Context, db queryRower) (string, error) {
+	var id string
+	err := db.QueryRowContext(c, `
+		SELECT id FROM stores WHERE tipe = 'pusat' AND id IN (`+api.TokoKelompokSQL+`) ORDER BY created_at LIMIT 1`,
+		api.KatalogID(c)).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+func (h *Handler) kirim(c *gin.Context) {
+	var b kirimBody
 	if !api.Bind(c, &b) {
 		return
 	}
-	if len(b.Items) == 0 {
-		api.Error(c, api.BadRequest("Belum ada barang yang dikirim"))
-		return
-	}
-	if err := CabangTujuan(c, h.db, b.KeStoreID); err != nil {
+	id, no, err := h.buatKirim(c, b, nil)
+	if err != nil {
 		api.Error(c, err)
 		return
+	}
+	api.OK(c, gin.H{"id": id, "no_kirim": no})
+}
+
+// buatKirim membuat surat kirim dalam satu transaksi; setelah (boleh nil) dijalankan di transaksi yang sama
+// (dipakai Orderan dalam proses untuk menghapus baris yang sudah dikirim).
+func (h *Handler) buatKirim(c *gin.Context, b kirimBody, setelah func(tx *sql.Tx, kirimID string) error) (string, string, error) {
+	if len(b.Items) == 0 {
+		return "", "", api.BadRequest("Belum ada barang yang dikirim")
+	}
+	keCabang := b.Jenis == "" || b.Jenis == "kirim"
+	if keCabang {
+		b.Jenis = "kirim"
+		if err := CabangTujuan(c, h.db, b.KeStoreID); err != nil {
+			return "", "", err
+		}
+	} else if err := PusatTujuan(c, h.db, b.KeStoreID); err != nil {
+		return "", "", err
+	}
+	if b.Koli != nil && *b.Koli < 0 {
+		return "", "", api.BadRequest("Jumlah koli tidak boleh negatif")
 	}
 	dari, id := api.StoreID(c), uuid.NewString()
 	var no string
@@ -297,8 +375,10 @@ func (h *Handler) kirim(c *gin.Context) {
 			catatanVal = catatan
 		}
 		if _, err := tx.ExecContext(c, `
-			INSERT INTO kirim_toko (id, no_kirim, dari_store_id, ke_store_id, catatan, dibuat_oleh) VALUES (?, ?, ?, ?, ?, ?)`,
-			id, no, dari, b.KeStoreID, catatanVal, api.UserID(c)); err != nil {
+			INSERT INTO kirim_toko (id, no_kirim, dari_store_id, ke_store_id, jenis, catatan, dibuat_oleh, koli, staf_gudang, kurir)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, no, dari, b.KeStoreID, b.Jenis, catatanVal, api.UserID(c), b.Koli, teksAtauNil(b.StafGudang),
+			teksAtauNil(b.Kurir)); err != nil {
 			return err
 		}
 		sudah := map[string]bool{}
@@ -310,9 +390,18 @@ func (h *Handler) kirim(c *gin.Context) {
 				return api.BadRequest("Barang yang sama tercantum dua kali, gabungkan jumlahnya")
 			}
 			sudah[it.ProdukMerkID] = true
-			if err := ambilFIFO(c, tx, dari, id, it.ProdukMerkID, it.Qty, api.KatalogID(c)); err != nil {
+			if it.Laba < 0 || it.LabaPersen < 0 || it.LabaPersen > 1000 {
+				return api.BadRequest("Laba ke cabang tidak boleh negatif")
+			}
+			if !keCabang {
+				it.Laba, it.LabaPersen = 0, 0
+			}
+			if err := ambilFIFO(c, tx, dari, id, it.ProdukMerkID, it.Qty, api.KatalogID(c), it.Laba, it.LabaPersen, !keCabang); err != nil {
 				return err
 			}
+		}
+		if setelah != nil {
+			return setelah(tx, id)
 		}
 		return nil
 	})
@@ -321,14 +410,18 @@ func (h *Handler) kirim(c *gin.Context) {
 		if errors.As(err, &me) && me.Number == 1062 {
 			err = api.Conflict("Nomor surat kirim bentrok (dua kiriman bersamaan), coba kirim lagi")
 		}
-		api.Error(c, err)
-		return
+		return "", "", err
 	}
-	api.OK(c, gin.H{"id": id, "no_kirim": no})
+	return id, no, nil
 }
 
 // ambilFIFO mengurangi stok batch tertua dulu dan mencatat satu baris surat kirim per batch.
-func ambilFIFO(c *gin.Context, tx *sql.Tx, toko, kirimID, pmID string, qty int, katalogID string) error {
+// Harga jual ke cabang per batch = modal + laba (Rp per unit) atau modal + laba_persen% (dibulatkan ke rupiah).
+//
+// keAsal (retur / permintaan ke pusat): batch cabang yang dulu datang dari pusat kembali dengan modal asli pusat
+// (harga_modal surat kirim asalnya), jadi laba yang dulu dibebankan ke cabang tidak ikut menjadi modal pusat.
+func ambilFIFO(c *gin.Context, tx *sql.Tx, toko, kirimID, pmID string, qty int, katalogID string, laba int64, persen float64,
+	keAsal bool) error {
 	var nama string
 	err := tx.QueryRowContext(c, `
 		SELECT CONCAT(np.nama, ' ', m.nama) FROM produk_merk pm
@@ -386,10 +479,23 @@ func ambilFIFO(c *gin.Context, tx *sql.Tx, toko, kirimID, pmID string, qty int, 
 		if b.sales.Valid {
 			sales = b.sales.String
 		}
+		jual := hargaJualCabang(b.modal, laba, persen)
+		if keAsal {
+			var asli int64
+			err := tx.QueryRowContext(c, `SELECT harga_modal FROM kirim_toko_item WHERE stok_baru_id = ? LIMIT 1`, b.id).Scan(&asli)
+			switch {
+			case err == nil:
+				jual = asli
+			case !errors.Is(err, sql.ErrNoRows):
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(c, `
-			INSERT INTO kirim_toko_item (id, kirim_id, produk_merk_id, stok_asal_id, sales_id, harga_modal, barcode, tanggal_masuk, qty)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			uuid.NewString(), kirimID, pmID, b.id, sales, b.modal, b.barcode, b.tgl.Format("2006-01-02"), ambil); err != nil {
+			INSERT INTO kirim_toko_item (id, kirim_id, produk_merk_id, stok_asal_id, sales_id, harga_modal, harga_jual,
+				barcode, tanggal_masuk, qty)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			uuid.NewString(), kirimID, pmID, b.id, sales, b.modal, jual, b.barcode,
+			b.tgl.Format("2006-01-02"), ambil); err != nil {
 			return err
 		}
 	}
@@ -445,7 +551,7 @@ func (h *Handler) terimaKirim(c *gin.Context) {
 			return api.Conflict("Surat kirim ini sudah " + status)
 		}
 		rows, err := tx.QueryContext(c, `
-			SELECT i.id, i.produk_merk_id, i.sales_id, i.harga_modal, i.barcode, i.qty, pm.rak
+			SELECT i.id, i.produk_merk_id, i.sales_id, i.harga_jual, i.barcode, i.qty, pm.rak
 			FROM kirim_toko_item i JOIN produk_merk pm ON pm.id = i.produk_merk_id WHERE i.kirim_id = ?`, id)
 		if err != nil {
 			return err
@@ -570,12 +676,63 @@ func (h *Handler) batalKirim(c *gin.Context) {
 				return err
 			}
 		}
-		_, err = tx.ExecContext(c, `UPDATE kirim_toko SET status = 'batal', selesai_at = NOW() WHERE id = ?`, id)
+		if _, err := tx.ExecContext(c, `UPDATE kirim_toko SET status = 'batal', selesai_at = NOW() WHERE id = ?`, id); err != nil {
+			return err
+		}
+		// Permintaan yang dipenuhi surat ini kembali menunggu.
+		_, err = tx.ExecContext(c, `UPDATE minta_toko SET status = 'menunggu', kirim_id = NULL, selesai_at = NULL WHERE kirim_id = ?`, id)
 		return err
 	})
 	if err != nil {
 		api.Error(c, err)
 		return
+	}
+	h.detailKirim(c)
+}
+
+// hargaJualCabang: modal + laba per unit (Rp) atau modal + persen (dibulatkan ke rupiah terdekat).
+func hargaJualCabang(modal, laba int64, persen float64) int64 {
+	if persen > 0 {
+		return modal + int64(math.Round(float64(modal)*persen/100))
+	}
+	return modal + laba
+}
+
+func teksAtauNil(s string) any {
+	if s = strings.TrimSpace(s); s != "" {
+		return s
+	}
+	return nil
+}
+
+// ubahInfoKirim: pusat melengkapi koli / staf gudang / kurir setelah surat kirim dibuat (selama belum batal).
+func (h *Handler) ubahInfoKirim(c *gin.Context) {
+	var b struct {
+		Koli       *int   `json:"koli"`
+		StafGudang string `json:"staf_gudang"`
+		Kurir      string `json:"kurir"`
+	}
+	if !api.Bind(c, &b) {
+		return
+	}
+	if b.Koli != nil && *b.Koli < 0 {
+		api.Error(c, api.BadRequest("Jumlah koli tidak boleh negatif"))
+		return
+	}
+	res, err := h.db.ExecContext(c, `UPDATE kirim_toko SET koli = ?, staf_gudang = ?, kurir = ?
+		WHERE id = ? AND dari_store_id = ? AND status <> 'batal'`,
+		b.Koli, teksAtauNil(b.StafGudang), teksAtauNil(b.Kurir), c.Param("id"), api.StoreID(c))
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		var ada bool
+		if err := h.db.QueryRowContext(c, `SELECT EXISTS (SELECT 1 FROM kirim_toko WHERE id = ? AND dari_store_id = ? AND status <> 'batal')`,
+			c.Param("id"), api.StoreID(c)).Scan(&ada); err != nil || !ada {
+			api.Error(c, api.NotFound("Surat kirim dari toko ini tidak ditemukan"))
+			return
+		}
 	}
 	h.detailKirim(c)
 }

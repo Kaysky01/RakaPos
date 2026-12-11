@@ -8,6 +8,7 @@ import '../katalog/ui.dart';
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../util/perangkat.dart';
 import '../util/format.dart';
 import '../widgets/app_table.dart';
 import '../widgets/dialogs.dart';
@@ -72,7 +73,8 @@ class _OrderProdukScreenState extends ConsumerState<OrderProdukScreen> {
       _error = null;
     });
     try {
-      final data = await _api.get('/katalog', query: {'tampilan': 'perjelas', 'stok': 'kelompok', 'q': _q}) as Map<String, dynamic>;
+      final data = await _api.get('/katalog', query: {'tampilan': 'perjelas', 'stok': 'kelompok', 'q': _q})
+          as Map<String, dynamic>;
       if (!mounted) return;
       setState(() {
         _rows = (data['rows'] as List? ?? const []).map((e) => KatalogRow.fromJson(e as Map<String, dynamic>)).toList();
@@ -105,6 +107,7 @@ class _OrderProdukScreenState extends ConsumerState<OrderProdukScreen> {
         semua: _rows.where((x) => x.produkId == r.produkId).toList(),
         sales: sales,
         sudahAda: ada,
+        ideal: ref.read(tokoProvider).valueOrNull?.tampilStokIdealOrder ?? true,
         onDiubah: () => diubah = true,
       ),
     );
@@ -137,8 +140,11 @@ class _OrderProdukScreenState extends ConsumerState<OrderProdukScreen> {
     final diKeranjang = <String, int>{for (final x in isi) x.produkMerkId: x.qty};
     int jumlahDiKeranjang(KatalogRow r) => _idMerk(r).fold(0, (s, id) => s + (diKeranjang[id] ?? 0));
     final pernah = _pernah;
+    // Pengaturan Umum "nonaktifkan kolom stok ideal di order produk": kolom stok ideal / kosong / perlu order
+    // disembunyikan.
+    final ideal = ref.watch(tokoProvider).valueOrNull?.tampilStokIdealOrder ?? true;
     final rows = _rows
-        .where((r) => !_perluSaja || perluOrder(r) > 0)
+        .where((r) => !_perluSaja || !ideal || perluOrder(r) > 0)
         .where((r) => !_pernahSaja || pernah == null || _idMerk(r).any(pernah.contains))
         .toList();
 
@@ -181,7 +187,8 @@ class _OrderProdukScreenState extends ConsumerState<OrderProdukScreen> {
                     padding: const EdgeInsets.all(16),
                     child: Row(
                       children: [
-                        const Text('Pilih sales yang akan diorder:', style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary)),
+                        const Text('Pilih sales yang akan diorder:',
+                            style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary)),
                         const SizedBox(width: 10),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -194,7 +201,8 @@ class _OrderProdukScreenState extends ConsumerState<OrderProdukScreen> {
                             hint: const Text('Pilih sales'),
                             underline: const SizedBox(),
                             focusColor: Colors.transparent,
-                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                            style: const TextStyle(
+                                fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
                             items: [for (final s in _sales) DropdownMenuItem(value: s.id, child: Text(s.nama))],
                             onChanged: (id) {
                               setState(() {
@@ -215,14 +223,18 @@ class _OrderProdukScreenState extends ConsumerState<OrderProdukScreen> {
                           },
                         ),
                         const SizedBox(width: 12),
+                        if (ideal) ...[
+                          FilterChip(
+                            label: const Text('Hanya yang perlu order'),
+                            selected: _perluSaja,
+                            onSelected: (v) => setState(() => _perluSaja = v),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
                         FilterChip(
-                          label: const Text('Hanya yang perlu order'),
-                          selected: _perluSaja,
-                          onSelected: (v) => setState(() => _perluSaja = v),
-                        ),
-                        const SizedBox(width: 8),
-                        FilterChip(
-                          label: Text(_salesDipilih == null ? 'Pernah order di sales ini' : 'Pernah order di ${_salesDipilih!.nama}'),
+                          label: Text(_salesDipilih == null
+                              ? 'Pernah order di sales ini'
+                              : 'Pernah order di ${_salesDipilih!.nama}'),
                           selected: _pernahSaja,
                           onSelected: (v) {
                             if (v && _salesDipilih == null) {
@@ -242,30 +254,34 @@ class _OrderProdukScreenState extends ConsumerState<OrderProdukScreen> {
                         : _loading && _rows.isEmpty
                             ? const Memuat()
                             : AppTable<KatalogRow>(
-                                kolom: const [
-                                  Kolom('Nama', flex: 4),
-                                  Kolom('Mobil', flex: 4),
-                                  Kolom('Merk', flex: 2),
-                                  Kolom('Total Stok', flex: 2, align: TextAlign.right),
-                                  Kolom('Stok Ideal', flex: 2, align: TextAlign.right),
-                                  Kolom('Kosong', flex: 2, align: TextAlign.center),
-                                  Kolom('Rak', flex: 2),
-                                  Kolom('Perlu Order', flex: 2, align: TextAlign.right),
-                                  Kolom('Aksi', flex: 3, align: TextAlign.center),
+                                kolom: [
+                                  const Kolom('Nama', flex: 4),
+                                  const Kolom('Mobil', flex: 4),
+                                  const Kolom('Merk', flex: 2),
+                                  const Kolom('Total Stok', flex: 2, align: TextAlign.right),
+                                  if (ideal) const Kolom('Stok Ideal', flex: 2, align: TextAlign.right),
+                                  if (ideal) const Kolom('Kosong', flex: 2, align: TextAlign.center),
+                                  const Kolom('Rak', flex: 2),
+                                  if (ideal) const Kolom('Perlu Order', flex: 2, align: TextAlign.right),
+                                  const Kolom('Aksi', flex: 3, align: TextAlign.center),
                                 ],
                                 rows: rows,
-                                kosong: _perluSaja ? 'Tidak ada barang yang perlu diorder' : 'Belum ada barang di katalog',
+                                kosong: _perluSaja && ideal
+                                    ? 'Tidak ada barang yang perlu diorder'
+                                    : 'Belum ada barang di katalog',
                                 onTapRow: (r, _) => _order(r),
                                 sel: (r, _) => [
                                   Sel(r.nama, tebal: true),
                                   Sel(r.mobil.isEmpty ? '-' : r.mobil),
                                   Sel(r.merk),
                                   Sel(angka(r.totalStok)),
-                                  Sel(angka(r.stokIdeal)),
-                                  BadgePersen(r.persenKosong),
+                                  if (ideal) Sel(angka(r.stokIdeal)),
+                                  if (ideal) BadgePersen(r.persenKosong),
                                   Sel(r.rak.isEmpty ? '-' : r.rak),
-                                  Sel(perluOrder(r) == 0 ? '-' : '${perluOrder(r)}',
-                                      tebal: perluOrder(r) > 0, warna: perluOrder(r) > 0 ? const Color(0xFFDC2626) : null),
+                                  if (ideal)
+                                    Sel(perluOrder(r) == 0 ? '-' : '${perluOrder(r)}',
+                                        tebal: perluOrder(r) > 0,
+                                        warna: perluOrder(r) > 0 ? const Color(0xFFDC2626) : null),
                                   jumlahDiKeranjang(r) > 0
                                       ? OutlinedButton.icon(
                                           onPressed: () => _order(r),
@@ -299,6 +315,9 @@ class _DialogOrder extends StatefulWidget {
   final MasterItem sales;
   final ItemOrder? sudahAda;
 
+  /// false = kolom stok ideal dinonaktifkan di Pengaturan Umum.
+  final bool ideal;
+
   /// Dipanggil kalau harga pasaran / stok ideal diubah dari popup ini (daftar perlu dimuat ulang).
   final VoidCallback onDiubah;
 
@@ -308,6 +327,7 @@ class _DialogOrder extends StatefulWidget {
     required this.semua,
     required this.sales,
     this.sudahAda,
+    this.ideal = true,
     required this.onDiubah,
   });
 
@@ -317,7 +337,7 @@ class _DialogOrder extends StatefulWidget {
 
 class _DialogOrderState extends State<_DialogOrder> {
   late final _qty = TextEditingController(
-      text: '${widget.sudahAda?.qty ?? (perluOrder(widget.row) > 0 ? perluOrder(widget.row) : 1)}');
+      text: '${widget.sudahAda?.qty ?? (widget.ideal && perluOrder(widget.row) > 0 ? perluOrder(widget.row) : 1)}');
   final _harga = TextEditingController();
   List<Map<String, dynamic>> _riwayat = const [];
   bool _blur = true;
@@ -466,7 +486,8 @@ class _DialogOrderState extends State<_DialogOrder> {
     final r = widget.row;
     Navigator.pop(
       context,
-      ItemOrder(produkMerkId: _pm, nama: r.nama, mobil: r.mobil, merk: _merk, qty: qty, harga: parseRupiah(_harga.text)),
+      ItemOrder(
+          produkMerkId: _pm, nama: r.nama, mobil: r.mobil, merk: _merk, qty: qty, harga: parseRupiah(_harga.text)),
     );
   }
 
@@ -483,14 +504,14 @@ class _DialogOrderState extends State<_DialogOrder> {
         children: [
           AppTable<KatalogRow>(
             shrinkWrap: true,
-            kolom: const [
-              Kolom('Nama', flex: 3),
-              Kolom('Mobil', flex: 4),
-              Kolom('Merk', flex: 2),
-              Kolom('Total Stok', flex: 2, align: TextAlign.right),
-              Kolom('Stok Ideal', flex: 2, align: TextAlign.right),
-              Kolom('Perlu Order', flex: 2, align: TextAlign.right),
-              Kolom('Rak', flex: 2),
+            kolom: [
+              const Kolom('Nama', flex: 3),
+              const Kolom('Mobil', flex: 4),
+              const Kolom('Merk', flex: 2),
+              const Kolom('Total Stok', flex: 2, align: TextAlign.right),
+              if (widget.ideal) const Kolom('Stok Ideal', flex: 2, align: TextAlign.right),
+              if (widget.ideal) const Kolom('Perlu Order', flex: 2, align: TextAlign.right),
+              const Kolom('Rak', flex: 2),
             ],
             rows: [r],
             sel: (r, _) => [
@@ -498,8 +519,8 @@ class _DialogOrderState extends State<_DialogOrder> {
               Sel(r.mobil.isEmpty ? '-' : r.mobil),
               Sel(r.merk),
               Sel('${r.totalStok}'),
-              Sel('$_idealRow'),
-              Sel('${_idealRow > r.totalStok ? _idealRow - r.totalStok : 0}', tebal: true),
+              if (widget.ideal) Sel('$_idealRow'),
+              if (widget.ideal) Sel('${_idealRow > r.totalStok ? _idealRow - r.totalStok : 0}', tebal: true),
               Sel(r.rak.isEmpty ? '-' : r.rak),
             ],
           ),
@@ -509,10 +530,10 @@ class _DialogOrderState extends State<_DialogOrder> {
             children: [
               _info(
                 'Jumlah stok semua merk',
-                '${widget.semua.fold<int>(0, (s, x) => s + x.totalStok)} / '
-                    '${widget.semua.fold<int>(0, (s, x) => s + (identical(x, r) ? _idealRow : x.stokIdeal))}',
+                '${widget.semua.fold<int>(0, (s, x) => s + x.totalStok)}'
+                    '${!widget.ideal ? '' : ' / ${widget.semua.fold<int>(0, (s, x) => s + (identical(x, r) ? _idealRow : x.stokIdeal))}'}',
               ),
-              _info('Stok ideal', '$_idealRow', onEdit: _editStokIdeal),
+              if (widget.ideal) _info('Stok ideal', '$_idealRow', onEdit: _editStokIdeal),
               if (_merkDipilih case final m?)
                 _info(
                   'Harga pasaran $_merk',
@@ -563,7 +584,9 @@ class _DialogOrderState extends State<_DialogOrder> {
             child: !_siap
                 ? const Memuat()
                 : _riwayat.isEmpty
-                    ? const Center(child: Text('Belum pernah ada stok masuk untuk merk ini', style: TextStyle(color: AppColors.textMuted)))
+                    ? const Center(
+                        child: Text('Belum pernah ada stok masuk untuk merk ini',
+                            style: TextStyle(color: AppColors.textMuted)))
                     : ListView.separated(
                         scrollDirection: Axis.horizontal,
                         itemCount: _riwayat.length,
@@ -587,8 +610,10 @@ class _DialogOrderState extends State<_DialogOrder> {
                               children: [
                                 harga,
                                 const SizedBox(height: 4),
-                                Text('${h['sales']}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5)),
-                                Text(tanggal(h['tanggal_masuk']), style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                                Text('${h['sales']}',
+                                    overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5)),
+                                Text(tanggal(h['tanggal_masuk']),
+                                    style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
                               ],
                             ),
                           );
@@ -633,7 +658,8 @@ class _DialogOrderState extends State<_DialogOrder> {
                   children: [
                     const Text('Sales', style: TextStyle(color: AppColors.textSecondary)),
                     const SizedBox(height: 4),
-                    Text(widget.sales.nama, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    Text(widget.sales.nama,
+                        textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                   ],
                 ),
               ),
@@ -671,7 +697,8 @@ class _DialogKeranjangState extends ConsumerState<_DialogKeranjang> {
     ref.read(apiServiceProvider).get('/antar-toko/tujuan').then((d) {
       if (!mounted) return;
       setState(() => _cabang = [
-            for (final t in (d as List).cast<Map<String, dynamic>>()) (id: t['id'] as String, nama: t['nama'] as String),
+            for (final t in (d as List).cast<Map<String, dynamic>>())
+              (id: t['id'] as String, nama: t['nama'] as String),
           ]);
     }).catchError((_) {});
   }
@@ -697,7 +724,9 @@ class _DialogKeranjangState extends ConsumerState<_DialogKeranjang> {
         'pembayaran': _pembayaran,
         'tempo_hari': _pembayaran == 'tempo' ? tempo : null,
         if (_untuk != null) 'untuk_store_id': _untuk,
-        'items': [for (final x in isi) {'produk_merk_id': x.produkMerkId, 'qty': x.qty, 'harga_satuan': x.harga}],
+        'items': [
+          for (final x in isi) {'produk_merk_id': x.produkMerkId, 'qty': x.qty, 'harga_satuan': x.harga}
+        ],
       });
       ref.read(keranjangOrderProvider.notifier).kosongkan(widget.sales.id);
       if (mounted) Navigator.pop(context, true);
@@ -758,7 +787,8 @@ class _DialogKeranjangState extends ConsumerState<_DialogKeranjang> {
             ],
           ),
           const SizedBox(height: 12),
-          Text('Perkiraan total berdasarkan harga modal: ${rupiah(total)}', style: const TextStyle(fontWeight: FontWeight.w600)),
+          Text('Perkiraan total berdasarkan harga modal: ${rupiah(total)}',
+              style: const TextStyle(fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
           Text('Jumlah jenis barang: ${isi.length}   ·   Jumlah total barang: $barang',
               style: const TextStyle(color: AppColors.textSecondary)),
@@ -796,7 +826,10 @@ class _DialogKeranjangState extends ConsumerState<_DialogKeranjang> {
               const SizedBox(width: 10),
               SegmentedButton<String>(
                 showSelectedIcon: false,
-                segments: const [ButtonSegment(value: 'tempo', label: Text('Tempo')), ButtonSegment(value: 'cash', label: Text('Cash'))],
+                segments: const [
+                  ButtonSegment(value: 'tempo', label: Text('Tempo')),
+                  ButtonSegment(value: 'cash', label: Text('Cash'))
+                ],
                 selected: {_pembayaran},
                 onSelectionChanged: (s) => setState(() => _pembayaran = s.first),
               ),

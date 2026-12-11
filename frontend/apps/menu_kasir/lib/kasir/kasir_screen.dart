@@ -10,9 +10,11 @@ import '../tampilan/logo.dart';
 import '../theme/app_theme.dart';
 import '../util/cetak.dart';
 import '../util/format.dart';
+import '../util/laci.dart';
 import '../util/perangkat.dart';
 import '../pengaturan/setting_print_screen.dart' show dialogSettingNota;
 import '../widgets/dialogs.dart';
+import 'notif_kasir.dart';
 
 const _hijau = Color(0xFF16A34A);
 const _merah = Color(0xFFDC2626);
@@ -77,7 +79,10 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
 
   Future<void> _muat() async {
     try {
-      final data = (await _api.get('/kasir/antrian') as List).cast<Map<String, dynamic>>();
+      final hasil = await Future.wait([_api.get('/kasir/antrian'), _api.get('/kasir/retur')]);
+      // Nota dan permintaan retur (jenis: retur) antre bersama per komputer, urut waktu masuk.
+      final data = [for (final l in hasil) ...(l as List).cast<Map<String, dynamic>>()]
+        ..sort((a, b) => (a['waktu'] as String).compareTo(b['waktu'] as String));
       if (!mounted) return;
       final baru = data.where((n) => !_dikenal.contains(n['id'])).toList();
       _dikenal
@@ -148,7 +153,7 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
         backgroundColor: AppColors.accent,
         duration: const Duration(seconds: 4),
         content: Text(
-          'Nota baru dari Komputer ${n['terminal'] ?? '-'} · ${n['karyawan']} · ${rupiah((n['total'] as num).toInt())}',
+          '${n['jenis'] == 'retur' ? 'RETUR BARANG' : 'Nota baru'} dari Komputer ${n['terminal'] ?? '-'} · ${n['karyawan']} · ${rupiah((n['total'] as num).toInt())}',
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
       ));
@@ -163,6 +168,8 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
     }
     try {
       final hasil = await _api.post('/kasir/${nota['id']}/bayar', {'metode': metode, 'bayar': uang}) as Map<String, dynamic>;
+      // Uang cash masuk laci (cash, atau DP bon dibayar cash): laci dibuka otomatis (PDF hal. 5).
+      if (metode == 'cash' || (metode == 'bon' && uang > 0)) _lacia();
       if (!mounted) return;
       await _muat();
       if (!mounted) return;
@@ -224,6 +231,60 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
     }
   }
 
+  /// Enter pada retur = ACC: retur dijalankan (stok kembali, uang dikembalikan / potong bon).
+  Future<void> _setujuiRetur(Map<String, dynamic> r) async {
+    final total = (r['total'] as num).toInt();
+    final ket = switch (r['metode']) {
+      'bon' => 'Memotong hutang customer',
+      'transfer' => 'Uang dikembalikan lewat transfer',
+      _ => 'Uang dikembalikan cash ke customer',
+    };
+    if (!await konfirmasi(context, judul: 'Apakah Sudah Benar?', ya: 'Ya, Retur',
+        pesan: 'Retur ${rupiah(total)} dari ${r['customer']}\n$ket. Stok barang kembali ke toko.')) {
+      return;
+    }
+    try {
+      await _api.post('/kasir/retur/${r['id']}/setujui', {});
+      if (r['metode'] == 'cash') _lacia();
+      if (mounted) tampilkanInfo(context, 'Retur ${rupiah(total)} di-ACC · $ket');
+      _muat();
+    } catch (e) {
+      if (mounted) tampilkanError(context, e);
+    }
+  }
+
+  /// Cancel pada retur = ditolak; tidak ada stok / uang yang berubah.
+  Future<void> _tolakRetur(Map<String, dynamic> r) async {
+    final alasan = await showDialog<String>(context: context, builder: (_) => const _DialogAlasan(retur: true));
+    if (alasan == null || !mounted) return;
+    try {
+      await _api.post('/kasir/retur/${r['id']}/tolak', {'alasan': alasan});
+      if (mounted) tampilkanInfo(context, 'Retur ditolak');
+      _muat();
+    } catch (e) {
+      if (mounted) tampilkanError(context, e);
+    }
+  }
+
+  /// Buka laci otomatis kalau diaktifkan di Setting Print komputer ini. Gagal membuka laci tidak membatalkan
+  /// pembayaran; kasir cukup diberi tahu.
+  Future<void> _lacia() async {
+    try {
+      if (!(await Perangkat.setelanNota()).bukaLaci) return;
+      await bukaLaci();
+    } catch (e) {
+      if (mounted) tampilkanError(context, 'Laci tidak terbuka: $e');
+    }
+  }
+
+  Future<void> _bukaLaciManual() async {
+    try {
+      await bukaLaci();
+    } catch (e) {
+      if (mounted) tampilkanError(context, 'Laci tidak terbuka: $e');
+    }
+  }
+
   Future<void> _pengeluaran() async {
     final ok = await showDialog<bool>(context: context, builder: (_) => _DialogPengeluaran(api: _api));
     if (ok == true && mounted) tampilkanInfo(context, 'Pengeluaran dicatat');
@@ -258,6 +319,7 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
                 ),
               const Spacer(),
               IconButton(tooltip: 'Setting printer nota', onPressed: _pilihPrinter, icon: const Icon(Icons.print_outlined)),
+              IconButton(tooltip: 'Buka laci kasir', onPressed: _bukaLaciManual, icon: const Icon(Icons.point_of_sale)),
               const SizedBox(width: 8),
               FilledButton.icon(
                 style: FilledButton.styleFrom(backgroundColor: const Color(0xFF475569)),
@@ -267,6 +329,8 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
               ),
             ],
           ),
+          // Nota sales jatuh tempo & bon customer lewat tempo (PDF hal. 4-5); bayar sales cash → laci dibuka.
+          StripNotifKasir(onBayarCash: _lacia),
           const SizedBox(height: 14),
           Expanded(
             child: LayoutBuilder(builder: (context, c) {
@@ -291,6 +355,8 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
                       lebar: kolom == 1,
                       onBayar: _bayar,
                       onBatal: _batal,
+                      onAccRetur: _setujuiRetur,
+                      onTolakRetur: _tolakRetur,
                     ),
                 ],
               );
@@ -317,6 +383,8 @@ class _KartuKomputer extends StatefulWidget {
   final bool lebar;
   final Future<void> Function(Map<String, dynamic> nota, String metode, int uang) onBayar;
   final Future<void> Function(Map<String, dynamic> nota) onBatal;
+  final Future<void> Function(Map<String, dynamic> retur) onAccRetur;
+  final Future<void> Function(Map<String, dynamic> retur) onTolakRetur;
 
   const _KartuKomputer({
     super.key,
@@ -325,6 +393,8 @@ class _KartuKomputer extends StatefulWidget {
     required this.lebar,
     required this.onBayar,
     required this.onBatal,
+    required this.onAccRetur,
+    required this.onTolakRetur,
   });
 
   @override
@@ -363,17 +433,117 @@ class _KartuKomputerState extends State<_KartuKomputer> {
     super.dispose();
   }
 
+  bool get _retur => _nota?['jenis'] == 'retur';
+
   Future<void> _enter() async {
     final nota = _nota;
     if (nota == null || _proses) return;
     setState(() => _proses = true);
-    await widget.onBayar(nota, _metode, parseRupiah(_uang.text));
+    if (_retur) {
+      await widget.onAccRetur(nota);
+    } else {
+      await widget.onBayar(nota, _metode, parseRupiah(_uang.text));
+    }
     if (mounted) setState(() => _proses = false);
+  }
+
+  Future<void> _tolak() async {
+    final nota = _nota;
+    if (nota == null || _proses) return;
+    setState(() => _proses = true);
+    await widget.onTolakRetur(nota);
+    if (mounted) setState(() => _proses = false);
+  }
+
+  /// Kartu permintaan retur (PDF hal. 4, "RETUR BARANG"): uang yang dikembalikan, Enter = ACC, Cancel = tolak.
+  Widget _kartuRetur(Map<String, dynamic> r) {
+    const putih = TextStyle(color: Colors.white, fontSize: 15);
+    const redup = TextStyle(color: Color(0xFF94A3B8), fontSize: 13);
+    const oranye = Color(0xFFFB923C);
+    final total = (r['total'] as num).toInt();
+    final items = (r['items'] as List).cast<Map<String, dynamic>>();
+    final metode = switch (r['metode']) { 'bon' => 'Potong bon', 'transfer' => 'Transfer', _ => 'Cash' };
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: _kartu,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: oranye, width: 2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text('Komputer ${widget.terminal}', style: putih.copyWith(fontSize: 18, fontWeight: FontWeight.w700)),
+              if (widget.antrian.length > 1) ...[
+                const SizedBox(width: 10),
+                Text('+${widget.antrian.length - 1} antrian', style: const TextStyle(color: Color(0xFFF59E0B), fontWeight: FontWeight.w700)),
+              ],
+              const Spacer(),
+              Text('Karyawan : ${r['karyawan']}', style: putih),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Text('RETUR BARANG  ${jam(r['waktu'])}', style: putih.copyWith(color: oranye, fontWeight: FontWeight.w800, fontSize: 17)),
+              const SizedBox(width: 10),
+              Expanded(child: Text('${r['no_nota']} · ${r['customer']}', style: redup, overflow: TextOverflow.ellipsis)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Expanded(child: _DaftarBarang(items: items)),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Text(r['metode'] == 'bon' ? 'Potong hutang' : 'Uang dikembalikan', style: putih),
+              const Text(' :  ', style: putih),
+              Text(rupiah(total), style: putih.copyWith(fontSize: 22, fontWeight: FontWeight.w800, color: oranye)),
+              const SizedBox(width: 10),
+              Text('($metode)', style: redup),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              const Spacer(),
+              SizedBox(
+                height: 42,
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFFCA5A5), side: const BorderSide(color: Color(0xFFFCA5A5))),
+                  onPressed: _proses ? null : _tolak,
+                  child: const Text('Cancel', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              SizedBox(
+                width: 160,
+                height: 42,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: _hijau),
+                  onPressed: _proses ? null : _enter,
+                  child: _proses
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Text('Enter', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final nota = _nota;
+    if (nota != null && _retur) {
+      return CallbackShortcuts(
+        bindings: {const SingleActivator(LogicalKeyboardKey.enter): _enter},
+        child: Focus(autofocus: widget.terminal == '1', child: _kartuRetur(nota)),
+      );
+    }
     const putih = TextStyle(color: Colors.white, fontSize: 15);
     const redup = TextStyle(color: Color(0xFF94A3B8), fontSize: 13);
     final total = nota == null ? 0 : (nota['total'] as num).toInt();
@@ -605,7 +775,10 @@ class _DaftarBarang extends StatelessWidget {
 }
 
 class _DialogAlasan extends StatefulWidget {
-  const _DialogAlasan();
+  /// true = menolak permintaan retur (alasan boleh kosong).
+  final bool retur;
+
+  const _DialogAlasan({this.retur = false});
 
   @override
   State<_DialogAlasan> createState() => _DialogAlasanState();
@@ -621,27 +794,28 @@ class _DialogAlasanState extends State<_DialogAlasan> {
   }
 
   void _ok() {
-    if (_c.text.trim().isEmpty) return;
+    if (_c.text.trim().isEmpty && !widget.retur) return;
     Navigator.pop(context, _c.text.trim());
   }
 
   @override
   Widget build(BuildContext context) {
     return FormDialog(
-      judul: 'Batalkan nota?',
-      labelAksi: 'Ya, Batalkan',
+      judul: widget.retur ? 'Tolak retur?' : 'Batalkan nota?',
+      labelAksi: widget.retur ? 'Ya, Tolak' : 'Ya, Batalkan',
       onAksi: _ok,
       lebar: 420,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Stok barang akan dikembalikan.', style: TextStyle(color: AppColors.textSecondary)),
+          Text(widget.retur ? 'Barang tidak diretur, stok dan uang tidak berubah.' : 'Stok barang akan dikembalikan.',
+              style: const TextStyle(color: AppColors.textSecondary)),
           const SizedBox(height: 12),
           TextField(
             controller: _c,
             autofocus: true,
             onSubmitted: (_) => _ok(),
-            decoration: const InputDecoration(labelText: 'Alasan pembatalan'),
+            decoration: InputDecoration(labelText: widget.retur ? 'Alasan ditolak (opsional)' : 'Alasan pembatalan'),
           ),
         ],
       ),

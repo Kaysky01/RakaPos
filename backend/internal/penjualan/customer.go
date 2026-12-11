@@ -17,7 +17,7 @@ func (h *Handler) daftarCustomer(c *gin.Context) {
 		       (SELECT COALESCE(SUM(pj.sisa_hutang), 0) FROM penjualan pj
 		        WHERE pj.customer_id = cu.id AND pj.deleted_at IS NULL AND pj.status = 'bon')
 		FROM customer cu JOIN stores s ON s.id = cu.store_id
-		WHERE cu.store_id = ? AND cu.deleted_at IS NULL`
+		WHERE cu.store_id IN (` + api.TokoPelangganSQL + `) AND cu.deleted_at IS NULL`
 	args := []any{api.StoreID(c)}
 	if q := strings.TrimSpace(c.Query("q")); q != "" {
 		like := "%" + q + "%"
@@ -73,7 +73,7 @@ func (h *Handler) editCustomer(c *gin.Context) {
 	}
 	res, err := h.db.ExecContext(c, `
 		UPDATE customer SET nama = ?, alamat = ?, telp = ?, catatan = ?, kategori = COALESCE(?, kategori)
-		WHERE id = ? AND store_id = ? AND deleted_at IS NULL`,
+		WHERE id = ? AND store_id IN (`+api.TokoPelangganSQL+`) AND deleted_at IS NULL`,
 		nama, trimOrNil(b.Alamat), trimOrNil(b.Telp), trimOrNil(b.Catatan), kategori, c.Param("id"), api.StoreID(c))
 	if err != nil {
 		api.Error(c, err)
@@ -82,7 +82,8 @@ func (h *Handler) editCustomer(c *gin.Context) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		// RowsAffected 0 juga terjadi kalau isinya tidak berubah; cek apakah customernya memang ada.
 		var ada bool
-		if err := h.db.QueryRowContext(c, `SELECT EXISTS (SELECT 1 FROM customer WHERE id = ? AND store_id = ? AND deleted_at IS NULL)`,
+		if err := h.db.QueryRowContext(c, `SELECT EXISTS (SELECT 1 FROM customer WHERE id = ? AND store_id IN `+
+			`(`+api.TokoPelangganSQL+`) AND deleted_at IS NULL)`,
 			c.Param("id"), api.StoreID(c)).Scan(&ada); err != nil {
 			api.Error(c, err)
 			return
@@ -101,8 +102,8 @@ func (h *Handler) hapusCustomer(c *gin.Context) {
 	var hutang int64
 	if err := h.db.QueryRowContext(c, `
 		SELECT COALESCE(SUM(sisa_hutang), 0) FROM penjualan
-		WHERE customer_id = ? AND store_id = ? AND deleted_at IS NULL AND status = 'bon'`,
-		c.Param("id"), api.StoreID(c)).Scan(&hutang); err != nil {
+		WHERE customer_id = ? AND deleted_at IS NULL AND status = 'bon'`,
+		c.Param("id")).Scan(&hutang); err != nil {
 		api.Error(c, err)
 		return
 	}
@@ -110,7 +111,8 @@ func (h *Handler) hapusCustomer(c *gin.Context) {
 		api.Error(c, api.Conflict("Customer masih punya hutang, lunasi dulu di menu Hutang Customer"))
 		return
 	}
-	res, err := h.db.ExecContext(c, `UPDATE customer SET deleted_at = NOW() WHERE id = ? AND store_id = ? AND deleted_at IS NULL`,
+	res, err := h.db.ExecContext(c, `UPDATE customer SET deleted_at = NOW() WHERE id = ? AND store_id IN `+
+		`(`+api.TokoPelangganSQL+`) AND deleted_at IS NULL`,
 		c.Param("id"), api.StoreID(c))
 	if err != nil {
 		api.Error(c, err)

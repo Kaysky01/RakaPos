@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/auth_provider.dart';
 import '../theme/app_theme.dart';
+import '../util/perangkat.dart';
 import '../util/format.dart';
 import '../widgets/app_table.dart';
 import '../widgets/dialogs.dart';
@@ -229,8 +230,9 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
   }
 
   Widget _barFilter() {
-    final label =
-        _rentang.start == _rentang.end ? tanggal(_rentang.start) : '${tanggal(_rentang.start)}  –  ${tanggal(_rentang.end)}';
+    final label = _rentang.start == _rentang.end
+        ? tanggal(_rentang.start)
+        : '${tanggal(_rentang.start)}  –  ${tanggal(_rentang.end)}';
     return Row(
       children: [
         const Text('Pilih Tanggal', style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
@@ -392,7 +394,8 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
             const SizedBox(width: 8),
             Text(
               nilai,
-              style: _angkaStyle.copyWith(fontSize: 15, fontWeight: FontWeight.w700, color: warna ?? AppColors.textPrimary),
+              style: _angkaStyle.copyWith(
+                  fontSize: 15, fontWeight: FontWeight.w700, color: warna ?? AppColors.textPrimary),
             ),
           ],
         );
@@ -403,10 +406,13 @@ class _TransaksiScreenState extends ConsumerState<TransaksiScreen> {
           stat('Jumlah nota', angka(_jumlahNota)),
           const SizedBox(width: 32),
           stat('Jumlah barang', angka(_jumlahBarang)),
-          const SizedBox(width: 32),
-          stat('Total Transaksi', rupiah(_totalTransaksi), warna: AppColors.accent),
-          const SizedBox(width: 32),
-          stat('Total Keuntungan', rupiah(_totalKeuntungan), warna: const Color(0xFF16A34A)),
+          // Pengaturan Umum "Matikan total nilai transaksi".
+          if (ref.watch(tokoProvider).valueOrNull?.tampilNilaiTransaksi ?? true) ...[
+            const SizedBox(width: 32),
+            stat('Total Transaksi', rupiah(_totalTransaksi), warna: AppColors.accent),
+            const SizedBox(width: 32),
+            stat('Total Keuntungan', rupiah(_totalKeuntungan), warna: const Color(0xFF16A34A)),
+          ],
           const Spacer(),
           if (_loading) const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
         ],
@@ -463,14 +469,16 @@ class _KartuNota extends StatelessWidget {
                   Flexible(
                     child: Text(n.customer,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+                        style:
+                            const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
                   ),
                   const Spacer(),
                   Text('$jumlahBarang barang', style: kecil),
                   const SizedBox(width: 12),
                   _BadgeMetode(n.metode),
                   const SizedBox(width: 12),
-                  Text(rupiah(n.total), style: _angkaStyle.copyWith(fontSize: 15, fontWeight: FontWeight.w700, color: w.teks)),
+                  Text(rupiah(n.total),
+                      style: _angkaStyle.copyWith(fontSize: 15, fontWeight: FontWeight.w700, color: w.teks)),
                   const SizedBox(width: 4),
                   Builder(
                     builder: (c) => IconButton(
@@ -632,7 +640,8 @@ class _BarisJasa extends StatelessWidget {
             flex: _flexTotalHarga,
             child: Padding(
               padding: _padSel,
-              child: Text(angka(jasa), textAlign: TextAlign.right, style: _angkaStyle.copyWith(color: AppColors.textSecondary)),
+              child: Text(angka(jasa),
+                  textAlign: TextAlign.right, style: _angkaStyle.copyWith(color: AppColors.textSecondary)),
             ),
           ),
         ],
@@ -653,8 +662,8 @@ class _BadgeMetode extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(4)),
-      child:
-          Text(metode.toUpperCase(), style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg, letterSpacing: 0.4)),
+      child: Text(metode.toUpperCase(),
+          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: fg, letterSpacing: 0.4)),
     );
   }
 }

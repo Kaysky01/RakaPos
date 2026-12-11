@@ -56,6 +56,7 @@ func (h *Handler) RegisterAkun(r gin.IRoutes) {
 	r.POST("/akun", h.simpanAkun)
 	r.PUT("/akun/:id", h.simpanAkun)
 	r.DELETE("/akun/:id", h.hapusAkun)
+	r.GET("/history-login", h.historyLogin)
 }
 
 type loginRequest struct {
@@ -106,6 +107,7 @@ func (h *Handler) Login(c *gin.Context) {
 	username := strings.TrimSpace(req.Username)
 	kunci := strings.ToLower(username)
 	if sisa := h.terkunci(kunci); sisa > 0 {
+		h.catatLogin(c, akunLogin{}, username, req.Aplikasi, "", false, "Terkunci karena terlalu banyak percobaan salah")
 		api.Fail(c, http.StatusTooManyRequests,
 			"Terlalu banyak percobaan salah. Coba lagi dalam "+sisa.Round(time.Second).String())
 		return
@@ -123,6 +125,12 @@ func (h *Handler) Login(c *gin.Context) {
 	}
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && VerifyPassword(hash, req.Password) != nil) {
 		h.catatGagal(kunci)
+		ket := "Password salah"
+		if errors.Is(err, sql.ErrNoRows) {
+			ket = "Username tidak ada / nonaktif"
+			a = akunLogin{}
+		}
+		h.catatLogin(c, a, username, req.Aplikasi, "", false, ket)
 		api.Fail(c, http.StatusUnauthorized, pesanSalahPwd)
 		return
 	}
@@ -135,6 +143,11 @@ func (h *Handler) Login(c *gin.Context) {
 	h.mu.Unlock()
 
 	h.terbitkan(c, a, req.Aplikasi, req.StoreID)
+	if c.Writer.Status() == http.StatusOK {
+		h.catatLogin(c, a, username, req.Aplikasi, c.GetString("login_toko"), true, "")
+	} else {
+		h.catatLogin(c, a, username, req.Aplikasi, "", false, "Tidak punya akses ke aplikasi / toko ini")
+	}
 }
 
 // akunLogin: data akun yang dibutuhkan untuk menerbitkan token.
@@ -179,6 +192,7 @@ func (h *Handler) terbitkan(c *gin.Context, a akunLogin, aplikasi, storeID strin
 		pilih = 0
 	}
 	t := boleh[pilih]
+	c.Set("login_toko", t.ID)
 
 	expiresAt := time.Now().Add(masaBerlaku)
 	token, err := GenerateToken(a.id, a.username, t.ID, expiresAt)
@@ -343,7 +357,7 @@ func (h *Handler) listAkun(c *gin.Context) {
 		       COALESCE((SELECT GROUP_CONCAT(t.nama ORDER BY t.nama SEPARATOR ', ')
 		                 FROM akses_toko a JOIN stores t ON t.id = a.store_id WHERE a.user_id = users.id), '')
 		FROM users JOIN stores s ON s.id = users.store_id
-		WHERE users.deleted_at IS NULL AND `+cond+`
+		WHERE users.deleted_at IS NULL AND users.username IS NOT NULL AND `+cond+`
 		ORDER BY users.pemilik DESC, FIELD(users.role, 'admin', 'kasir', 'penjualan'), users.nama`,
 		append([]any{api.StoreID(c)}, args...)...)
 	if err != nil {
@@ -409,6 +423,9 @@ func (h *Handler) simpanAkun(c *gin.Context) {
 		Role     string  `json:"role"`
 		Aktif    *bool   `json:"aktif"`
 		Password *string `json:"password"`
+		// KaryawanID: buat akun login untuk karyawan di Daftar Karyawan yang belum punya akun (baris users yang sama,
+		// jadi gaji, uang harian, dan point-nya tetap tersambung).
+		KaryawanID string `json:"karyawan_id"`
 	}
 	if !api.Bind(c, &req) {
 		return
@@ -460,7 +477,21 @@ func (h *Handler) simpanAkun(c *gin.Context) {
 	}
 	defer tx.Rollback()
 
-	if baru {
+	if baru && req.KaryawanID != "" {
+		id = req.KaryawanID
+		var res sql.Result
+		res, err = tx.ExecContext(c, `UPDATE users SET nama = ?, username = ?, password = ?, role = ?, is_active = ?, sesi_mulai = NOW()
+			WHERE id = ? AND store_id = ? AND username IS NULL AND deleted_at IS NULL`,
+			req.Nama, req.Username, hash, req.Role, aktif, id, api.StoreID(c))
+		if err == nil {
+			if n, _ := res.RowsAffected(); n == 0 {
+				err = api.NotFound("Karyawan tidak ditemukan atau sudah punya akun")
+			}
+		}
+		if err == nil {
+			err = IsiAksesPeran(c, tx, id, api.StoreID(c), req.Role)
+		}
+	} else if baru {
 		id = uuid.NewString()
 		_, err = tx.ExecContext(c, `
 			INSERT INTO users (id, store_id, nama, username, password, role, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)`,

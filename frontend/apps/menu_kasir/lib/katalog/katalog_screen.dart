@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../providers/auth_provider.dart';
+import '../util/perangkat.dart';
 import '../theme/app_theme.dart';
 import '../util/export_excel.dart';
 import '../util/format.dart';
@@ -49,9 +50,8 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
       _error = null;
     });
     try {
-      final data = await ref
-          .read(apiServiceProvider)
-          .get('/katalog', query: {'tampilan': _tampilan.name, 'q': _q, if (_perToko) 'stok': 'per-toko'}) as Map<String, dynamic>;
+      final data = await ref.read(apiServiceProvider).get('/katalog',
+          query: {'tampilan': _tampilan.name, 'q': _q, if (_perToko) 'stok': 'per-toko'}) as Map<String, dynamic>;
       if (!mounted) return;
       setState(() {
         _rows = (data['rows'] as List? ?? const []).map((e) => KatalogRow.fromJson(e as Map<String, dynamic>)).toList();
@@ -100,17 +100,39 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
       final path = await exportExcel(
         nama: perjelas ? 'Katalog Perjelas' : 'Katalog Ringkas',
         header: [
-          'Nama', 'Mobil', if (perjelas) 'Merk', 'Total Stok', 'Total Stok Ideal', '% Kosong',
-          if (!perjelas) 'Jumlah Merk', 'Rak', 'Barcode', 'Total Nilai',
+          'Nama',
+          'Mobil',
+          if (perjelas) 'Merk',
+          'Total Stok',
+          'Total Stok Ideal',
+          '% Kosong',
+          if (!perjelas) 'Jumlah Merk',
+          'Rak',
+          'Barcode',
+          if (_nilai) 'Total Nilai',
         ],
         rows: [
           for (final r in _rows)
             [
-              r.nama, r.mobil, if (perjelas) r.merk, r.totalStok, r.stokIdeal, r.persenKosong,
-              if (!perjelas) r.jumlahMerk, r.rak, r.barcode, r.totalNilai,
+              r.nama,
+              r.mobil,
+              if (perjelas) r.merk,
+              r.totalStok,
+              r.stokIdeal,
+              r.persenKosong,
+              if (!perjelas) r.jumlahMerk,
+              r.rak,
+              r.barcode,
+              if (_nilai) r.totalNilai,
             ],
         ],
-        footer: ['Total Item', _ringkasan.totalItem, 'Total Barang', _ringkasan.totalBarang, 'Total Nilai', _ringkasan.totalNilai],
+        footer: [
+          'Total Item',
+          _ringkasan.totalItem,
+          'Total Barang',
+          _ringkasan.totalBarang,
+          if (_nilai) ...['Total Nilai', _ringkasan.totalNilai],
+        ],
       );
       if (mounted) tampilkanInfo(context, 'Tersimpan: $path');
     } catch (e) {
@@ -155,12 +177,16 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
 
   String? get _tokoIni => ref.read(authProvider).user?.storeId;
 
+  /// Pengaturan Umum "Hilangkan semua total nilai barang di katalog produk".
+  bool get _nilai => ref.read(tokoProvider).valueOrNull?.tampilNilaiKatalog ?? true;
+
   List<Kolom> get _kolom => _perToko
       ? [
           const Kolom('Nama', flex: 4),
           const Kolom('Mobil', flex: 3),
           if (_tampilan == _Tampilan.perjelas) const Kolom('Merk', flex: 2),
-          for (final t in _kolomToko) Kolom(t.id == _tokoIni ? '${t.nama} (ini)' : t.nama, flex: 2, align: TextAlign.right),
+          for (final t in _kolomToko)
+            Kolom(t.id == _tokoIni ? '${t.nama} (ini)' : t.nama, flex: 2, align: TextAlign.right),
           const Kolom('Total', flex: 2, align: TextAlign.right),
           const Kolom('Aksi', flex: 2, align: TextAlign.center),
         ]
@@ -176,7 +202,7 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
         if (_tampilan == _Tampilan.ringkas) const Kolom('Jml Merk', flex: 2, align: TextAlign.center),
         const Kolom('Rak', flex: 2),
         const Kolom('Barcode', flex: 2),
-        const Kolom('Total Nilai', flex: 3, align: TextAlign.right),
+        if (_nilai) const Kolom('Total Nilai', flex: 3, align: TextAlign.right),
         const Kolom('Aksi', flex: 3, align: TextAlign.center),
       ];
 
@@ -217,18 +243,20 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
         if (_tampilan == _Tampilan.ringkas) Sel('${r.jumlahMerk}'),
         Sel(r.rak.isEmpty ? '-' : r.rak),
         Sel(r.barcode),
-        Sel(rupiah(r.totalNilai), tebal: true, warna: AppColors.accent),
+        if (_nilai) Sel(rupiah(r.totalNilai), tebal: true, warna: AppColors.accent),
         TombolAksi(
           onBuka: () => _aksi(r, 'buka'),
           onEdit: _tampilan == _Tampilan.ringkas ? () => _aksi(r, 'edit') : null,
           // Baris kelompok mewakili beberapa merk; hapus dilakukan per merk dari halaman Buka.
-          onHapus: r.isKelompok || (_tampilan == _Tampilan.perjelas && r.produkMerkId == null) ? null : () => _aksi(r, 'hapus'),
+          onHapus: r.isKelompok || (_tampilan == _Tampilan.perjelas && r.produkMerkId == null)
+              ? null
+              : () => _aksi(r, 'hapus'),
         ),
       ];
 
-
   @override
   Widget build(BuildContext context) {
+    ref.watch(tokoProvider); // saklar total nilai
     return AppScaffold(
       breadcrumb: const AppBreadcrumb(items: [
         BreadcrumbItem(label: 'Inventaris'),
@@ -345,6 +373,7 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
                   ),
                   _Footer(
                     ringkasan: _ringkasan,
+                    tampilNilai: _nilai,
                     paginasi: Paginasi(
                       total: _rows.length,
                       perHalaman: _perHalaman,
@@ -369,8 +398,9 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
 class _Footer extends StatelessWidget {
   final Ringkasan ringkasan;
   final Widget paginasi;
+  final bool tampilNilai;
 
-  const _Footer({required this.ringkasan, required this.paginasi});
+  const _Footer({required this.ringkasan, required this.paginasi, this.tampilNilai = true});
 
   @override
   Widget build(BuildContext context) {
@@ -394,8 +424,10 @@ class _Footer extends StatelessWidget {
           item('Total Item', angka(ringkasan.totalItem)),
           pemisah,
           item('Total jumlah barang', angka(ringkasan.totalBarang)),
-          pemisah,
-          item('Total Nilai Produk', rupiah(ringkasan.totalNilai), warna: AppColors.accent),
+          if (tampilNilai) ...[
+            pemisah,
+            item('Total Nilai Produk', rupiah(ringkasan.totalNilai), warna: AppColors.accent),
+          ],
         ],
       ),
     );

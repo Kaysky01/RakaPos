@@ -10,6 +10,7 @@ package laporan
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -36,6 +37,14 @@ func (h *Handler) Register(r gin.IRouter) {
 	r.POST("/pengeluaran-karyawan", h.tambahPengeluaranKaryawan)
 	r.POST("/pengeluaran-karyawan/harian", h.uangHarian)
 	r.DELETE("/pengeluaran-karyawan/:id", h.hapusPengeluaranKaryawan)
+	r.POST("/karyawan", h.tambahKaryawan)
+	r.GET("/karyawan/:id", h.detailKaryawan)
+	r.PUT("/karyawan/:id", h.ubahKaryawan)
+	r.DELETE("/karyawan/:id", h.hapusKaryawan)
+	r.POST("/karyawan/:id/bayar-gaji", h.bayarGaji)
+	r.PUT("/kehadiran/:id/potong", h.potongGaji)
+	r.GET("/penjualan-bersihkan", h.previewBersihkan)
+	r.POST("/penjualan-bersihkan", h.bersihkanPenjualan)
 
 	r.GET("/penarikan-saldo", h.riwayatPenarikan)
 	r.POST("/penarikan-saldo", h.kirimSaldo)
@@ -44,10 +53,16 @@ func (h *Handler) Register(r gin.IRouter) {
 
 	r.GET("/retur-customer", h.cariReturCustomer)
 	r.POST("/retur-customer", h.returCustomer)
+	r.POST("/retur-customer/minta", h.mintaRetur)
+	r.GET("/retur-customer/minta/:id", h.statusMintaRetur)
+	r.GET("/kasir/retur", h.listReturKasir)
+	r.POST("/kasir/retur/:id/setujui", h.setujuiRetur)
+	r.POST("/kasir/retur/:id/tolak", h.tolakRetur)
 	r.GET("/hutang-customer", h.listHutang)
 	r.GET("/hutang-customer/:id", h.detailHutang)
 	r.POST("/hutang-customer/:id/bayar", h.bayarHutang)
 	r.GET("/kasir/cetak-bon", h.cetakBon)
+	r.GET("/kasir/notifikasi", h.notifKasir)
 }
 
 // Kanal: nominal per cara bayar. Total dihitung ulang setiap kali dibuat lewat kanal().
@@ -225,6 +240,14 @@ func tglNull(v sql.NullTime) any {
 }
 
 var labelPeran = map[string]string{"admin": "Admin", "kasir": "Kasir", "penjualan": "Penjualan"}
+
+// pekerjaanLabel: pekerjaan yang diisi di Daftar Karyawan, kalau kosong peran akunnya.
+func pekerjaanLabel(pekerjaan sql.NullString, role string) string {
+	if pekerjaan.Valid && strings.TrimSpace(pekerjaan.String) != "" {
+		return pekerjaan.String
+	}
+	return labelPeran[role]
+}
 
 // persen: keuntungan terhadap penjualan, 1 angka desimal.
 func persen(untung, jual int64) float64 {

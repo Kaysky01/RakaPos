@@ -92,20 +92,43 @@ func awalBulan(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.Local)
 }
 
-// sisaGaji: gaji bulanan dikurangi bon dan gaji yang sudah diambil bulan berjalan.
+// gajiBulanSQL: gaji bulan yang dimulai awal (alias users = u). Kalau gaji diedit "dihitung mulai tanggal" di
+// tengah bulan, bulan itu dihitung sebanding jumlah hari gaji lama & baru. Tanggal ditulis langsung (dibuat dari
+// time.Time, bukan masukan pengguna) karena dipakai berkali-kali dalam satu ekspresi.
+func gajiBulanSQL(awal time.Time) string {
+	a, b := "'"+awal.Format("2006-01-02")+"'", "'"+awal.AddDate(0, 1, 0).Format("2006-01-02")+"'"
+	return `(CASE WHEN u.gaji_baru_mulai IS NULL OR u.gaji_baru_mulai >= ` + b + ` THEN u.gaji_bulanan
+		WHEN u.gaji_baru_mulai <= ` + a + ` THEN u.gaji_baru
+		ELSE ROUND((u.gaji_bulanan * DATEDIFF(u.gaji_baru_mulai, ` + a + `)
+		          + u.gaji_baru * DATEDIFF(` + b + `, u.gaji_baru_mulai)) / DATEDIFF(` + b + `, ` + a + `)) END)`
+}
+
+// potongGajiSQL: potongan bulan itu = jumlah hari tidak hadir yang dicentang Potong Gaji × (gaji bulanan ÷ 30).
+func potongGajiSQL(awal time.Time) string {
+	a, b := "'"+awal.Format("2006-01-02")+"'", "'"+awal.AddDate(0, 1, 0).Format("2006-01-02")+"'"
+	return `(SELECT COUNT(*) FROM kehadiran k WHERE k.karyawan_id = u.id AND k.potong_gaji = 1
+		AND k.tanggal >= ` + a + ` AND k.tanggal < ` + b + `) * ROUND(` + gajiBulanSQL(awal) + ` / 30)`
+}
+
+// sisaGajiSQL: gaji bulan berjalan dikurangi bon & gaji yang sudah diambil dan potongan tidak hadir.
 // Uang harian tidak memotong gaji.
-const sisaGajiSQL = `u.gaji_bulanan - COALESCE((SELECT SUM(p.jumlah) FROM pengeluaran_karyawan p
-	WHERE p.karyawan_id = u.id AND p.jenis IN ('bon', 'gaji') AND p.created_at >= ?), 0)`
+func sisaGajiSQL(awal time.Time) string {
+	a, b := "'"+awal.Format("2006-01-02")+"'", "'"+awal.AddDate(0, 1, 0).Format("2006-01-02")+"'"
+	return gajiBulanSQL(awal) + ` - COALESCE((SELECT SUM(p.jumlah) FROM pengeluaran_karyawan p
+		WHERE p.karyawan_id = u.id AND p.jenis IN ('bon', 'gaji') AND p.created_at >= ` + a + ` AND p.created_at < ` + b + `), 0)
+		- ` + potongGajiSQL(awal)
+}
 
 // daftarKaryawan: pilihan karyawan untuk popup Uang Harian / Bon / Ambil Gaji, beserta absen hari ini.
 func (h *Handler) daftarKaryawan(c *gin.Context) {
 	now := time.Now()
 	rows, err := h.db.QueryContext(c, `
-		SELECT u.id, u.nama, u.role, u.gaji_bulanan, u.uang_harian, `+sisaGajiSQL+`, k.hadir, k.ijin
+		SELECT u.id, u.nama, u.role, u.pekerjaan, `+gajiBulanSQL(awalBulan(now))+`, u.uang_harian,
+		       `+sisaGajiSQL(awalBulan(now))+`, k.hadir, k.ijin
 		FROM users u
 		LEFT JOIN kehadiran k ON k.karyawan_id = u.id AND k.tanggal = ?
 		WHERE u.store_id = ? AND u.deleted_at IS NULL AND u.is_active = 1
-		ORDER BY u.nama`, awalBulan(now), now.Format("2006-01-02"), api.StoreID(c))
+		ORDER BY u.nama`, now.Format("2006-01-02"), api.StoreID(c))
 	if err != nil {
 		api.Error(c, err)
 		return
@@ -114,10 +137,11 @@ func (h *Handler) daftarKaryawan(c *gin.Context) {
 	out := []gin.H{}
 	for rows.Next() {
 		var id, nama, role string
+		var pekerjaan sql.NullString
 		var gaji, harian, sisa int64
 		var hadir sql.NullBool
 		var ijin sql.NullString
-		if err := rows.Scan(&id, &nama, &role, &gaji, &harian, &sisa, &hadir, &ijin); err != nil {
+		if err := rows.Scan(&id, &nama, &role, &pekerjaan, &gaji, &harian, &sisa, &hadir, &ijin); err != nil {
 			api.Error(c, err)
 			return
 		}
@@ -125,7 +149,7 @@ func (h *Handler) daftarKaryawan(c *gin.Context) {
 		if hadir.Valid {
 			absen = gin.H{"hadir": hadir.Bool, "ijin": ns(ijin)}
 		}
-		out = append(out, gin.H{"id": id, "nama": nama, "pekerjaan": labelPeran[role], "gaji_bulanan": gaji,
+		out = append(out, gin.H{"id": id, "nama": nama, "pekerjaan": pekerjaanLabel(pekerjaan, role), "gaji_bulanan": gaji,
 			"uang_harian": harian, "sisa_gaji": sisa, "absen_hari_ini": absen})
 	}
 	api.OK(c, out)
@@ -161,15 +185,30 @@ func (h *Handler) tambahPengeluaranKaryawan(c *gin.Context) {
 		api.Error(c, err)
 		return
 	}
+	id, err := h.catatPengeluaranKaryawan(c, b.KaryawanID, b.Jenis, b.Jumlah, b.Metode)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	api.OK(c, gin.H{"id": id})
+}
+
+// catatPengeluaranKaryawan: bon / ambil gaji (dari Pembukuan atau tombol Bayar Gaji di Daftar Karyawan).
+func (h *Handler) catatPengeluaranKaryawan(c *gin.Context, karyawanID, jenis string, jumlah int64, metode string) (string, error) {
 	storeID := api.StoreID(c)
 	id := uuid.NewString()
+	b := struct {
+		KaryawanID, Jenis, Metode string
+		Jumlah                    int64
+	}{karyawanID, jenis, metode, jumlah}
 	err := h.tx(c, func(tx *sql.Tx) error {
 		var nama string
 		var gaji, sisa int64
 		// Kunci baris karyawan supaya dua kasir tidak sama-sama lolos cek sisa gaji.
-		err := tx.QueryRowContext(c, `SELECT u.nama, u.gaji_bulanan, `+sisaGajiSQL+` FROM users u
+		awal := awalBulan(time.Now())
+		err := tx.QueryRowContext(c, `SELECT u.nama, `+gajiBulanSQL(awal)+`, `+sisaGajiSQL(awal)+` FROM users u
 			WHERE u.id = ? AND u.store_id = ? AND u.deleted_at IS NULL FOR UPDATE`,
-			awalBulan(time.Now()), b.KaryawanID, storeID).Scan(&nama, &gaji, &sisa)
+			b.KaryawanID, storeID).Scan(&nama, &gaji, &sisa)
 		if err == sql.ErrNoRows {
 			return api.NotFound("Karyawan tidak ditemukan")
 		}
@@ -186,11 +225,7 @@ func (h *Handler) tambahPengeluaranKaryawan(c *gin.Context) {
 			VALUES (?, ?, ?, ?, ?, ?, ?)`, id, storeID, b.KaryawanID, b.Jenis, b.Jumlah, b.Metode, api.UserID(c))
 		return err
 	})
-	if err != nil {
-		api.Error(c, err)
-		return
-	}
-	api.OK(c, gin.H{"id": id})
+	return id, err
 }
 
 // uangHarian: popup Uang Gaji Harian Karyawan. Mencatat daftar hadir hari ini dan membayar uang harian

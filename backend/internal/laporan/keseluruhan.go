@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/rakapos/backend/internal/api"
+	"github.com/rakapos/backend/internal/poin"
 )
 
 // keseluruhan: popup "Laporan Keuangan Keseluruhan Waktu" — posisi uang & barang toko saat ini.
@@ -151,21 +152,23 @@ func (h *Handler) kinerja(c *gin.Context) {
 		api.Error(c, err)
 		return
 	}
-	var nominal int64
-	if err := h.db.QueryRowContext(c, `SELECT poin_per_nominal FROM stores WHERE id = ?`, storeID).Scan(&nominal); err != nil {
+	aturan, err := poin.Muat(c, h.db, storeID)
+	if err != nil {
 		api.Error(c, err)
 		return
 	}
-	if nominal < 1 {
-		nominal = 100000
+	hasilPoin, err := aturan.PerKaryawan(c, h.db, storeID, dari, sampai, "")
+	if err != nil {
+		api.Error(c, err)
+		return
 	}
 
 	rows, err := h.db.QueryContext(c, `
-		SELECT u.id, u.nama, u.role, u.is_active, COUNT(pj.id), COALESCE(SUM(pj.total), 0)
+		SELECT u.id, u.nama, u.role, u.pekerjaan, u.is_active, COUNT(pj.id), COALESCE(SUM(pj.total), 0)
 		FROM users u
 		LEFT JOIN penjualan pj ON pj.kasir_id = u.id AND `+filterNota+`
 		WHERE u.store_id = ? AND u.deleted_at IS NULL
-		GROUP BY u.id, u.nama, u.role, u.is_active
+		GROUP BY u.id, u.nama, u.role, u.pekerjaan, u.is_active
 		ORDER BY COALESCE(SUM(pj.total), 0) DESC, u.nama`, storeID, dari, sampai, storeID)
 	if err != nil {
 		api.Error(c, err)
@@ -176,15 +179,16 @@ func (h *Handler) kinerja(c *gin.Context) {
 	for rows.Next() {
 		k := &barisKinerja{}
 		var role string
-		if err := rows.Scan(&k.ID, &k.Nama, &role, &k.Aktif, &k.JumlahNota, &k.Total); err != nil {
+		var pekerjaan sql.NullString
+		if err := rows.Scan(&k.ID, &k.Nama, &role, &pekerjaan, &k.Aktif, &k.JumlahNota, &k.Total); err != nil {
 			rows.Close()
 			api.Error(c, err)
 			return
 		}
-		k.Pekerjaan = labelPeran[role]
+		k.Pekerjaan = pekerjaanLabel(pekerjaan, role)
 		k.Pasaran = k.Total
 		k.Keuntungan = k.Total
-		k.Poin = k.Total / nominal
+		k.Poin = hasilPoin[k.ID].Total()
 		list = append(list, k)
 		byID[k.ID] = k
 	}
@@ -250,5 +254,7 @@ func (h *Handler) kinerja(c *gin.Context) {
 		totalPoin += k.Poin
 		out = append(out, k)
 	}
-	api.OK(c, gin.H{"karyawan": out, "total_poin": totalPoin, "poin_per_nominal": nominal})
+	setelan, _ := aturan.Terkini()
+	api.OK(c, gin.H{"karyawan": out, "total_poin": totalPoin, "poin_per_nominal": setelan.Nominal,
+		"poin_aktif": aturan.Aktif, "keterangan_poin": setelan.Keterangan()})
 }

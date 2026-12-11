@@ -13,18 +13,22 @@ class PengaturanUmumScreen extends ConsumerWidget {
   /// Kelompok & keterangan singkat tiap setelan (path dari [pengaturanUmumMenu]).
   static const _bagian = [
     ('Toko', ['/pengaturan', '/kelola-toko', '/setting-penjualan', '/setting-kode']),
-    ('Akun', ['/setting-akun', '/riwayat']),
+    ('Akun', ['/setting-akun', '/riwayat', '/history-login']),
+    ('Data', ['/recycle-bin', '/hapus-penjualan']),
     ('Offline', ['/server-lokal', '/data-offline']),
     ('Komputer ini', ['/setting-print']),
   ];
 
   static const _keterangan = {
-    '/pengaturan': 'Jumlah komputer penjualan dan sambungan jaringan toko',
+    '/pengaturan': 'Identitas toko, gambar & iklan layar pelanggan, bintang modal, jumlah komputer',
     '/kelola-toko': 'Toko pusat & cabang, tambah toko baru',
-    '/setting-penjualan': 'Kunci edit jumlah (Pcs) di layar penjualan',
-    '/setting-kode': 'Kode acak harga modal dan harga pasaran',
+    '/setting-penjualan': 'Tampilan total nilai & stok ideal, kunci Pcs, suara total, batas bon',
+    '/setting-kode': 'Kode acak harga modal & pasaran, pembulatan tampilan modal',
     '/setting-akun': 'Akun pengguna, peran, dan akses panel per toko',
     '/riwayat': 'Siapa mengubah apa dan kapan',
+    '/history-login': 'Siapa login, kapan, dari komputer mana, berhasil atau gagal',
+    '/recycle-bin': 'Pulihkan produk, nota, customer, dan data lain yang terhapus',
+    '/hapus-penjualan': 'Bersihkan data penjualan uji coba, stok dikembalikan',
     '/server-lokal': 'Kunci server cadangan saat internet mati',
     '/data-offline': 'Transaksi offline yang ditolak dan stok minus',
     '/setting-print': 'Printer nota dan stiker barcode di komputer ini',

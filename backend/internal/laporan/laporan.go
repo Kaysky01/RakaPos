@@ -52,6 +52,11 @@ func (h *Handler) laporan(c *gin.Context) {
 		api.Error(c, err)
 		return
 	}
+	jualCabang, err := h.listJualCabang(c, storeID, dari, sampai)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
 	menunggu, err := h.penarikanMenunggu(c, storeID)
 	if err != nil {
 		api.Error(c, err)
@@ -65,6 +70,7 @@ func (h *Handler) laporan(c *gin.Context) {
 		"retur":                retur,
 		"produk_terjual":       produk,
 		"bayar_sales":          bayarSales,
+		"penjualan_cabang":     jualCabang,
 		"penarikan_menunggu":   menunggu,
 	})
 }
@@ -273,6 +279,51 @@ func (h *Handler) listBayarSales(ctx context.Context, storeID string, dari, samp
 		out = append(out, gin.H{"sales": sales, "jumlah": jumlah, "no_nota": noNota, "tanggal_order": tglNull(order),
 			"tanggal_masuk": masuk.Format("2006-01-02"), "jatuh_tempo": tglNull(jt), "metode": metode, "kasir": kasir,
 			"waktu": waktu.Format(time.RFC3339)})
+	}
+	return out, rows.Err()
+}
+
+// listJualCabang: Laporan Penjualan ke Toko Cabang (PDF hal. 9). Surat kirim Antar Toko dari toko ini (yang tidak
+// dibatalkan) beserta nilai modal, jual (modal + laba), koli, staf gudang, kurir, dan staf cabang penerima.
+// Hanya laporan: tidak menambah omset, laba, atau kas toko ini (uang masuk saat cabang transfer ke pusat).
+// Jumlah memakai jumlah diterima kalau surat sudah diterima cabang.
+func (h *Handler) listJualCabang(ctx context.Context, storeID string, dari, sampai time.Time) ([]gin.H, error) {
+	rows, err := h.db.QueryContext(ctx, `
+		SELECT k.id, k.no_kirim, k.status, ke.nama, k.koli, COALESCE(k.staf_gudang, ''), COALESCE(k.kurir, ''),
+		       COALESCE(ut.nama, ''), k.created_at,
+		       COALESCE(SUM(COALESCE(i.qty_terima, i.qty)), 0),
+		       COALESCE(SUM(COALESCE(i.qty_terima, i.qty) * i.harga_modal), 0),
+		       COALESCE(SUM(COALESCE(i.qty_terima, i.qty) * i.harga_jual), 0)
+		FROM kirim_toko k
+		JOIN stores ke ON ke.id = k.ke_store_id
+		LEFT JOIN users ut ON ut.id = k.diterima_oleh
+		LEFT JOIN kirim_toko_item i ON i.kirim_id = k.id
+		WHERE k.dari_store_id = ? AND k.jenis = 'kirim' AND k.status <> 'batal' AND k.created_at >= ? AND k.created_at < ?
+		GROUP BY k.id ORDER BY k.created_at, k.no_kirim`, storeID, dari, sampai)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []gin.H{}
+	for rows.Next() {
+		var id, no, status, ke, gudang, kurir, penerima string
+		var koli sql.NullInt64
+		var waktu time.Time
+		var jumlah, modal, jual int64
+		if err := rows.Scan(&id, &no, &status, &ke, &koli, &gudang, &kurir, &penerima, &waktu, &jumlah, &modal, &jual); err != nil {
+			return nil, err
+		}
+		var koliVal any
+		if koli.Valid {
+			koliVal = koli.Int64
+		}
+		persen := 0.0
+		if modal > 0 {
+			persen = float64(jual-modal) * 100 / float64(modal)
+		}
+		out = append(out, gin.H{"id": id, "no_kirim": no, "status": status, "ke": ke, "koli": koliVal,
+			"jumlah_barang": jumlah, "modal": modal, "laba": jual - modal, "persen": persen, "total": jual,
+			"staf_gudang": gudang, "kurir": kurir, "staf_cabang": penerima, "waktu": waktu.Format("2006-01-02 15:04:05")})
 	}
 	return out, rows.Err()
 }

@@ -61,6 +61,21 @@ func TestKodeModalAcak(t *testing.T) {
 	}
 }
 
+// Pembulatan Tampilan Harga Modal (PDF hal. 54): kode dari modal yang sudah dibulatkan ke atas per rentang.
+func TestKodeModalPembulatan(t *testing.T) {
+	k := KodeModal{Peta: petaOwner, Bulat: []Pembulatan{{Dari: 0, Sampai: 20000, Bulat: 500}, {Dari: 21000, Sampai: 100000, Bulat: 1000}}}
+	polos := KodeModal{Peta: petaOwner}
+	for _, c := range []struct{ modal, tampil int64 }{
+		{12300, 12500}, {12500, 12500}, {20000, 20000}, {21001, 22000}, {99001, 100000},
+		{20500, 20500},   // di antara dua rentang: apa adanya
+		{125000, 125000}, // di atas semua rentang: apa adanya
+	} {
+		if got, mau := k.Encode(c.modal, "x"), polos.Encode(c.tampil, "x"); got != mau {
+			t.Errorf("modal %d: kode %q, mau kode %d (%q)", c.modal, got, c.tampil, mau)
+		}
+	}
+}
+
 func TestValidasiPeta(t *testing.T) {
 	if _, err := validasiPeta("modal", petaOwner); err != nil {
 		t.Fatalf("peta owner harus valid: %v", err)

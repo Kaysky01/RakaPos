@@ -48,12 +48,25 @@ func TestRateLimitMiddleware429(t *testing.T) {
 func TestBatasBody(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.POST("/x", BatasBody(10), func(c *gin.Context) { c.Status(http.StatusOK) })
-	w := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/x", http.NoBody)
-	req.ContentLength = 100
-	r.ServeHTTP(w, req)
-	if w.Code != http.StatusRequestEntityTooLarge {
-		t.Fatalf("kode = %d, mau 413", w.Code)
+	r.Use(BatasBody(10, map[string]int64{"POST /besar": 100}))
+	ok := func(c *gin.Context) { c.Status(http.StatusOK) }
+	r.POST("/x", ok)
+	r.POST("/besar", ok)
+	kirim := func(path string, n int64) int {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, path, http.NoBody)
+		req.ContentLength = n
+		r.ServeHTTP(w, req)
+		return w.Code
+	}
+	if k := kirim("/x", 100); k != http.StatusRequestEntityTooLarge {
+		t.Fatalf("kode = %d, mau 413", k)
+	}
+	// Route khusus (upload video iklan) memakai batasnya sendiri.
+	if k := kirim("/besar", 100); k != http.StatusOK {
+		t.Fatalf("route khusus 100 byte: kode = %d, mau 200", k)
+	}
+	if k := kirim("/besar", 101); k != http.StatusRequestEntityTooLarge {
+		t.Fatalf("route khusus 101 byte: kode = %d, mau 413", k)
 	}
 }

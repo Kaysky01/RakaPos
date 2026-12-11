@@ -55,6 +55,9 @@ const pengaturanUmumMenu = [
   MenuEntry('Setting Kode', Icons.qr_code_2_outlined, '/setting-kode', panel: 'pengaturan'),
   MenuEntry('Setting Daftar Akun', Icons.manage_accounts_outlined, '/setting-akun', panel: 'kelola_akun'),
   MenuEntry('Riwayat Perubahan', Icons.history, '/riwayat', panel: 'kelola_akun'),
+  MenuEntry('History Login', Icons.login, '/history-login', panel: 'pengaturan', panelJuga: ['kelola_akun']),
+  MenuEntry('Recycle Bin', Icons.delete_sweep_outlined, '/recycle-bin', panel: 'pengaturan'),
+  MenuEntry('Hapus Data Penjualan', Icons.delete_forever_outlined, '/hapus-penjualan', panel: 'pengaturan'),
   MenuEntry('Server Lokal', Icons.dns_outlined, '/server-lokal', panel: 'pengaturan'),
   // Transaksi offline yang ditolak server online & stok minus (juga dibuka dari tombol oranye di bar atas).
   MenuEntry('Data Offline', Icons.sync_problem_outlined, '/data-offline', panel: 'kelola_akun', panelJuga: ['katalog']),
