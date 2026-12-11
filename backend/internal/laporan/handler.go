@@ -194,9 +194,9 @@ func (h *Handler) rincian(ctx context.Context, storeID string, dari, sampai time
 	}
 
 	r.Pendapatan = r.Penjualan.kurang(r.Retur)
-	// Rumus pemilik (PDF LAPORAN, dikonfirmasi 2026-12-11): Omset (sesudah retur) − Modal Barang − Laba Barang Retur,
-	// laba barang retur = nilai retur − modal barang yang diretur.
-	r.LabaKotor = r.Pendapatan.Total - r.Modal - (r.Retur.Total - r.ModalRetur)
+	// Laba Kotor = Omset (sesudah retur) − Modal Barang, dengan Modal Barang = modal barang terjual − modal barang retur
+	// (barang retur selalu masuk stok lagi; modalnya dari batch asal). Retur dicatat di tanggal retur.
+	r.LabaKotor = r.Pendapatan.Total - (r.Modal - r.ModalRetur)
 	r.Pengeluaran = r.PengeluaranHarian.tambah(r.PengeluaranKaryawan)
 	r.LabaBersih = r.LabaKotor - r.Pengeluaran.Total
 	// Pemasukan kas hanya uang yang benar-benar masuk: kanal bon tidak dihitung.

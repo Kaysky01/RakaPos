@@ -96,10 +96,9 @@ class RincianDialog extends StatelessWidget {
         _BarisRincian(null, 'Retur Penjualan', -retur.cash, -retur.transfer, _bukanNol(-retur.bon), -retur.total),
       _BarisRincian(null, 'Total', pdp.cash, pdp.transfer, pdp.bon, pdp.total, tebal: true),
       null,
-      // Rumus pemilik (PDF): Omset (sesudah retur) − Modal Barang − Laba Barang Retur (nilai retur − modalnya).
+      // Laba Kotor = Omset (sesudah retur) − Modal Barang (modal terjual − modal barang retur yang masuk stok lagi).
       _BarisRincian('Laba Kotor', 'Omset', pdp.cash, pdp.transfer, pdp.bon, pdp.total),
-      _BarisRincian(null, 'Modal Barang', null, null, null, -modal),
-      if (retur.total != 0) _BarisRincian(null, 'Laba Barang Retur', null, null, null, -(retur.total - modalRetur)),
+      _BarisRincian(null, 'Modal Barang', null, null, null, -(modal - modalRetur)),
       _BarisRincian(null, 'Total', null, null, null, labaKotor, tebal: true),
       null,
       _BarisRincian('Pengeluaran Operasional', 'Pengeluaran Harian', -harian.cash, -harian.transfer, null, -harian.total),

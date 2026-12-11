@@ -158,9 +158,9 @@ func (h *Handler) grafik(ctx context.Context, storeID string, dari, sampai time.
 	err = scan(`SELECT DATE_FORMAT(created_at, ?), COALESCE(SUM(total), 0), COALESCE(SUM(modal_total), 0)
 		FROM retur_customer WHERE store_id = ? AND created_at >= ? AND created_at < ? GROUP BY 1`,
 		func(t *titikGrafik, total, modal int64) {
-			// Sama dengan ringkasan: omset berkurang nilai retur, lalu laba barang retur (nilai − modal) dikurangkan lagi.
+			// Sama dengan ringkasan: omset berkurang nilai retur, modal berkurang modal barang retur.
 			t.Pendapatan -= total
-			t.LabaKotor -= total + (total - modal)
+			t.LabaKotor -= total - modal
 		})
 	return out, err
 }
