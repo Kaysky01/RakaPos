@@ -19,7 +19,9 @@ enum JenisMaster {
   mobil('mobil', 'Mobil', Icons.directions_car),
   merk('merk', 'Merk', Icons.label),
   sales('sales', 'Sales', Icons.storefront),
-  rak('rak', 'Rak', Icons.shelves);
+  rak('rak', 'Rak', Icons.shelves),
+  // Nama harga pasaran tambahan: pilihan "Lainnya" di isian Harga Pasaran Tambahan.
+  pasaran('pasaran', 'Pasaran', Icons.sell_outlined);
 
   final String path;
   final String label;
@@ -140,10 +142,14 @@ class HargaMobil {
   final String mobil;
   final int harga;
 
+  /// Waktu (tanggal + jam) harga terakhir diubah; null = data lama.
+  final String? diubah;
+
   HargaMobil.fromJson(Map<String, dynamic> j)
       : mobilId = _s(j['mobil_id']),
         mobil = _s(j['mobil']),
-        harga = _i(j['harga']);
+        harga = _i(j['harga']),
+        diubah = _ns(j['diubah']);
 }
 
 /// Harga pasaran tambahan bernama (mis. Bengkel, Grosir, Oper toko).
@@ -151,11 +157,15 @@ class HargaLain {
   final String nama;
   final int harga;
 
-  const HargaLain(this.nama, this.harga);
+  /// Waktu (tanggal + jam) harga terakhir diubah; null = data lama.
+  final String? diubah;
+
+  const HargaLain(this.nama, this.harga, [this.diubah]);
 
   HargaLain.fromJson(Map<String, dynamic> j)
       : nama = _s(j['nama']),
-        harga = _i(j['harga']);
+        harga = _i(j['harga']),
+        diubah = _ns(j['diubah']);
 }
 
 class StokBatch {
@@ -194,6 +204,17 @@ class MerkDetail {
   final String? kelompokId;
   final int hargaPasaran;
   final String? hargaPasaranTanggal;
+
+  /// Waktu (tanggal + jam) harga pasaran umum terakhir diubah; null = data lama (pakai tanggal saja).
+  final String? hargaPasaranDiubah;
+
+  /// Modal yang tampil di layar penjualan (modal acuan Setting Harga Modal); null = belum ada stok.
+  final int? modalTampil;
+  final String? modalTampilKode;
+
+  /// Tanggal masuk batch acuan modal (sama dengan tanggal modal di layar penjualan).
+  final String? modalTampilTanggal;
+  final bool modalOtomatis;
   final bool hargaPasaranOtomatis;
   final int hargaBengkel;
   final int stokIdeal;
@@ -217,6 +238,11 @@ class MerkDetail {
         kelompokId = _ns(j['kelompok_id']),
         hargaPasaran = _i(j['harga_pasaran']),
         hargaPasaranTanggal = _ns(j['harga_pasaran_tanggal']),
+        hargaPasaranDiubah = _ns(j['harga_pasaran_diubah']),
+        modalTampil = j['modal_tampil'] == null ? null : _i(j['modal_tampil']),
+        modalTampilKode = _ns(j['modal_tampil_kode']),
+        modalTampilTanggal = _ns(j['modal_tampil_tanggal']),
+        modalOtomatis = j['modal_otomatis'] as bool? ?? true,
         hargaPasaranOtomatis = _b(j['harga_pasaran_otomatis']),
         hargaBengkel = _i(j['harga_bengkel']),
         stokIdeal = _i(j['stok_ideal']),
@@ -315,6 +341,9 @@ class HargaPasaranRow {
   /// Tanggal masuk batch yang modalnya ditampilkan.
   final String? hargaModalTanggal;
   final String modalKode;
+
+  /// true = modal yang tampil dihitung otomatis (modal acuan); false = diisi manual (hargaModal = modal manual).
+  final bool modalOtomatis;
   final List<MobilProduk> daftarMobil;
   final List<HargaMobil> hargaMobil;
   final List<HargaLain> hargaLain;
@@ -337,6 +366,7 @@ class HargaPasaranRow {
         hargaModal = _i(j['harga_modal']),
         hargaModalTanggal = _ns(j['harga_modal_tanggal']),
         modalKode = _s(j['modal_kode']),
+        modalOtomatis = j['modal_otomatis'] as bool? ?? true,
         daftarMobil = _list(j['daftar_mobil'], MobilProduk.fromJson),
         hargaMobil = _list(j['harga_mobil'], HargaMobil.fromJson),
         hargaLain = _list(j['harga_lain'], HargaLain.fromJson),
@@ -352,6 +382,9 @@ class StokIdealRow {
   final String mobil;
   final String merk;
   final int stokIdeal;
+
+  /// Stok Ideal Minimal, diisi manual per merk / kelompok.
+  final int stokIdealMinimal;
   final bool otomatis;
   final int totalStok;
   final String barcode;
@@ -371,6 +404,7 @@ class StokIdealRow {
         mobil = _s(j['mobil']),
         merk = _s(j['merk']),
         stokIdeal = _i(j['stok_ideal']),
+        stokIdealMinimal = _i(j['stok_ideal_minimal']),
         otomatis = _b(j['otomatis']),
         totalStok = _i(j['total_stok']),
         barcode = _s(j['barcode']),
@@ -386,15 +420,28 @@ class StokIdealRow {
   int get persenTerisi => stokIdeal <= 0 ? 100 : (totalStok * 100 / stokIdeal).round().clamp(0, 100);
 }
 
+/// periodeBulan / perbaruiBulan = jumlah; satuannya periodeSatuan / perbaruiSatuan ('minggu' / 'bulan' / 'tahun').
 class SettingStokIdeal {
   final int periodeBulan;
+  final String periodeSatuan;
   final int persenCadangan;
   final int perbaruiBulan;
+  final String perbaruiSatuan;
+
+  /// Tanggal mulai jadwal pembaruan (YYYY-MM-DD); null = dihitung dari terakhir dihitung.
+  final String? perbaruiMulai;
   final String? terakhirDihitung;
+
+  /// Waktu hitung ulang berikutnya (hanya kalau ada tanggal mulai).
+  final String? jadwalBerikut;
 
   SettingStokIdeal.fromJson(Map<String, dynamic> j)
       : periodeBulan = _i(j['periode_bulan']),
+        periodeSatuan = _ns(j['periode_satuan']) ?? 'bulan',
         persenCadangan = _i(j['persen_cadangan']),
         perbaruiBulan = _i(j['perbarui_bulan']),
-        terakhirDihitung = _ns(j['terakhir_dihitung']);
+        perbaruiSatuan = _ns(j['perbarui_satuan']) ?? 'bulan',
+        perbaruiMulai = _ns(j['perbarui_mulai']),
+        terakhirDihitung = _ns(j['terakhir_dihitung']),
+        jadwalBerikut = _ns(j['jadwal_berikut']);
 }

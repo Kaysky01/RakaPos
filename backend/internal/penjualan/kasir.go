@@ -33,6 +33,7 @@ type notaDetail struct {
 	JasaKeterangan *string    `json:"jasa_keterangan"`
 	Total          int64      `json:"total"`
 	Bayar          int64      `json:"bayar"`
+	MetodeDP       *string    `json:"metode_dp"`
 	Kembalian      int64      `json:"kembalian"`
 	SisaHutang     int64      `json:"sisa_hutang"`
 	JatuhTempo     any        `json:"jatuh_tempo"`
@@ -56,7 +57,7 @@ func (h *Handler) loadNota(ctx context.Context, storeID, where string, args ...a
 		SELECT pj.id, pj.no_nota, pj.status, pj.terminal, pj.created_at, pj.dibayar_at, pj.customer_id,
 		       COALESCE(cu.nama, 'Reguler'), pj.metode, pj.bon_hari, u.nama, kb.nama,
 		       pj.subtotal, pj.jasa, pj.jasa_keterangan, pj.total, pj.bayar, pj.kembalian, pj.sisa_hutang,
-		       pj.jatuh_tempo, pj.keterangan
+		       pj.jatuh_tempo, pj.keterangan, pj.metode_dp
 		FROM penjualan pj
 		JOIN users u ON u.id = pj.kasir_id
 		LEFT JOIN users kb ON kb.id = pj.kasir_bayar_id
@@ -74,11 +75,11 @@ func (h *Handler) loadNota(ctx context.Context, storeID, where string, args ...a
 		n := &notaDetail{Items: []notaItem{}}
 		var waktu time.Time
 		var dibayar, jt sql.NullTime
-		var terminal, custID, kasir, jasaKet, ket sql.NullString
+		var terminal, custID, kasir, jasaKet, ket, metodeDP sql.NullString
 		var bonHari sql.NullInt64
 		if err := rows.Scan(&n.ID, &n.NoNota, &n.Status, &terminal, &waktu, &dibayar, &custID, &n.Customer, &n.Metode,
 			&bonHari, &n.Karyawan, &kasir, &n.Subtotal, &n.Jasa, &jasaKet, &n.Total, &n.Bayar, &n.Kembalian,
-			&n.SisaHutang, &jt, &ket); err != nil {
+			&n.SisaHutang, &jt, &ket, &metodeDP); err != nil {
 			return nil, err
 		}
 		n.Waktu = waktu.Format(time.RFC3339)
@@ -91,6 +92,7 @@ func (h *Handler) loadNota(ctx context.Context, storeID, where string, args ...a
 			n.BonHari = &v
 		}
 		n.Terminal, n.CustomerID, n.Kasir = nullStr(terminal), nullStr(custID), nullStr(kasir)
+		n.MetodeDP = nullStr(metodeDP)
 		n.JasaKeterangan, n.Keterangan, n.JatuhTempo = nullStr(jasaKet), nullStr(ket), tanggalOrNil(jt)
 		out = append(out, n)
 		byID[n.ID] = n

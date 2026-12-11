@@ -21,36 +21,28 @@ class AppBreadcrumb extends StatelessWidget {
         const SizedBox(width: 16),
         Expanded(
           child: Row(
-            children: items
-                .asMap()
-                .entries
-                .expand((entry) sync* {
-                  if (entry.key > 0) {
-                    yield Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: Text(
-                        '/',
-                        style: TextStyle(color: Colors.grey[400]),
-                      ),
-                    );
-                  }
-                  yield InkWell(
-                    onTap: entry.value.onTap,
-                    child: Text(
-                      entry.value.label,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: entry.key == items.length - 1
-                            ? Colors.grey[700]
-                            : Colors.grey[500],
-                        fontWeight: entry.key == items.length - 1
-                            ? FontWeight.w600
-                            : FontWeight.normal,
-                      ),
-                    ),
-                  );
-                })
-                .toList(),
+            children: items.asMap().entries.expand((entry) sync* {
+              if (entry.key > 0) {
+                yield Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Text(
+                    '/',
+                    style: TextStyle(color: Colors.grey[400]),
+                  ),
+                );
+              }
+              yield InkWell(
+                onTap: entry.value.onTap,
+                child: Text(
+                  entry.value.label,
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: entry.key == items.length - 1 ? Colors.grey[700] : Colors.grey[500],
+                    fontWeight: entry.key == items.length - 1 ? FontWeight.w600 : FontWeight.normal,
+                  ),
+                ),
+              );
+            }).toList(),
           ),
         ),
       ],

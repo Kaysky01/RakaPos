@@ -261,7 +261,10 @@ class _DialogPoinState extends State<_DialogPoin> {
               IconButton(
                 tooltip: 'Hapus baris',
                 visualDensity: VisualDensity.compact,
-                onPressed: () => setState(() => list.removeAt(i).dispose()),
+                onPressed: () async {
+                  if (!await konfirmasiHapus(context, judul: 'Apakah yakin menghapus baris ini?')) return;
+                  setState(() => list.removeAt(i).dispose());
+                },
                 icon: const Icon(Icons.close, size: 16, color: AppColors.textMuted),
               ),
             ]),

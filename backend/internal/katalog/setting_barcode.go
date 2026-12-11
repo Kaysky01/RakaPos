@@ -2,6 +2,7 @@ package katalog
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/rakapos/backend/internal/api"
@@ -26,17 +27,23 @@ func (h *Handler) kirimAturan(c *gin.Context, a AturanBarcode) {
 }
 
 func (h *Handler) putAturanBarcode(c *gin.Context) {
-	var a AturanBarcode
+	// Nilai lama jadi dasar: klien lama yang tidak mengirim huruf_asli tetap memakai huruf yang tersimpan.
+	a, err := LoadAturan(c, h.db, api.KatalogID(c))
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
 	if !api.Bind(c, &a) {
 		return
 	}
+	a.HurufAsli = strings.ToUpper(strings.TrimSpace(a.HurufAsli))
 	if err := a.Validasi(); err != nil {
 		api.Error(c, api.BadRequest(err.Error()))
 		return
 	}
 	if _, err := h.db.ExecContext(c, `UPDATE stores SET panjang_kode_produk = ?, panjang_kode_mobil = ?,
-		panjang_kode_merk = ?, panjang_kode_sales = ?, panjang_kode_acak = ? WHERE id = ?`,
-		a.Produk, a.Mobil, a.Merk, a.Sales, a.Acak, api.KatalogID(c)); err != nil {
+		panjang_kode_merk = ?, panjang_kode_sales = ?, panjang_kode_acak = ?, huruf_kode_asli = ? WHERE id = ?`,
+		a.Produk, a.Mobil, a.Merk, a.Sales, a.Acak, a.HurufAsli, api.KatalogID(c)); err != nil {
 		api.Error(c, err)
 		return
 	}
@@ -58,7 +65,7 @@ func (h *Handler) hitungKodeTidakPas(c *gin.Context, a AturanBarcode) (map[strin
 		}
 		out[j] = n
 	}
-	// Kode yang panjangnya sudah pas tetapi huruf G-nya salah (asli/ori tanpa G, atau bukan asli diawali G).
+	// Kode yang panjangnya sudah pas tetapi huruf awal asli/ori merk-nya salah (asli/ori tanpa huruf itu, atau bukan asli diawali huruf itu).
 	for _, j := range jenisBerkode {
 		def := masters[j]
 		rows, err := h.db.QueryContext(c, fmt.Sprintf(`SELECT nama, %s FROM %s WHERE store_id = ? AND CHAR_LENGTH(%s) = ?
@@ -72,7 +79,7 @@ func (h *Handler) hitungKodeTidakPas(c *gin.Context, a AturanBarcode) (map[strin
 				rows.Close()
 				return nil, err
 			}
-			if !kodeBolehJenis(j, nama, kode) {
+			if !kodeBolehJenis(j, nama, kode, a.huruf()) {
 				out[j]++
 			}
 		}
@@ -120,14 +127,14 @@ func (h *Handler) samakanKode(c *gin.Context) {
 		terpakai := map[string]bool{}
 		var ulang []baris
 		for _, b := range semua {
-			if string(bersih(b.kode)) == b.kode && len(b.kode) == n && !terpakai[b.kode] && kodeBolehJenis(j, b.nama, b.kode) {
+			if string(bersih(b.kode)) == b.kode && len(b.kode) == n && !terpakai[b.kode] && kodeBolehJenis(j, b.nama, b.kode, a.huruf()) {
 				terpakai[b.kode] = true
 			} else {
 				ulang = append(ulang, b)
 			}
 		}
 		for _, b := range ulang {
-			kode, err := kodeBebas(kodeDasarJenis(j, b.nama, n), func(k string) bool { return !terpakai[k] && kodeBolehJenis(j, b.nama, k) })
+			kode, err := kodeBebas(kodeDasarJenis(j, b.nama, n, a.huruf()), func(k string) bool { return !terpakai[k] && kodeBolehJenis(j, b.nama, k, a.huruf()) })
 			if err != nil {
 				api.Error(c, api.Conflict(fmt.Sprintf("Kode %s habis untuk panjang %d, tambah panjang kodenya", j, n)))
 				return
@@ -143,17 +150,22 @@ func (h *Handler) samakanKode(c *gin.Context) {
 	api.OK(c, gin.H{"diubah": diubah})
 }
 
-func kodeBebas(dasar string, bebas func(string) bool) (string, error) {
-	for i := 0; ; i++ {
-		kode := dasar
-		if i > 0 {
-			var ok bool
-			if kode, ok = varianKode(dasar, i); !ok {
-				return "", fmt.Errorf("habis")
+// kodeBebas mencoba tiap kode dasar berurutan beserta variasinya; dasar berikutnya dipakai kalau
+// semua variasi dasar sebelumnya tidak bebas (giliran huruf asli merk).
+func kodeBebas(dasar []string, bebas func(string) bool) (string, error) {
+	for _, d := range dasar {
+		for i := 0; ; i++ {
+			kode := d
+			if i > 0 {
+				var ok bool
+				if kode, ok = varianKode(d, i); !ok {
+					break
+				}
+			}
+			if bebas(kode) {
+				return kode, nil
 			}
 		}
-		if bebas(kode) {
-			return kode, nil
-		}
 	}
+	return "", fmt.Errorf("habis")
 }

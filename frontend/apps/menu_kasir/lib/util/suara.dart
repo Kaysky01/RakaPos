@@ -6,7 +6,20 @@ import 'dart:io';
 /// Kalau Windows punya suara bahasa Indonesia ("Microsoft Andika") suara itu dipakai; kalau tidak, suara
 /// bawaan. Angka selalu diubah ke kata ("seratus tiga puluh ribu") supaya terbaca dalam bahasa Indonesia.
 
-const _satuan = ['', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'delapan', 'sembilan', 'sepuluh', 'sebelas'];
+const _satuan = [
+  '',
+  'satu',
+  'dua',
+  'tiga',
+  'empat',
+  'lima',
+  'enam',
+  'tujuh',
+  'delapan',
+  'sembilan',
+  'sepuluh',
+  'sebelas'
+];
 
 /// 130000 → "seratus tiga puluh ribu".
 String terbilang(int n) {

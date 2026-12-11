@@ -54,12 +54,19 @@ func (s SettingModal) ModalAcuanSub() string {
 	) t WHERE t.urut = 1)`
 }
 
-// ModalNaik: ekspresi SQL modal acuan setelah kenaikan massal. modal & terakhir = ekspresi modal batch acuan dan
-// waktu stok terakhir masuk; pm = alias produk_merk.
+// ModalNaik: ekspresi SQL modal yang tampil: modal manual merk (kalau "Dihitung Otomatis" dilepas), selain itu
+// modal acuan setelah kenaikan massal. modal & terakhir = ekspresi modal batch acuan dan waktu stok terakhir masuk;
+// pm = alias produk_merk (butuh kolom modal_manual, modal_naik_persen, modal_naik_at).
 func ModalNaik(modal, terakhir, pm string) string {
-	return fmt.Sprintf(`IF(%[3]s.modal_naik_persen <> 0 AND %[3]s.modal_naik_at IS NOT NULL
+	return fmt.Sprintf(`IF(%[3]s.modal_manual IS NOT NULL, %[3]s.modal_manual,
+		IF(%[3]s.modal_naik_persen <> 0 AND %[3]s.modal_naik_at IS NOT NULL
 		AND (%[2]s IS NULL OR %[2]s <= %[3]s.modal_naik_at),
-		ROUND(%[1]s * (100 + %[3]s.modal_naik_persen) / 100), %[1]s)`, modal, terakhir, pm)
+		ROUND(%[1]s * (100 + %[3]s.modal_naik_persen) / 100), %[1]s))`, modal, terakhir, pm)
+}
+
+// ModalTanggal: tanggal modal yang tampil (tanggal diisi manual, atau tanggal masuk batch acuan).
+func ModalTanggal(tglBatch, pm string) string {
+	return fmt.Sprintf(`IF(%[2]s.modal_manual IS NOT NULL, %[2]s.modal_manual_tanggal, %[1]s)`, tglBatch, pm)
 }
 
 func (h *Handler) getSettingModal(c *gin.Context) {
@@ -74,7 +81,17 @@ func (h *Handler) getSettingModal(c *gin.Context) {
 		api.Error(c, err)
 		return
 	}
-	api.OK(c, gin.H{"mode": s.Mode, "bulan": s.Bulan, "jumlah_naik": naik})
+	// Pembulatan Tampilan Harga Modal ikut diatur di popup Setting Harga Modal.
+	kode, err := LoadKodeModal(c, h.db, api.KatalogID(c))
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	bulat := kode.Bulat
+	if bulat == nil {
+		bulat = []Pembulatan{}
+	}
+	api.OK(c, gin.H{"mode": s.Mode, "bulan": s.Bulan, "jumlah_naik": naik, "pembulatan_modal": bulat})
 }
 
 func (h *Handler) putSettingModal(c *gin.Context) {

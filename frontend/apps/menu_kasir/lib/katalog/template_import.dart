@@ -22,7 +22,7 @@ const _grup = [
 ];
 
 const _kolom = [
-  _Kolom('Nama Produk', 26, 0, 'WAJIB. Nama barang. Kalau belum ada di Setting Nama, dibuat otomatis.', 'Kampas Rem'),
+  _Kolom('Nama Produk', 26, 0, 'WAJIB. Nama barang. Kalau belum ada di Daftar Nama, dibuat otomatis.', 'Kampas Rem'),
   _Kolom('Mobil', 22, 0, 'Boleh lebih dari satu, pisahkan dengan koma.', 'Sigra, Avanza'),
   _Kolom('Tahun Mobil', 14, 0, 'Urut sesuai kolom Mobil, pisahkan koma. Bentuk 10-15 atau 2012.', '10-15, 12'),
   _Kolom('Merk', 14, 0, 'Merk barang. Kosong = produk tanpa merk.', 'RCA'),
@@ -94,8 +94,18 @@ Excel buatTemplateImport() {
   final n = _kolom.length;
 
   // Baris 1-2: judul & petunjuk singkat.
-  _judul(s, 0, n, 'TEMPLATE IMPORT KATALOG  ·  RAKA POS',
-      _gaya(latar: 'FF1E3A8A', warnaTeks: 'FFFFFFFF', tebal: true, ukuran: 16, rata: HorizontalAlign.Center, bergaris: false));
+  _judul(
+      s,
+      0,
+      n,
+      'TEMPLATE IMPORT KATALOG  ·  RAKA POS',
+      _gaya(
+          latar: 'FF1E3A8A',
+          warnaTeks: 'FFFFFFFF',
+          tebal: true,
+          ukuran: 16,
+          rata: HorizontalAlign.Center,
+          bergaris: false));
   _judul(
       s,
       1,
@@ -109,7 +119,8 @@ Excel buatTemplateImport() {
   for (var g = 0; g < _grup.length; g++) {
     final jumlah = _kolom.where((k) => k.grup == g).length;
     if (jumlah == 0) continue;
-    final gaya = _gaya(latar: _grup[g].$3, warnaTeks: 'FFFFFFFF', tebal: true, ukuran: 10, rata: HorizontalAlign.Center);
+    final gaya =
+        _gaya(latar: _grup[g].$3, warnaTeks: 'FFFFFFFF', tebal: true, ukuran: 10, rata: HorizontalAlign.Center);
     // Gabung dulu (sel masih kosong), baru isi sel pertama: Excel mewarnai seluruh area gabungan dari sel pertama.
     // Jangan menulis sel lain di area gabungan — package excel 2.1.0 lalu menghapus label sel pertama.
     if (jumlah > 1) s.merge(_sel(mulai, 2), _sel(mulai + jumlah - 1, 2));
@@ -136,8 +147,18 @@ Excel buatTemplateImport() {
 
   // Sheet Panduan: arti kolom + contoh pengisian.
   final p = excel['Panduan'];
-  _judul(p, 0, 4, 'PANDUAN KOLOM TEMPLATE IMPORT',
-      _gaya(latar: 'FF1E3A8A', warnaTeks: 'FFFFFFFF', tebal: true, ukuran: 14, rata: HorizontalAlign.Center, bergaris: false));
+  _judul(
+      p,
+      0,
+      4,
+      'PANDUAN KOLOM TEMPLATE IMPORT',
+      _gaya(
+          latar: 'FF1E3A8A',
+          warnaTeks: 'FFFFFFFF',
+          tebal: true,
+          ukuran: 14,
+          rata: HorizontalAlign.Center,
+          bergaris: false));
   const judulPanduan = ['Kolom', 'Wajib?', 'Keterangan', 'Contoh'];
   for (var c = 0; c < judulPanduan.length; c++) {
     p.updateCell(_sel(c, 1), judulPanduan[c],

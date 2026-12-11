@@ -32,6 +32,24 @@ func (m mobilRow) teks() string {
 	return s
 }
 
+// teksLengkap: nama mobil asli + tahun penuh, mis. "Sigra 1976-1988 d" (popup penjualan).
+func (m mobilRow) teksLengkap() string {
+	s := m.Nama
+	if s == "" {
+		s = m.NamaLayar
+	}
+	if m.TahunDari != nil {
+		s += fmt.Sprintf(" %d", *m.TahunDari)
+		if m.TahunSampai != nil {
+			s += fmt.Sprintf("-%d", *m.TahunSampai)
+		}
+	}
+	if m.Tipe != nil && *m.Tipe != "" {
+		s += " " + *m.Tipe
+	}
+	return s
+}
+
 // teksLabel: teks mobil di stiker barcode = nama dicetak barcode + tahun awal saja ("SGR 10").
 func (m mobilRow) teksLabel() string {
 	s := m.NamaBarcode
@@ -104,7 +122,14 @@ func MobilLabelMap(ctx context.Context, db *sql.DB, storeID string) (map[string]
 // MobilTeksByProduk: teks mobil hanya untuk produk yang diminta. Jauh lebih ringan daripada MobilTeksMap
 // (yang memuat seluruh katalog) untuk daftar pendek seperti hasil pencarian penjualan.
 func MobilTeksByProduk(ctx context.Context, db *sql.DB, produkIDs []string) (map[string]string, error) {
+	singkat, _, err := MobilTeksDuaByProduk(ctx, db, produkIDs)
+	return singkat, err
+}
+
+// MobilTeksDuaByProduk: teks mobil singkat (tampilan) dan lengkap (nama asli + tahun penuh) per produk.
+func MobilTeksDuaByProduk(ctx context.Context, db *sql.DB, produkIDs []string) (map[string]string, map[string]string, error) {
 	out := map[string]string{}
+	lengkap := map[string]string{}
 	unik := map[string]bool{}
 	var ids []string
 	for _, id := range produkIDs {
@@ -128,7 +153,7 @@ func MobilTeksByProduk(ctx context.Context, db *sql.DB, produkIDs []string) (map
 			WHERE pm.produk_id IN (?`+strings.Repeat(",?", len(bagian)-1)+`)
 			ORDER BY pm.produk_id, pm.urutan`, args...)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		per := map[string][]mobilRow{}
 		for rows.Next() {
@@ -138,7 +163,7 @@ func MobilTeksByProduk(ctx context.Context, db *sql.DB, produkIDs []string) (map
 			var tipe sql.NullString
 			if err := rows.Scan(&produkID, &m.MobilID, &m.Nama, &m.NamaLayar, &m.NamaBarcode, &dari, &sampai, &tipe); err != nil {
 				rows.Close()
-				return nil, err
+				return nil, nil, err
 			}
 			m.TahunDari = nullInt(dari)
 			m.TahunSampai = nullInt(sampai)
@@ -148,13 +173,18 @@ func MobilTeksByProduk(ctx context.Context, db *sql.DB, produkIDs []string) (map
 		err = rows.Err()
 		rows.Close()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for id, list := range per {
 			out[id] = mobilTeks(list)
+			parts := make([]string, len(list))
+			for k, m := range list {
+				parts[k] = m.teksLengkap()
+			}
+			lengkap[id] = strings.Join(parts, ", ")
 		}
 	}
-	return out, nil
+	return out, lengkap, nil
 }
 
 // MobilTeksByProdukMerk: seperti MobilTeksByProduk, tetapi masukannya id produk_merk. Kunci hasil tetap id produk.

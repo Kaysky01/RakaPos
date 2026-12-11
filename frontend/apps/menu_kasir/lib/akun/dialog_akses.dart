@@ -160,8 +160,13 @@ class _DialogAksesState extends ConsumerState<_DialogAkses> {
       final isi = _template[peran] ?? const [];
       final boleh = isi.every(_bolehBeri);
       return TextButton(
-        style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
-        onPressed: boleh ? () => setState(() => dipilih..clear()..addAll(isi)) : null,
+        style: TextButton.styleFrom(
+            visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 8)),
+        onPressed: boleh
+            ? () => setState(() => dipilih
+              ..clear()
+              ..addAll(isi))
+            : null,
         child: Text(label),
       );
     }
@@ -179,7 +184,8 @@ class _DialogAksesState extends ConsumerState<_DialogAkses> {
         children: [
           Row(
             children: [
-              Icon(t.tipe == 'cabang' ? Icons.subdirectory_arrow_right : Icons.storefront, size: 17, color: AppColors.accent),
+              Icon(t.tipe == 'cabang' ? Icons.subdirectory_arrow_right : Icons.storefront,
+                  size: 17, color: AppColors.accent),
               const SizedBox(width: 8),
               Flexible(
                 child: Text(t.nama,
@@ -187,8 +193,11 @@ class _DialogAksesState extends ConsumerState<_DialogAkses> {
               ),
               const SizedBox(width: 6),
               Text(
-                [t.tipe == 'cabang' ? 'Cabang' : 'Pusat', if (t.kelompok.isNotEmpty) t.kelompok, if (!t.aktif) 'nonaktif']
-                    .join(' · '),
+                [
+                  t.tipe == 'cabang' ? 'Cabang' : 'Pusat',
+                  if (t.kelompok.isNotEmpty) t.kelompok,
+                  if (!t.aktif) 'nonaktif'
+                ].join(' · '),
                 style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
               ),
               const Spacer(),
@@ -216,9 +225,8 @@ class _DialogAksesState extends ConsumerState<_DialogAkses> {
                   label: Text(nama, style: const TextStyle(fontSize: 12.5)),
                   selected: dipilih.contains(kode),
                   visualDensity: VisualDensity.compact,
-                  onSelected: _bolehBeri(kode)
-                      ? (v) => setState(() => v ? dipilih.add(kode) : dipilih.remove(kode))
-                      : null,
+                  onSelected:
+                      _bolehBeri(kode) ? (v) => setState(() => v ? dipilih.add(kode) : dipilih.remove(kode)) : null,
                 ),
             ],
           ),

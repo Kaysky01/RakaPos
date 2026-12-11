@@ -214,7 +214,8 @@ class _RiwayatScreenState extends ConsumerState<RiwayatScreen> {
           if (_jumlahBaris >= 500)
             const Padding(
               padding: EdgeInsets.only(top: 6),
-              child: Text('Menampilkan 500 perubahan terbaru. Persempit tanggal atau pencarian untuk melihat yang lain.',
+              child: Text(
+                  'Menampilkan 500 perubahan terbaru. Persempit tanggal atau pencarian untuk melihat yang lain.',
                   style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
             ),
         ],
@@ -237,7 +238,8 @@ class _DuaBaris extends StatelessWidget {
           Text(atas,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontWeight: tebal ? FontWeight.w700 : FontWeight.w600, color: AppColors.textPrimary)),
-          Text(bawah, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+          Text(bawah,
+              overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
         ],
       );
 }
@@ -256,8 +258,10 @@ class _Perubahan extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Text.rich(TextSpan(children: [
-          const TextSpan(text: 'DIHAPUS  ', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.error, fontSize: 12)),
-          TextSpan(text: _nilai(a.ubah.first.lama), style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+          const TextSpan(
+              text: 'DIHAPUS  ', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.error, fontSize: 12)),
+          TextSpan(
+              text: _nilai(a.ubah.first.lama), style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
         ])),
       );
     }
@@ -270,13 +274,17 @@ class _Perubahan extends StatelessWidget {
           for (final u in a.ubah)
             Text.rich(
               TextSpan(children: [
-                TextSpan(text: '${u.label}: ', style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+                TextSpan(
+                    text: '${u.label}: ',
+                    style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
                 TextSpan(
                   text: _nilai(u.lama),
                   style: const TextStyle(color: AppColors.error, decoration: TextDecoration.lineThrough),
                 ),
                 const TextSpan(text: '  →  ', style: TextStyle(color: AppColors.textMuted)),
-                TextSpan(text: _nilai(u.baru), style: const TextStyle(color: AppColors.success, fontWeight: FontWeight.w600)),
+                TextSpan(
+                    text: _nilai(u.baru),
+                    style: const TextStyle(color: AppColors.success, fontWeight: FontWeight.w600)),
               ]),
               style: const TextStyle(fontSize: 12.5),
             ),

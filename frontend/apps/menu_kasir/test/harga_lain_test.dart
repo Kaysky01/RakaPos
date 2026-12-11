@@ -4,12 +4,13 @@ import 'package:menu_kasir/katalog/models.dart';
 import 'package:menu_kasir/penjualan/models.dart';
 
 void main() {
-  test('DaftarHargaLain: json, saran, validasi', () {
+  test('DaftarHargaLain: json, pilihan terpakai, validasi', () {
     final d = DaftarHargaLain(const [HargaLain('Bengkel', 90000), HargaLain('Nol', 0)]);
     expect(d.baris.length, 1, reason: 'harga 0 tidak dimuat');
-    expect(d.saranBebas, ['Grosir', 'Oper toko']);
-    d.tambah('Grosir');
+    d.tambah(); // nama dipilih dari Daftar Nama > Pasaran
+    d.baris.last.$1.text = 'Grosir';
     d.baris.last.$2.text = '85.000';
+    expect(d.terpakaiSelain(1), {'bengkel'});
     d.tambah(); // baris kosong diabaikan
     expect(d.salah, isNull);
     expect(d.json, [
@@ -20,7 +21,7 @@ void main() {
     d.baris.last.$2.text = '1';
     expect(d.salah, contains('dobel'));
     d.baris.last.$1.text = '';
-    expect(d.salah, contains('belum diisi'));
+    expect(d.salah, contains('belum dipilih'));
     d.hapus(2);
     d.hapus(0);
     expect(d.json, [

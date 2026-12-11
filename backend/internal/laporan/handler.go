@@ -62,6 +62,8 @@ func (h *Handler) Register(r gin.IRouter) {
 	r.GET("/hutang-customer/:id", h.detailHutang)
 	r.POST("/hutang-customer/:id/bayar", h.bayarHutang)
 	r.GET("/kasir/cetak-bon", h.cetakBon)
+	r.GET("/kasir/bayar-bon", h.antrianBayarBon)
+	r.POST("/kasir/bayar-bon/:id/selesai", h.selesaiBayarBon)
 	r.GET("/kasir/notifikasi", h.notifKasir)
 }
 
@@ -152,8 +154,10 @@ func (h *Handler) rincian(ctx context.Context, storeID string, dari, sampai time
 	var r Rincian
 	var cash, tf, bon int64
 	if err := h.db.QueryRowContext(ctx, `
-		SELECT COALESCE(SUM(CASE pj.metode WHEN 'cash' THEN pj.total WHEN 'bon' THEN LEAST(pj.bayar, pj.total) ELSE 0 END), 0),
-		       COALESCE(SUM(IF(pj.metode = 'transfer', pj.total, 0)), 0),
+		SELECT COALESCE(SUM(CASE pj.metode WHEN 'cash' THEN pj.total
+		           WHEN 'bon' THEN IF(pj.metode_dp = 'transfer', 0, LEAST(pj.bayar, pj.total)) ELSE 0 END), 0),
+		       COALESCE(SUM(CASE pj.metode WHEN 'transfer' THEN pj.total
+		           WHEN 'bon' THEN IF(pj.metode_dp = 'transfer', LEAST(pj.bayar, pj.total), 0) ELSE 0 END), 0),
 		       COALESCE(SUM(IF(pj.metode = 'bon', pj.total - LEAST(pj.bayar, pj.total), 0)), 0),
 		       COUNT(*), COALESCE(SUM(pj.metode = 'bon'), 0)
 		FROM penjualan pj WHERE `+filterNota, storeID, dari, sampai).
@@ -213,7 +217,8 @@ func (h *Handler) rincian(ctx context.Context, storeID string, dari, sampai time
 func (h *Handler) saldoKas(ctx context.Context, storeID string) (Kanal, error) {
 	k, err := h.sumPerMetode(ctx, `
 		SELECT metode, SUM(n) FROM (
-			SELECT IF(metode = 'transfer', 'transfer', 'cash') AS metode, IF(metode = 'bon', LEAST(bayar, total), total) AS n
+			SELECT IF(metode = 'transfer' OR (metode = 'bon' AND metode_dp = 'transfer'), 'transfer', 'cash') AS metode,
+			       IF(metode = 'bon', LEAST(bayar, total), total) AS n
 			FROM penjualan WHERE store_id = ? AND deleted_at IS NULL AND status IN ('lunas', 'bon')
 			UNION ALL SELECT CAST(metode AS CHAR), jumlah FROM bayar_bon WHERE store_id = ?
 			UNION ALL SELECT CAST(metode AS CHAR), total FROM retur_sales WHERE store_id = ? AND metode <> 'bon'

@@ -71,14 +71,17 @@ class KotakCari extends StatefulWidget {
   final String hint;
   final double lebar;
 
-  const KotakCari({super.key, required this.onCari, this.hint = 'Cari...', this.lebar = 300});
+  /// Isi awal kotak cari (mis. dibuka dari tombol Perlu Order).
+  final String awal;
+
+  const KotakCari({super.key, required this.onCari, this.hint = 'Cari...', this.lebar = 300, this.awal = ''});
 
   @override
   State<KotakCari> createState() => _KotakCariState();
 }
 
 class _KotakCariState extends State<KotakCari> {
-  final _ctrl = TextEditingController();
+  late final _ctrl = TextEditingController(text: widget.awal);
   Timer? _jeda;
 
   void _ubah(String v) {
@@ -239,7 +242,7 @@ class _PilihMasterState extends State<PilihMaster> {
         focusNode: fokus,
         style: const TextStyle(fontSize: 13.5),
         decoration: InputDecoration(
-          hintText: widget.items.isEmpty ? 'Belum ada data — tambah di Setting Nama' : widget.hint,
+          hintText: widget.items.isEmpty ? 'Belum ada data — tambah di Daftar Nama' : widget.hint,
           suffixIcon: const Icon(Icons.expand_more, size: 18),
         ),
         onChanged: (t) {
@@ -304,6 +307,7 @@ class IsianAngka extends StatelessWidget {
   final bool enabled;
   final bool autofocus;
   final ValueChanged<String>? onSubmitted;
+  final ValueChanged<String>? onChanged;
 
   const IsianAngka({
     super.key,
@@ -314,6 +318,7 @@ class IsianAngka extends StatelessWidget {
     this.enabled = true,
     this.autofocus = false,
     this.onSubmitted,
+    this.onChanged,
   });
 
   @override
@@ -323,6 +328,7 @@ class IsianAngka extends StatelessWidget {
       enabled: enabled,
       autofocus: autofocus,
       onSubmitted: onSubmitted,
+      onChanged: onChanged,
       textAlign: TextAlign.right,
       style: const TextStyle(fontSize: 13.5, fontFeatures: [FontFeature.tabularFigures()]),
       inputFormatters: [rupiah ? RibuanFormatter() : FilteringTextInputFormatter.digitsOnly],
@@ -461,8 +467,7 @@ class TeksKecil extends StatelessWidget {
   const TeksKecil(this.teks, {super.key, this.warna});
 
   @override
-  Widget build(BuildContext context) =>
-      Text(teks, style: TextStyle(fontSize: 11, color: warna ?? AppColors.textMuted));
+  Widget build(BuildContext context) => Text(teks, style: TextStyle(fontSize: 11, color: warna ?? AppColors.textMuted));
 }
 
 /// Tab navigasi yang sama di keempat halaman Katalog.
@@ -471,22 +476,80 @@ class KatalogTabs extends StatelessWidget {
 
   const KatalogTabs({super.key, required this.aktif});
 
-  static const _path = ['/katalog', '/katalog/harga-pasaran', '/katalog/stok-ideal', '/katalog/setting-nama', '/katalog/stok-opname'];
+  static const _path = [
+    '/katalog',
+    '/katalog/harga-pasaran',
+    '/katalog/stok-ideal',
+    '/katalog/setting-nama',
+    '/katalog/stok-opname'
+  ];
 
   @override
   Widget build(BuildContext context) {
     return HorizontalTabs(
       tabs: const [
-        TabItem(icon: Icons.grid_view, label: 'Catalog Produk'),
+        TabItem(icon: Icons.grid_view, label: 'Daftar Produk'),
         TabItem(icon: Icons.sell_outlined, label: 'Setting Harga'),
         TabItem(icon: Icons.warehouse_outlined, label: 'Setting Stok Ideal'),
-        TabItem(icon: Icons.label_outline, label: 'Setting Nama'),
+        TabItem(icon: Icons.label_outline, label: 'Daftar Nama'),
         TabItem(icon: Icons.fact_check_outlined, label: 'Stok Opname'),
       ],
       selectedIndex: aktif,
       onTabSelected: (i) {
         if (i != aktif) context.go(_path[i]);
       },
+    );
+  }
+}
+
+/// Huruf pertama tiap kata jadi kapital ("gas mobil" → "Gas Mobil"); huruf lain dibiarkan apa adanya.
+String kapitalAwal(String s) {
+  final b = StringBuffer();
+  var awal = true;
+  for (final ch in s.split('')) {
+    b.write(awal ? ch.toUpperCase() : ch);
+    awal = ch.trim().isEmpty;
+  }
+  return b.toString();
+}
+
+/// Formatter isian nama: huruf pertama tiap kata otomatis kapital saat diketik.
+class KapitalAwalFormatter extends TextInputFormatter {
+  const KapitalAwalFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue lama, TextEditingValue baru) =>
+      baru.copyWith(text: kapitalAwal(baru.text));
+}
+
+/// Pilih nomor rak dari Daftar Nama > Rak (dropdown + cari, tidak bisa diketik bebas). Hasil ditulis ke
+/// [controller] (kosong = tanpa rak). Rak lama yang tidak ada di daftar tetap tampil sebagai pilihan.
+class PilihRak extends StatelessWidget {
+  final TextEditingController controller;
+  final List<String> daftar;
+  final String hint;
+
+  const PilihRak({super.key, required this.controller, required this.daftar, this.hint = 'Pilih rak'});
+
+  @override
+  Widget build(BuildContext context) {
+    final sekarang = controller.text.trim();
+    final items = [
+      if (sekarang.isNotEmpty && !daftar.any((r) => r.toUpperCase() == sekarang.toUpperCase()))
+        MasterItem(id: sekarang, nama: sekarang),
+      for (final r in daftar) MasterItem(id: r, nama: r),
+    ];
+    MasterItem? awal;
+    for (final m in items) {
+      if (m.nama.toUpperCase() == sekarang.toUpperCase()) awal = m;
+    }
+    return PilihMaster(
+      // Kunci ikut isi daftar supaya pilihan awal ikut muncul setelah daftar rak selesai dimuat.
+      key: ValueKey(daftar.length),
+      items: items,
+      awal: sekarang.isEmpty ? null : awal,
+      hint: hint,
+      onChanged: (m) => controller.text = m?.nama ?? '',
     );
   }
 }

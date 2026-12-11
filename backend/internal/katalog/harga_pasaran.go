@@ -60,7 +60,7 @@ func bacaSettingHargaPasaran(ctx context.Context, db *sql.DB, storeID string) (s
 	var t sql.NullTime
 	var raw sql.NullString
 	err := db.QueryRowContext(ctx, `
-		SELECT COALESCE(sh.periode_bulan, st.periode_bulan, 3), sh.pembulatan, sh.terakhir_dihitung
+		SELECT COALESCE(sh.periode_bulan, IF(st.periode_satuan = 'bulan', st.periode_bulan, NULL), 3), sh.pembulatan, sh.terakhir_dihitung
 		FROM stores x
 		LEFT JOIN setting_harga_pasaran sh ON sh.store_id = x.id
 		LEFT JOIN setting_stok_ideal st ON st.store_id = x.id
@@ -196,7 +196,7 @@ func HitungHargaPasaran(ctx context.Context, db *sql.DB, storeID string) (HasilH
 			_, err = tx.ExecContext(ctx, `DELETE FROM harga_pasaran_usulan WHERE produk_merk_id = ?`, b.id)
 		case b.baru > b.lama || b.lama == 0:
 			hasil.Naik++
-			if _, err = tx.ExecContext(ctx, `UPDATE produk_merk SET harga_pasaran = ?, harga_pasaran_tanggal = CURDATE() WHERE id = ?`,
+			if _, err = tx.ExecContext(ctx, `UPDATE produk_merk SET harga_pasaran = ?, harga_pasaran_tanggal = CURDATE(), harga_pasaran_diubah = NOW() WHERE id = ?`,
 				b.baru, b.id); err == nil {
 				_, err = tx.ExecContext(ctx, `DELETE FROM harga_pasaran_usulan WHERE produk_merk_id = ?`, b.id)
 			}
@@ -232,7 +232,8 @@ func (h *Handler) updateHargaPasaran(c *gin.Context) {
 func (h *Handler) listUsulanHargaPasaran(c *gin.Context) {
 	storeID := api.KatalogID(c)
 	rows, err := h.db.QueryContext(c, `
-		SELECT u.produk_merk_id, p.id, np.nama, m.nama, u.harga_lama, u.harga_baru, u.dibuat_at
+		SELECT u.produk_merk_id, p.id, np.nama, m.nama, u.harga_lama, u.harga_baru, u.dibuat_at,
+		       pm.harga_pasaran_tanggal, pm.harga_pasaran_diubah
 		FROM harga_pasaran_usulan u
 		JOIN produk_merk pm ON pm.id = u.produk_merk_id
 		JOIN produk p ON p.id = pm.produk_id
@@ -255,13 +256,16 @@ func (h *Handler) listUsulanHargaPasaran(c *gin.Context) {
 		var pmID, produkID, produk, merk string
 		var lama, baru int64
 		var dibuat time.Time
-		if err := rows.Scan(&pmID, &produkID, &produk, &merk, &lama, &baru, &dibuat); err != nil {
+		var tglLama, waktuLama sql.NullTime
+		if err := rows.Scan(&pmID, &produkID, &produk, &merk, &lama, &baru, &dibuat, &tglLama, &waktuLama); err != nil {
 			api.Error(c, err)
 			return
 		}
 		out = append(out, gin.H{
 			"produk_merk_id": pmID, "produk": produk, "mobil": mobil[produkID], "merk": merk,
 			"harga_lama": lama, "harga_baru": baru, "dibuat_at": dibuat.Format(time.RFC3339),
+			// Kapan harga lama (harga pasaran sekarang) terakhir diubah.
+			"harga_lama_tanggal": nullTanggal(tglLama), "harga_lama_diubah": nullWaktu(waktuLama),
 		})
 	}
 	if err := rows.Err(); err != nil {
@@ -288,7 +292,7 @@ func (h *Handler) putusUsulanHargaPasaran(c *gin.Context) {
 			res, err := tx.ExecContext(c, `
 				UPDATE produk_merk pm JOIN harga_pasaran_usulan u ON u.produk_merk_id = pm.id
 				JOIN produk p ON p.id = pm.produk_id
-				SET pm.harga_pasaran = u.harga_baru, pm.harga_pasaran_tanggal = CURDATE()
+				SET pm.harga_pasaran = u.harga_baru, pm.harga_pasaran_tanggal = CURDATE(), pm.harga_pasaran_diubah = NOW()
 				WHERE pm.id = ? AND p.store_id = ?`, id, storeID)
 			if err != nil {
 				return err

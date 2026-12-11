@@ -41,7 +41,8 @@ class PemilihToko extends ConsumerStatefulWidget {
 class _PemilihTokoState extends ConsumerState<PemilihToko> {
   bool _pindah = false;
 
-  static const _semua = TokoAkses(id: '#semua', kode: '', nama: 'Semua Toko', tipe: '', kelompokId: '', kelompokNama: '', peran: '', panel: []);
+  static const _semua = TokoAkses(
+      id: '#semua', kode: '', nama: 'Semua Toko', tipe: '', kelompokId: '', kelompokNama: '', peran: '', panel: []);
 
   Future<void> _ganti(TokoAkses t) async {
     if (t.id == _semua.id) return widget.onSemuaToko?.call();
@@ -85,8 +86,12 @@ class _PemilihTokoState extends ConsumerState<PemilihToko> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(semua ? Icons.space_dashboard_outlined : (user.tipeToko == 'cabang' ? Icons.store_outlined : Icons.storefront),
-              size: 17, color: gelap ? Colors.white : AppColors.accent),
+          Icon(
+              semua
+                  ? Icons.space_dashboard_outlined
+                  : (user.tipeToko == 'cabang' ? Icons.store_outlined : Icons.storefront),
+              size: 17,
+              color: gelap ? Colors.white : AppColors.accent),
           const SizedBox(width: 8),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 220),
@@ -203,7 +208,8 @@ class _LabelTipe extends StatelessWidget {
         borderRadius: BorderRadius.circular(4),
       ),
       child: Text(pusat ? 'Pusat' : 'Cabang',
-          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: pusat ? AppColors.accent : AppColors.textSecondary)),
+          style: TextStyle(
+              fontSize: 11, fontWeight: FontWeight.w700, color: pusat ? AppColors.accent : AppColors.textSecondary)),
     );
   }
 }

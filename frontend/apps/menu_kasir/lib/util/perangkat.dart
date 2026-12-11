@@ -42,7 +42,9 @@ class Perangkat {
     if (lama != null) {
       try {
         final k = KalibrasiLabel.fromJson(jsonDecode(lama) as Map<String, dynamic>);
-        return SetinganLabel([k.salin({'nama': '${_cm(k.lebar)}x${_cm(k.tinggi)}'})], 0);
+        return SetinganLabel([
+          k.salin({'nama': '${_cm(k.lebar)}x${_cm(k.tinggi)}'})
+        ], 0);
       } catch (_) {}
     }
     return const SetinganLabel([KalibrasiLabel.bawaan], 0);
@@ -121,6 +123,7 @@ final jumlahKomputerProvider = FutureProvider<int>((ref) async {
   final d = await ref.read(apiServiceProvider).get('/toko') as Map<String, dynamic>;
   return (d['jumlah_komputer'] as num?)?.toInt() ?? 4;
 });
+
 /// Identitas toko (nama, alamat, telp) untuk header aplikasi Kasir/Penjualan.
 final tokoProvider = FutureProvider<Toko>((ref) async {
   ref.watch(tokoAktifProvider);

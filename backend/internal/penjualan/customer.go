@@ -124,3 +124,50 @@ func (h *Handler) hapusCustomer(c *gin.Context) {
 	}
 	api.OK(c, nil)
 }
+
+// hargaTerakhirCustomer: harga satuan barang yang sama yang pernah dibeli customer ini (maks. 3 terbaru per barang),
+// untuk popup Harga Satuan di layar penjualan. Query ?pm=id1,id2,... (produk_merk_id).
+func (h *Handler) hargaTerakhirCustomer(c *gin.Context) {
+	out := map[string][]gin.H{}
+	var ids []any
+	for _, id := range strings.Split(c.Query("pm"), ",") {
+		if id = strings.TrimSpace(id); id != "" && len(ids) < 200 {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		api.OK(c, out)
+		return
+	}
+	args := append([]any{c.Param("id")}, ids...)
+	rows, err := h.db.QueryContext(c, `
+		SELECT pi.produk_merk_id, pi.harga_satuan, pi.qty, pj.created_at
+		FROM penjualan_item pi
+		JOIN penjualan pj ON pj.id = pi.penjualan_id
+		WHERE pj.customer_id = ? AND pj.deleted_at IS NULL AND pj.status IN ('lunas', 'bon') AND pi.deleted_at IS NULL
+		  AND pi.produk_merk_id IN (?`+strings.Repeat(", ?", len(ids)-1)+`)
+		ORDER BY pj.created_at DESC`, args...)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var pm string
+		var harga int64
+		var qty int
+		var waktu time.Time
+		if err := rows.Scan(&pm, &harga, &qty, &waktu); err != nil {
+			api.Error(c, err)
+			return
+		}
+		if len(out[pm]) < 3 {
+			out[pm] = append(out[pm], gin.H{"harga": harga, "qty": qty, "tanggal": waktu.Format("2006-01-02")})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		api.Error(c, err)
+		return
+	}
+	api.OK(c, out)
+}

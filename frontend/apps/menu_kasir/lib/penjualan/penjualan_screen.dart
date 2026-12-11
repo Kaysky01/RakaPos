@@ -116,6 +116,9 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
 
   /// Uang yang dibayar customer (Cash/Transfer); kembalian langsung terlihat. Kasir tetap yang mengesahkan.
   final _uang = TextEditingController();
+
+  /// DP bon (kosong = bon utuh).
+  final _dp = TextEditingController();
   final _fokusUang = FocusNode();
 
   // Diatur dari Pengaturan Umum > Mode Tampilan (Admin), bukan tombol di layar ini.
@@ -127,6 +130,58 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
   bool _prosesCheckout = false;
   Map<int, String> _errorBaris = {};
   final Map<int, FocusNode> _hargaFocus = {};
+
+  /// Harga yang pernah dibayar customer untuk barang yang sama: kunci "customerId|produkMerkId" →
+  /// (harga satuan, pcs, tanggal), terbaru dulu. Dipakai popup kotak Harga Satuan.
+  final Map<String, List<(int, int, String)>> _hargaLalu = {};
+  final Set<String> _hargaLaluDiminta = {};
+
+  /// Muat harga lalu customer untuk barang di keranjang yang belum pernah dimuat.
+  void _muatHargaLalu(Keranjang k) {
+    final c = k.customer;
+    if (c == null) return;
+    final ids = <String>{
+      for (final b in k.baris)
+        if (_hargaLaluDiminta.add('${c.id}|${b.item.produkMerkId}')) b.item.produkMerkId,
+    };
+    if (ids.isEmpty) return;
+    () async {
+      try {
+        final data = await _api.get('/customer/${c.id}/harga-terakhir', query: {'pm': ids.join(',')});
+        if (!mounted) return;
+        setState(() {
+          (data as Map<String, dynamic>).forEach((pm, list) {
+            _hargaLalu['${c.id}|$pm'] = [
+              for (final e in list as List)
+                (
+                  (e['harga'] as num).toInt(),
+                  (e['qty'] as num).toInt(),
+                  e['tanggal'] as String? ?? '',
+                ),
+            ];
+          });
+        });
+      } catch (_) {
+        // Gagal memuat: coba lagi saat keranjang berubah.
+        for (final id in ids) {
+          _hargaLaluDiminta.remove('${c.id}|$id');
+        }
+      }
+    }();
+  }
+
+  /// Kotak-kotak tiap baris keranjang (uid → urutan kotak), untuk panah atas / bawah pindah baris.
+  final Map<int, List<FocusNode> Function()> _kotakBaris = {};
+
+  /// Panah atas / bawah: ke kotak yang sama di baris sebelumnya / berikutnya (berputar atas ↔ bawah).
+  void _pindahBaris(int uid, int arah, int kolom) {
+    final baris = ref.read(keranjangProvider).sekarang.baris;
+    final i = baris.indexWhere((b) => b.uid == uid);
+    if (i < 0 || baris.length < 2) return;
+    final tujuan = _kotakBaris[baris[(i + arah + baris.length) % baris.length].uid]?.call();
+    if (tujuan != null && kolom < tujuan.length) tujuan[kolom].requestFocus();
+  }
+
   Timer? _tampilanTimer;
 
   /// Permintaan retur yang menunggu ACC kasir: dicek berkala sampai disetujui / ditolak.
@@ -187,7 +242,7 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
       t.cancel();
     }
     HardwareKeyboard.instance.removeHandler(_tangkapScanner);
-    for (final c in [_ket, _bonHari, _uang]) {
+    for (final c in [_ket, _bonHari, _uang, _dp]) {
       c.dispose();
     }
     _fokusUang.dispose();
@@ -245,8 +300,8 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
               'nama': 'Jasa',
               'merk': j.keterangan,
               'barcode': '',
-              'qty': 1,
-              'harga_satuan': j.nominal,
+              'qty': j.qty,
+              'harga_satuan': j.harga,
               'total': j.nominal
             },
         ],
@@ -282,7 +337,8 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
   void _isiDariKeranjang(Keranjang k) {
     _ket.text = k.keterangan;
     _bonHari.text = '${k.bonHari}';
-    _uang.text = k.uang == 0 ? '' : angka(k.uang);
+    _uang.text = k.uang > 0 ? angka(k.uang) : (k.total > 0 ? angka(k.total) : '');
+    _dp.text = k.dp > 0 ? angka(k.dp) : '';
     _errorBaris = {};
   }
 
@@ -325,8 +381,23 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
     return false;
   }
 
-  void _tambahKeKeranjang(ItemJual item) {
-    final pesan = _notifier.tambahItem(item);
+  /// Barang dengan beberapa barcode (beda kode sales / acak): barcode dipilih lewat popup.
+  /// Hasil scan barcode batch langsung memakai barcode itu.
+  Future<void> _tambahKeKeranjang(ItemJual item) async {
+    var jumlah = 1;
+    if (item.barcodeDipilih.isNotEmpty) {
+      item = item.denganBarcode(item.barcodeDipilih);
+    } else if (item.batch.length > 1) {
+      final bc = await pilihBarcodeDialog(context, item, blurModal: _blurModal);
+      if (bc == null || !mounted) return;
+      // Lalu popup jumlah Pcs untuk barcode itu.
+      final sisa = item.batch.firstWhere((b) => b.$1 == bc).$2;
+      final n = await jumlahBarcodeDialog(context, item, bc, sisa);
+      if (n == null || !mounted) return;
+      item = item.denganBarcode([bc]);
+      jumlah = n;
+    }
+    final pesan = _notifier.tambahItem(item, jumlah: jumlah);
     if (pesan != null) tampilkanError(context, pesan);
   }
 
@@ -336,7 +407,7 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
     try {
       final data = await _api.get('/penjualan/barcode/${Uri.encodeComponent(kode)}');
       if (!mounted) return;
-      _tambahKeKeranjang(ItemJual.fromJson(data as Map<String, dynamic>));
+      await _tambahKeKeranjang(ItemJual.fromJson(data as Map<String, dynamic>));
     } on ApiException catch (e) {
       if (!mounted) return;
       if (e.status == 404) {
@@ -352,7 +423,8 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
     final items = await cariItemDialog(context, _api, query: query, blurModal: _blurModal);
     if (!mounted) return;
     for (final item in items) {
-      _tambahKeKeranjang(item);
+      await _tambahKeKeranjang(item);
+      if (!mounted) return;
     }
     _fokusScan();
   }
@@ -372,7 +444,7 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
   Future<void> _hapusSemua() async {
     final k = ref.read(keranjangProvider).sekarang;
     if (k.baris.isEmpty && k.jasa.isEmpty) return;
-    if (await konfirmasiHapus(context, judul: 'Hapus semua barang di keranjang ini?')) {
+    if (await konfirmasiHapus(context, judul: 'Apakah yakin menghapus semua barang di keranjang ini?')) {
       _notifier.hapusSemuaBarang();
       setState(() => _errorBaris = {});
     }
@@ -402,7 +474,8 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
     if (k.metode == Metode.bon) {
       if (k.customer == null) return 'Penjualan bon wajib memilih customer';
       if (k.bonHari < 1) return 'Isi jumlah hari bon';
-    } else if (k.uang > 0 && k.uang < k.total) {
+      if (k.dp > k.total) return 'DP melebihi total';
+    } else if (k.bayar < k.total) {
       return 'Uang pembayaran kurang dari total';
     }
     return null;
@@ -422,6 +495,12 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
     }
 
     final bon = k.metode == Metode.bon;
+    // Bon dengan DP: pilih DP dibayar cash atau transfer.
+    String? metodeDp;
+    if (bon && k.dp > 0) {
+      metodeDp = await _pilihMetodeDp(k.dp);
+      if (metodeDp == null || !mounted) return;
+    }
     final terminal = ref.read(terminalProvider);
     final ok = await konfirmasi(
       context,
@@ -432,7 +511,11 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
         'Customer: ${k.customer?.nama ?? 'Reguler'}',
         'Metode: ${k.metode.label}${bon ? ' ${k.bonHari} hari' : ''}',
         'Total: ${rupiah(k.total)}',
-        if (!bon && k.uang > 0) ...['Pembayaran: ${rupiah(k.uang)}', 'Kembalian: ${rupiah(k.uang - k.total)}'],
+        if (!bon) ...['Pembayaran: ${rupiah(k.bayar)}', 'Kembalian: ${rupiah(k.bayar - k.total)}'],
+        if (bon && k.dp > 0) ...[
+          'DP: ${rupiah(k.dp)} (${metodeDp == 'transfer' ? 'Transfer' : 'Cash'})',
+          'Sisa bon: ${rupiah(k.sisaBon)}',
+        ],
       ].join('\n'),
     );
     if (!ok || !mounted) return _fokusScan();
@@ -447,15 +530,31 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
         'customer_id': k.customer?.id,
         'metode': k.metode.name,
         'bon_hari': bon ? k.bonHari : null,
-        'bayar': bon ? 0 : k.uang,
+        // Bon: DP (uang muka) ikut dikirim, kasir yang mengesahkan; kosong = bon utuh.
+        'bayar': bon ? k.dp : k.bayar,
+        'metode_dp': metodeDp,
         'jasa': k.totalJasa,
-        'jasa_keterangan': k.jasa.isEmpty ? null : k.jasa.map((j) => j.keterangan).join(', '),
+        'jasa_keterangan': k.jasa.isEmpty ? null : k.jasa.map((j) => j.keteranganNota).join(', '),
         'keterangan': k.keterangan.trim().isEmpty ? null : k.keterangan.trim(),
         'items': [
-          for (final b in k.baris) {'produk_merk_id': b.item.produkMerkId, 'qty': b.qty, 'harga_satuan': b.harga},
+          for (final b in k.baris)
+            {
+              'produk_merk_id': b.item.produkMerkId,
+              'qty': b.qty,
+              'harga_satuan': b.harga,
+              if (b.qtyBarcode.isNotEmpty)
+                'barcode_qty': [
+                  for (final e in b.qtyBarcode.entries) {'barcode': e.key, 'qty': e.value},
+                ]
+              else if (b.item.barcodeDipilih.isNotEmpty)
+                'barcode_batch_list': b.item.barcodeDipilih,
+            },
         ],
       }) as Map<String, dynamic>;
       _kunciKirim = null;
+      // Riwayat harga customer dimuat ulang (nota ini masuk riwayat setelah dibayar di kasir).
+      _hargaLaluDiminta.clear();
+      _hargaLalu.clear();
       _tampilanTimer?.cancel();
       await _kirimTampilan(k, 'menunggu', noNota: data['no_nota'] as String?);
       if (!mounted) return;
@@ -500,10 +599,10 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
       ],
       'subtotal': k.subtotal,
       'jasa': k.totalJasa,
-      'jasa_keterangan': k.jasa.isEmpty ? null : k.jasa.map((j) => j.keterangan).join(', '),
+      'jasa_keterangan': k.jasa.isEmpty ? null : k.jasa.map((j) => j.keteranganNota).join(', '),
       'total': k.total,
-      'bayar': k.uang > 0 ? k.uang : k.total,
-      'kembalian': k.uang > k.total ? k.uang - k.total : 0,
+      'bayar': k.bayar,
+      'kembalian': k.bayar > k.total ? k.bayar - k.total : 0,
       'keterangan': k.keterangan.trim().isEmpty ? null : k.keterangan.trim(),
     };
     try {
@@ -592,9 +691,11 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
                       onTap: () => _gantiTab(() => _notifier.pilihTab(i)),
                       onTutup: () async {
                         final t = state.tabs[i];
-                        if (t.baris.isNotEmpty &&
-                            !await konfirmasiHapus(context,
-                                judul: 'Tutup tab Customer ${t.no}?', pesan: 'Isi keranjang akan dibuang.')) {
+                        // Setiap hapus wajib dikonfirmasi, walau keranjangnya kosong.
+                        final nama = t.customer?.nama ?? (t.no == 1 ? 'Customer' : 'Customer ${t.no}');
+                        if (!await konfirmasiHapus(context,
+                            judul: 'Apakah yakin menghapus tab $nama?',
+                            pesan: t.baris.isEmpty && t.jasa.isEmpty ? null : 'Isi keranjang akan dibuang.')) {
                           return;
                         }
                         _gantiTab(() => _notifier.tutupTab(i));
@@ -638,6 +739,7 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
 
   Widget _tabelKeranjang(Keranjang k) {
     _buangFocusLama(k);
+    _muatHargaLalu(k);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -658,10 +760,16 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
                     if (i >= k.baris.length) {
                       final j = i - k.baris.length;
                       return _BarisJasa(
+                        key: ValueKey('jasa-$j-${k.jasa[j].keterangan}'),
                         nomor: i + 1,
                         jasa: k.jasa[j],
-                        onHapus: () {
-                          _notifier.hapusJasa(j);
+                        onQty: (q) => _notifier.ubahJasa(j, qty: q),
+                        onHarga: (h) => _notifier.ubahJasa(j, harga: h),
+                        onHapus: () async {
+                          if (await konfirmasiHapus(context,
+                              judul: 'Apakah yakin menghapus jasa ini?', pesan: k.jasa[j].keterangan)) {
+                            _notifier.hapusJasa(j);
+                          }
                           _fokusScan();
                         },
                       );
@@ -670,6 +778,9 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
                     return _BarisKeranjangWidget(
                       key: ValueKey(b.uid),
                       nomor: i + 1,
+                      hargaLalu: k.customer == null
+                          ? const []
+                          : _hargaLalu['${k.customer!.id}|${b.item.produkMerkId}'] ?? const [],
                       baris: b,
                       blurModal: _blurModal,
                       kunciPcs: _kunciPcs,
@@ -684,8 +795,13 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
                       },
                       hargaFocus: _fokusHarga(b.uid),
                       onHargaSelesai: () => _setelahHarga(k, i),
-                      onHapus: () {
-                        _notifier.hapusBaris(b.uid);
+                      daftarKotak: (urutan) => urutan == null ? _kotakBaris.remove(b.uid) : _kotakBaris[b.uid] = urutan,
+                      onPindahBaris: (arah, kolom) => _pindahBaris(b.uid, arah, kolom),
+                      onHapus: () async {
+                        if (await konfirmasiHapus(context,
+                            judul: 'Apakah yakin menghapus barang ini?', pesan: '${b.item.nama} ${b.item.merk}')) {
+                          _notifier.hapusBaris(b.uid);
+                        }
                         _fokusScan();
                       },
                     );
@@ -799,35 +915,6 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
     );
   }
 
-  Widget _infoCustomer(Customer? c) {
-    final redup = TextStyle(fontSize: 13, color: _teksAbu);
-    if (c == null) return Text('Customer Reguler  ·  pilih customer untuk Bon', style: redup);
-    final telp = (c.telp ?? '').trim();
-    Widget chip(IconData ikon, String teks, {bool tebal = false}) => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(ikon, size: 15, color: _teksAbu),
-            const SizedBox(width: 4),
-            Text(teks,
-                style:
-                    TextStyle(fontSize: 13.5, color: _teksTua, fontWeight: tebal ? FontWeight.w700 : FontWeight.w500)),
-          ],
-        );
-    final ikonKategori = switch (c.kategori) {
-      'bengkel' => Icons.build_outlined,
-      'toko' => Icons.storefront_outlined,
-      _ => Icons.person_outline,
-    };
-    return Wrap(
-      spacing: 16,
-      runSpacing: 2,
-      children: [
-        chip(Icons.phone_outlined, telp.isEmpty ? 'No HP belum diisi' : telp),
-        chip(ikonKategori, labelKategoriCustomer(c.kategori), tebal: true),
-      ],
-    );
-  }
-
   Widget _kotakMetode(Keranjang k) {
     Widget pilihan(Metode m) {
       final dipilih = k.metode == m;
@@ -907,45 +994,72 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
                     child: Text('Bon wajib memilih customer',
                         style: TextStyle(fontSize: 12.5, color: _merah, fontWeight: FontWeight.w600)),
                   ),
-                // No HP & kategori customer (Umum / Bengkel / Toko) tepat di atas bar customer.
-                _infoCustomer(k.customer),
-                // Customer nota: klik / + untuk memilih, − untuk kembali ke Reguler.
+                // Customer nota: gradasi biru → toska, nama customer di kiri, kategori (pil) di kanan.
+                // Klik untuk memilih customer; tombol "Umum" di popup = kembali tanpa customer.
                 Material(
-                  color: _teal,
-                  borderRadius: BorderRadius.circular(8),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: _pilihCustomer,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 4, 5, 4),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.person, size: 18, color: Colors.white),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              k.customer == null
-                                  ? 'Customer'
-                                  : '${k.customer!.nama}${k.customer!.noMember.isEmpty ? '' : '  ·  ${k.customer!.noMember}'}',
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15),
+                  color: Colors.transparent,
+                  child: Ink(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(6),
+                      gradient: const LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        stops: [0, 0.45, 0.75, 1],
+                        colors: [Color(0xFF1D4F7C), Color(0xFF2A6F8F), Color(0xFF6CC7B5), Color(0xFFA8E6D4)],
+                      ),
+                    ),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(6),
+                      onTap: _pilihCustomer,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+                        child: Row(
+                          children: [
+                            const Text('Customer',
+                                style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 15)),
+                            const SizedBox(width: 12),
+                            // Kategori · nama · no telp dalam satu kotak terang di pojok kanan.
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: _tealTerang,
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: _teal.withValues(alpha: 0.35)),
+                                  ),
+                                  child: Text.rich(
+                                    TextSpan(children: [
+                                      TextSpan(
+                                          text: labelKategoriCustomer(k.customer?.kategori),
+                                          style: const TextStyle(color: _teal, fontWeight: FontWeight.w700)),
+                                      if (k.customer != null) ...[
+                                        const TextSpan(text: '  ·  ', style: TextStyle(color: _abuTombol)),
+                                        TextSpan(
+                                            text: k.customer!.nama,
+                                            style:
+                                                const TextStyle(color: Color(0xFF0F172A), fontWeight: FontWeight.w700)),
+                                      ],
+                                      if ((k.customer?.telp ?? '').trim().isNotEmpty) ...[
+                                        const TextSpan(text: '  ·  ', style: TextStyle(color: _abuTombol)),
+                                        TextSpan(
+                                            text: k.customer!.telp!.trim(),
+                                            style: const TextStyle(
+                                                color: Color(0xFF0F172A),
+                                                fontWeight: FontWeight.w500,
+                                                fontFeatures: [FontFeature.tabularFigures()])),
+                                      ],
+                                    ]),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 14),
+                                  ),
+                                ),
+                              ),
                             ),
-                          ),
-                          _KotakKecil(
-                            ikon: Icons.remove,
-                            latar: const Color(0xFF134E4A),
-                            tooltip: 'Kembali ke Reguler',
-                            onTap: k.customer == null
-                                ? null
-                                : () {
-                                    _notifier.setCustomer(null);
-                                    _fokusScan();
-                                  },
-                          ),
-                          const SizedBox(width: 6),
-                          _KotakKecil(
-                              ikon: Icons.add, latar: _hijauCheckout, tooltip: 'Pilih customer', onTap: _pilihCustomer),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -957,6 +1071,39 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
       ],
     );
   }
+
+  /// Popup cara bayar DP bon: Cash / Transfer. null = batal.
+  Future<String?> _pilihMetodeDp(int dp) => showDialog<String>(
+        context: context,
+        builder: (c) => SimpleDialog(
+          title: Text('DP ${rupiah(dp)} dibayar dengan?',
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+          contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          children: [
+            Row(
+              children: [
+                for (final (m, label, ikon) in const [
+                  ('cash', 'Cash', Icons.payments_outlined),
+                  ('transfer', 'Transfer', Icons.account_balance_outlined),
+                ]) ...[
+                  if (m == 'transfer') const SizedBox(width: 12),
+                  SizedBox(
+                    width: 170,
+                    height: 64,
+                    child: FilledButton.icon(
+                      autofocus: m == 'cash',
+                      style: FilledButton.styleFrom(backgroundColor: m == 'cash' ? _hijauCheckout : _teal),
+                      onPressed: () => Navigator.pop(c, m),
+                      icon: Icon(ikon),
+                      label: Text(label, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
+      );
 
   Future<void> _bayarBon() async {
     if (await dialogBayarBon(context) && mounted) tampilkanInfo(context, 'Pembayaran bon dicatat');
@@ -994,7 +1141,14 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
 
   Widget _ringkasan(Keranjang k) {
     final bon = k.metode == Metode.bon;
-    final kembalian = k.uang - k.total;
+    final kembalian = k.bayar - k.total;
+    // Kolom Uang bawaan mengikuti total (selama belum diisi sendiri); diperbarui di luar build.
+    final isiUang = k.uang > 0 ? angka(k.uang) : (k.total > 0 ? angka(k.total) : '');
+    if (!_fokusUang.hasFocus && _uang.text != isiUang) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_fokusUang.hasFocus) _uang.text = isiUang;
+      });
+    }
     final label = TextStyle(fontSize: 15, color: _teksTua);
     final mono = TextStyle(fontFamily: _mono, fontSize: 15.5, fontWeight: FontWeight.w700, color: _teksTua);
     return _kartu(
@@ -1016,13 +1170,41 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
             Text('Termasuk jasa ${rupiah(k.totalJasa)}',
                 textAlign: TextAlign.right, style: TextStyle(fontSize: 12, color: _teksAbu)),
           Divider(height: 10, color: _garis),
-          if (bon)
+          if (bon) ...[
+            // DP opsional: kosong = bon utuh, diisi = bon sebesar sisanya.
+            Row(
+              children: [
+                Text('DP', style: label),
+                const Spacer(),
+                SizedBox(
+                  width: 170,
+                  height: 32,
+                  child: TextField(
+                    controller: _dp,
+                    textAlign: TextAlign.right,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly, RibuanFormatter()],
+                    style: mono,
+                    decoration: const InputDecoration(
+                        prefixText: 'Rp ',
+                        hintText: '0',
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8)),
+                    onChanged: (s) => _notifier.setDp(parseRupiah(s)),
+                    onSubmitted: (_) => _kirim(),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
             Row(children: [
-              Text('Bon ${k.bonHari} hari', style: label),
+              Text('Sisa bon ${k.bonHari} hari',
+                  style:
+                      TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: k.sisaBon < 0 ? _merah : _tealTeks)),
               const Spacer(),
-              Text(rupiah(k.total), style: mono),
-            ])
-          else ...[
+              Text(k.sisaBon < 0 ? 'DP lebih ${rupiah(-k.sisaBon)}' : rupiah(k.sisaBon),
+                  style: mono.copyWith(color: k.sisaBon < 0 ? _merah : _tealTeks)),
+            ]),
+          ] else ...[
             Row(
               children: [
                 Text(k.metode == Metode.transfer ? 'Transfer' : 'Uang', style: label),
@@ -1041,7 +1223,11 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
                         hintText: '0',
                         isDense: true,
                         contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 8)),
-                    onChanged: (s) => _notifier.setUang(parseRupiah(s)),
+                    // Sama dengan total (atau dikosongkan) = kembali mengikuti total.
+                    onChanged: (s) {
+                      final v = parseRupiah(s);
+                      _notifier.setUang(v == ref.read(keranjangProvider).sekarang.total ? 0 : v);
+                    },
                     onSubmitted: (_) => _kirim(),
                   ),
                 ),
@@ -1050,14 +1236,12 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
             const SizedBox(height: 4),
             Row(
               children: [
-                Text(kembalian < 0 && k.uang > 0 ? 'Kurang' : 'Kembalian',
+                Text(kembalian < 0 ? 'Kurang' : 'Kembalian',
                     style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: kembalian < 0 && k.uang > 0 ? _merah : _tealTeks)),
+                        fontSize: 15, fontWeight: FontWeight.w700, color: kembalian < 0 ? _merah : _tealTeks)),
                 const Spacer(),
-                Text(k.uang > 0 ? rupiah(kembalian.abs()) : '-',
-                    style: mono.copyWith(color: kembalian < 0 && k.uang > 0 ? _merah : _tealTeks)),
+                Text(k.total > 0 ? rupiah(kembalian.abs()) : '-',
+                    style: mono.copyWith(color: kembalian < 0 ? _merah : _tealTeks)),
               ],
             ),
           ],
@@ -1269,10 +1453,21 @@ class _BarisKeranjangWidget extends StatefulWidget {
   final ValueChanged<int> onQty;
   final ValueChanged<int> onHarga;
   final FocusNode hargaFocus;
+
+  /// Harga yang pernah dibayar customer ini untuk barang yang sama (harga, pcs, tanggal), terbaru dulu.
+  final List<(int, int, String)> hargaLalu;
   final VoidCallback onHargaSelesai;
   final VoidCallback onHapus;
 
+  /// Mendaftarkan urutan kotak baris ini ke layar (null = baris dibuang).
+  final void Function(List<FocusNode> Function()? urutan) daftarKotak;
+
+  /// Panah atas (-1) / bawah (+1) di kotak ke-kolom.
+  final void Function(int arah, int kolom) onPindahBaris;
+
   const _BarisKeranjangWidget({
+    required this.daftarKotak,
+    required this.onPindahBaris,
     super.key,
     required this.nomor,
     required this.baris,
@@ -1282,6 +1477,7 @@ class _BarisKeranjangWidget extends StatefulWidget {
     required this.onQty,
     required this.onHarga,
     required this.hargaFocus,
+    this.hargaLalu = const [],
     required this.onHargaSelesai,
     required this.onHapus,
   });
@@ -1293,13 +1489,229 @@ class _BarisKeranjangWidget extends StatefulWidget {
 class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
   late final _qty = TextEditingController(text: '${widget.baris.qty}');
   late final _harga = TextEditingController(text: widget.baris.harga == 0 ? '' : angka(widget.baris.harga));
+  late final _total = TextEditingController(text: widget.baris.total == 0 ? '' : angka(widget.baris.total));
   final _qtyFocus = FocusNode();
+  final _totalFocus = FocusNode();
+  final _namaFocus = FocusNode();
+  final _modalFocus = FocusNode();
+  final _pasaranFocus = FocusNode();
+  final _hapusFocus = FocusNode();
+
+  /// Urutan kotak untuk panah kiri / kanan (berputar: ujung kiri ↔ ujung kanan). Pcs dilewati kalau dikunci.
+  List<FocusNode> get _urutanFokus => [
+        _namaFocus,
+        _modalFocus,
+        _pasaranFocus,
+        // Pcs dikunci tetap bisa dituju panah (hanya tidak bisa diketik).
+        _qtyFocus,
+        widget.hargaFocus,
+        _totalFocus,
+        _hapusFocus,
+      ];
+
+  KeyEventResult _panah(FocusNode node, KeyEvent e) {
+    if (e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
+    final urutan = _urutanFokus;
+    final i = urutan.indexOf(node);
+    if (i < 0) return KeyEventResult.ignored;
+    if (e.logicalKey == LogicalKeyboardKey.arrowUp || e.logicalKey == LogicalKeyboardKey.arrowDown) {
+      widget.onPindahBaris(e.logicalKey == LogicalKeyboardKey.arrowUp ? -1 : 1, i);
+      return KeyEventResult.handled;
+    }
+    final kiri = e.logicalKey == LogicalKeyboardKey.arrowLeft;
+    if (!kiri && e.logicalKey != LogicalKeyboardKey.arrowRight) return KeyEventResult.ignored;
+    urutan[(i + (kiri ? -1 : 1) + urutan.length) % urutan.length].requestFocus();
+    return KeyEventResult.handled;
+  }
+
+  /// Kotak yang bukan isian (nama / modal / pasaran) tetap bisa dituju panah; diberi garis saat terpilih.
+  /// Enter = onEnter (mis. buka detail barang).
+  /// Saat terpilih, popup info muncul di bawah kotak.
+  Widget _kotakFokus(FocusNode f, Widget child, {VoidCallback? onEnter, required Widget popup}) => _KotakFokus(
+        focusNode: f,
+        popup: popup,
+        onKeyEvent: (n, e) {
+          if (onEnter != null &&
+              e is KeyDownEvent &&
+              (e.logicalKey == LogicalKeyboardKey.enter || e.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+            onEnter();
+            return KeyEventResult.handled;
+          }
+          return _panah(n, e);
+        },
+        child: child,
+      );
+
+  /// rapat = label tanpa lebar tetap (popup harga pasaran).
+  Widget _barisInfo(String label, String nilai, {bool tebal = false, bool rapat = false}) => Padding(
+        padding: EdgeInsets.symmetric(vertical: rapat ? 2 : 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (rapat) ...[
+              Text(label, style: TextStyle(fontSize: 14, color: _teksAbu)),
+              const SizedBox(width: 10),
+            ] else
+              SizedBox(width: 110, child: Text(label, style: TextStyle(fontSize: 14, color: _teksAbu))),
+            Text(nilai,
+                style: TextStyle(fontSize: 14, fontWeight: tebal ? FontWeight.w700 : FontWeight.w600, color: _teksTua)),
+          ],
+        ),
+      );
+
+  /// Popup nama produk: merk, mobil, barcode, rak.
+  Widget _popupNama(ItemJual it) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _barisInfo('Merk', it.merk),
+          // Popup: nama mobil asli lengkap + tahun penuh (baris keranjang tetap singkatan).
+          _barisInfo('Mobil', it.mobilLengkap.isNotEmpty ? it.mobilLengkap : (it.mobil.isEmpty ? '-' : it.mobil)),
+          _barisInfo('Barcode', it.barcodeGabung),
+          _barisInfo('Rak', (it.rak ?? '').isEmpty ? '-' : it.rak!),
+        ],
+      );
+
+  /// Popup modal: angka modal asli (tetap tertutup kalau modal disembunyikan).
+  Widget _popupModal(ItemJual it) => ModalTertutup(
+        tutup: widget.blurModal,
+        // Beberapa barcode dipilih: per barcode "kode  modal · tanggal"; satu barcode: harga modal · tanggal.
+        child: it.modalPerBarcode.isNotEmpty
+            // Tabel supaya kolom kode, modal, tanggal sejajar.
+            ? Table(
+                defaultColumnWidth: const IntrinsicColumnWidth(),
+                defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+                children: [
+                  for (final (bc, modal, tgl) in it.modalPerBarcode)
+                    TableRow(children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(0, 2, 12, 2),
+                        child: Text(bc, style: TextStyle(fontFamily: _mono, fontSize: 13.5, color: _teksAbu)),
+                      ),
+                      Text(modal == null ? '-' : rupiah(modal),
+                          textAlign: TextAlign.right,
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _teksTua)),
+                      Text('  ·  ${tanggal(tgl)}', style: TextStyle(fontSize: 14, color: _teksAbu)),
+                    ]),
+                ],
+              )
+            : Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(it.modalAngka == null ? '-' : rupiah(it.modalAngka!),
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _teksTua)),
+                    Text('  ·  ${tanggal(it.modalTanggal)}', style: TextStyle(fontSize: 14, color: _teksAbu)),
+                  ],
+                ),
+              ),
+      );
+
+  /// Popup Pcs: berapa Pcs dari tiap barcode (4 kode belakang).
+  Widget _popupPcs(BarisKeranjang b) => Table(
+        defaultColumnWidth: const IntrinsicColumnWidth(),
+        children: [
+          for (final e in b.qtyBarcode.entries)
+            TableRow(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(0, 2, 12, 2),
+                child: Text(e.key.length > 4 ? e.key.substring(e.key.length - 4) : e.key,
+                    style: TextStyle(fontFamily: _mono, fontSize: 13.5, color: _teksAbu)),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Text('${e.value} pcs',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _teksTua)),
+              ),
+            ]),
+        ],
+      );
+
+  /// Popup Harga Satuan: harga yang pernah dibayar customer ini untuk barang yang sama + tanggalnya.
+  Widget _popupHargaLalu() => Table(
+        defaultColumnWidth: const IntrinsicColumnWidth(),
+        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+        children: [
+          for (final (harga, _, tgl) in widget.hargaLalu)
+            TableRow(children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Text(rupiah(harga),
+                    textAlign: TextAlign.right,
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _teksTua)),
+              ),
+              Text('  ·  ${tanggal(tgl)}', style: TextStyle(fontSize: 14, color: _teksAbu)),
+            ]),
+        ],
+      );
+
+  /// Popup harga pasaran: kiri harga pasaran per mobil, kanan harga pasaran lainnya.
+  Widget _popupPasaran(ItemJual it) {
+    Widget kolom(List<(String, int)> isi) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [for (final h in isi) _barisInfo(h.$1, rupiah(h.$2), tebal: true, rapat: true)],
+        );
+    // Kolom yang kosong (tidak ada harga per mobil / harga lainnya) tidak ditampilkan sama sekali.
+    final bagian = [
+      if (it.hargaMobil.isNotEmpty) kolom(it.hargaMobil),
+      if (it.hargaTambahan.isNotEmpty) kolom(it.hargaTambahan),
+    ];
+    final umum = _barisInfo('Umum', rupiah(it.hargaPasaran), tebal: true, rapat: true);
+    if (bagian.isEmpty) return umum;
+    // Ada harga per mobil: harga pasaran umum pindah ke popup (di bawah, rata tengah); angkanya tidak tampil di kotak.
+    // IntrinsicWidth: garis pemisah selebar isi popup saja.
+    return IntrinsicWidth(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (i, b) in bagian.indexed) ...[
+                  if (i > 0) Container(width: 1, margin: const EdgeInsets.symmetric(horizontal: 10), color: _garis),
+                  b,
+                ],
+              ],
+            ),
+          ),
+          if (it.hargaMobil.isNotEmpty) ...[Divider(height: 8, color: _garis), umum],
+        ],
+      ),
+    );
+  }
 
   @override
   void initState() {
     super.initState();
     widget.hargaFocus.addListener(_pilihSemuaHarga);
     _qtyFocus.addListener(_qtyFokusBerubah);
+    _totalFocus.addListener(_totalFokusBerubah);
+    for (final f in [_qtyFocus, _totalFocus, _hapusFocus, widget.hargaFocus]) {
+      f.onKeyEvent = _panah;
+    }
+    widget.daftarKotak(() => _urutanFokus);
+  }
+
+  /// Total Harga diketik: harga satuan = total ÷ pcs (dibulatkan; total menyesuaikan pcs × harga).
+  void _simpanTotal() {
+    final t = parseRupiah(_total.text);
+    if (t == widget.baris.total || widget.baris.qty <= 0) return;
+    final h = (t / widget.baris.qty).round();
+    _harga.text = h == 0 ? '' : angka(h);
+    if (h != widget.baris.harga) widget.onHarga(h);
+  }
+
+  void _totalFokusBerubah() {
+    if (_totalFocus.hasFocus) {
+      _total.selection = TextSelection(baseOffset: 0, extentOffset: _total.text.length);
+    } else {
+      _simpanTotal();
+    }
   }
 
   // Total baris & grand total baru dihitung saat Enter atau saat kolom ditinggalkan.
@@ -1330,21 +1742,34 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
     super.didUpdateWidget(old);
     if (old.hargaFocus != widget.hargaFocus) {
       old.hargaFocus.removeListener(_pilihSemuaHarga);
+      old.hargaFocus.onKeyEvent = null;
       widget.hargaFocus.addListener(_pilihSemuaHarga);
+      widget.hargaFocus.onKeyEvent = _panah;
     }
     // Jangan timpa isian yang sedang diketik (belum di-Enter).
     if (!_qtyFocus.hasFocus && (int.tryParse(_qty.text) ?? 0) != widget.baris.qty) _qty.text = '${widget.baris.qty}';
     if (!widget.hargaFocus.hasFocus && parseRupiah(_harga.text) != widget.baris.harga) {
       _harga.text = widget.baris.harga == 0 ? '' : angka(widget.baris.harga);
     }
+    if (!_totalFocus.hasFocus && parseRupiah(_total.text) != widget.baris.total) {
+      _total.text = widget.baris.total == 0 ? '' : angka(widget.baris.total);
+    }
   }
 
   @override
   void dispose() {
     widget.hargaFocus.removeListener(_pilihSemuaHarga);
+    widget.hargaFocus.onKeyEvent = null;
+    widget.daftarKotak(null);
     _qtyFocus.dispose();
+    _totalFocus.dispose();
+    _namaFocus.dispose();
+    _modalFocus.dispose();
+    _pasaranFocus.dispose();
+    _hapusFocus.dispose();
     _qty.dispose();
     _harga.dispose();
+    _total.dispose();
     super.dispose();
   }
 
@@ -1387,59 +1812,75 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
           ),
           sel(
             _flexNama,
-            InkWell(
-              onTap: () => detailItemDialog(context, it, blurModal: widget.blurModal),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text.rich(
-                    TextSpan(children: [
-                      TextSpan(
-                          text: it.nama, style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _teksTua)),
-                      TextSpan(
-                          text: ' | ', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _teksTua)),
-                      TextSpan(
-                          text: it.barcode,
-                          style: TextStyle(
-                              fontFamily: _mono, fontSize: 16, fontWeight: FontWeight.w600, color: _p.teksKode)),
-                    ]),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${it.merk} | ${it.mobil}',
-                    style: TextStyle(fontSize: 15, color: _teksAbu),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  if (it.hargaMobil.isNotEmpty)
-                    Text(
-                      'Harga per mobil: ${it.hargaMobil.map((h) => '${h.$1} ${angka(h.$2)}').join('  ·  ')}',
-                      style: const TextStyle(fontSize: 14, color: AppColors.accent, fontWeight: FontWeight.w700),
+            _kotakFokus(
+              _namaFocus,
+              popup: _popupNama(it),
+              // Enter di kotak mana pun pada baris = lompat ke Harga Satuan (detail barang tetap lewat klik).
+              onEnter: widget.hargaFocus.requestFocus,
+              InkWell(
+                onTap: () => detailItemDialog(context, it, blurModal: widget.blurModal),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text.rich(
+                      TextSpan(children: [
+                        TextSpan(
+                            text: it.nama,
+                            style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _teksTua)),
+                        TextSpan(
+                            text: ' | ', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _teksTua)),
+                        TextSpan(
+                            text: it.barcodeGabung,
+                            style: TextStyle(
+                                fontFamily: _mono, fontSize: 16, fontWeight: FontWeight.w600, color: _p.teksKode)),
+                      ]),
                       overflow: TextOverflow.ellipsis,
                     ),
-                  if (adaError)
-                    Text(widget.error!,
-                        style: const TextStyle(fontSize: 14, color: _merah, fontWeight: FontWeight.w700)),
-                ],
+                    const SizedBox(height: 2),
+                    Text(
+                      '${it.merk} | ${it.mobil}',
+                      style: TextStyle(fontSize: 15, color: _teksAbu),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (adaError)
+                      Text(widget.error!,
+                          style: const TextStyle(fontSize: 14, color: _merah, fontWeight: FontWeight.w700)),
+                  ],
+                ),
               ),
             ),
           ),
           sel(
             _flexModal,
-            ModalTertutup(tutup: widget.blurModal, child: modal),
+            _kotakFokus(_modalFocus, ModalTertutup(tutup: widget.blurModal, child: modal),
+                popup: _popupModal(it), onEnter: widget.hargaFocus.requestFocus),
           ),
           sel(
             _flexPasaran,
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(angka(it.hargaPasaran),
-                    style: TextStyle(fontFamily: _mono, fontSize: 16, fontWeight: FontWeight.w700, color: _teksTua)),
-                const SizedBox(height: 2),
-                Text(tanggal(it.hargaPasaranTanggal), style: TextStyle(fontSize: 13, color: _teksAbu)),
-              ],
+            _kotakFokus(
+              _pasaranFocus,
+              popup: _popupPasaran(it),
+              onEnter: widget.hargaFocus.requestFocus,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                // Ada harga per mobil: angka harga pasaran umum selalu disembunyikan (ukuran tetap, ada di popup);
+                // tanggal tetap tampil.
+                children: [
+                  Visibility(
+                    visible: it.hargaMobil.isEmpty,
+                    maintainSize: true,
+                    maintainAnimation: true,
+                    maintainState: true,
+                    child: Text(angka(it.hargaPasaran),
+                        style:
+                            TextStyle(fontFamily: _mono, fontSize: 16, fontWeight: FontWeight.w700, color: _teksTua)),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(tanggal(it.hargaPasaranTanggal), style: TextStyle(fontSize: 13, color: _teksAbu)),
+                ],
+              ),
             ),
           ),
           sel(
@@ -1447,36 +1888,38 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
             Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                SizedBox(
-                  width: 64,
-                  child: TextField(
-                    controller: _qty,
-                    focusNode: _qtyFocus,
-                    // Pcs dikunci (Setting Penjualan): tidak bisa diketik, tambah jumlah dengan scan barcode lagi.
-                    readOnly: widget.kunciPcs,
-                    canRequestFocus: !widget.kunciPcs,
-                    textAlign: TextAlign.center,
-                    style: _angkaBaris.copyWith(color: lebihStok ? _merah : _teksTua, fontSize: 16),
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(5)],
-                    onSubmitted: (_) {
-                      _simpanQty();
-                      widget.hargaFocus.requestFocus();
-                    },
-                    decoration: InputDecoration(
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
-                      filled: true,
-                      fillColor: widget.kunciPcs ? _p.latar : _p.isian,
-                      enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(4), borderSide: BorderSide(color: _p.garisIsian)),
+                // Beberapa barcode: popup Pcs per barcode saat kotak Pcs dipilih.
+                _KotakFokus(
+                  focusNode: _qtyFocus,
+                  onKeyEvent: _panah,
+                  bungkusFocus: false,
+                  popup: b.qtyBarcode.length > 1 ? _popupPcs(b) : null,
+                  child: SizedBox(
+                    width: 64,
+                    child: TextField(
+                      controller: _qty,
+                      focusNode: _qtyFocus,
+                      // Pcs dikunci (Setting Penjualan): tidak bisa diketik, tambah jumlah dengan scan barcode lagi.
+                      readOnly: widget.kunciPcs,
+                      textAlign: TextAlign.center,
+                      style: _angkaBaris.copyWith(color: lebihStok ? _merah : _teksTua, fontSize: 16),
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(5)],
+                      onSubmitted: (_) {
+                        _simpanQty();
+                        widget.hargaFocus.requestFocus();
+                      },
+                      decoration: InputDecoration(
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
+                        filled: true,
+                        fillColor: widget.kunciPcs ? _p.latar : _p.isian,
+                        enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(4), borderSide: BorderSide(color: _p.garisIsian)),
+                      ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  'stok ${it.stok}',
-                  style: TextStyle(fontSize: 12.5, color: lebihStok ? _merah : _teksAbu),
-                ),
+                // Tulisan stok di bawah Pcs dihapus; stok tetap ada di popup nama produk, angka Pcs merah kalau lebih.
               ],
             ),
             align: Alignment.center,
@@ -1488,24 +1931,46 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
                 Text('Rp', style: TextStyle(fontSize: 15, color: _teksAbu)),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: TextField(
-                    controller: _harga,
+                  // Customer pernah beli barang yang sama: popup harga lalu + tanggal saat kotak dipilih.
+                  child: _KotakFokus(
                     focusNode: widget.hargaFocus,
-                    style: TextStyle(fontFamily: _mono, fontSize: 16, fontWeight: FontWeight.w700, color: _teksTua),
-                    inputFormatters: [RibuanFormatter()],
-                    onSubmitted: (_) {
-                      _simpanHarga();
-                      widget.onHargaSelesai();
-                    },
-                    decoration: InputDecoration(
-                      hintText: '0',
-                      isDense: true,
-                      filled: true,
-                      fillColor: _p.isian,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(4),
-                        borderSide: BorderSide(color: b.harga <= 0 && adaError ? _merah : _p.garisIsian),
+                    onKeyEvent: _panah,
+                    bungkusFocus: false,
+                    popup: widget.hargaLalu.isEmpty ? null : _popupHargaLalu(),
+                    child: TextField(
+                      controller: _harga,
+                      focusNode: widget.hargaFocus,
+                      style: TextStyle(fontFamily: _mono, fontSize: 16, fontWeight: FontWeight.w700, color: _teksTua),
+                      inputFormatters: [RibuanFormatter()],
+                      // Enter: harga sudah diisi → lompat ke Harga Satuan baris di bawahnya;
+                      // masih kosong / 0 → tetap di sini.
+                      onSubmitted: (_) {
+                        _simpanHarga();
+                        if (parseRupiah(_harga.text) <= 0) {
+                          widget.hargaFocus.requestFocus();
+                          return;
+                        }
+                        widget.onHargaSelesai();
+                      },
+                      decoration: InputDecoration(
+                        hintText: '0',
+                        isDense: true,
+                        filled: true,
+                        fillColor: _p.isian,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                        // Garis merah = customer ini pernah membeli barang yang sama (lihat popup harga lalu).
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(4),
+                          borderSide: widget.hargaLalu.isNotEmpty
+                              ? const BorderSide(color: _merah, width: 1.5)
+                              : BorderSide(color: b.harga <= 0 && adaError ? _merah : _p.garisIsian),
+                        ),
+                        focusedBorder: widget.hargaLalu.isEmpty
+                            ? null
+                            : OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(4),
+                                borderSide: const BorderSide(color: _merah, width: 2),
+                              ),
                       ),
                     ),
                   ),
@@ -1515,13 +1980,43 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
           ),
           sel(
             _flexTotal,
-            Text(rupiah(b.total),
-                style: TextStyle(fontFamily: _mono, fontSize: 16.5, fontWeight: FontWeight.w700, color: _teksTua)),
+            // Total Harga bisa diketik: harga satuan dihitung ulang (total ÷ pcs).
+            Row(
+              children: [
+                Text('Rp', style: TextStyle(fontSize: 15, color: _teksAbu)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: _total,
+                    focusNode: _totalFocus,
+                    style: TextStyle(fontFamily: _mono, fontSize: 16, fontWeight: FontWeight.w700, color: _teksTua),
+                    inputFormatters: [RibuanFormatter()],
+                    // Enter di Total = kembali ke Harga Satuan baris ini.
+                    onSubmitted: (_) {
+                      _simpanTotal();
+                      widget.hargaFocus.requestFocus();
+                    },
+                    decoration: InputDecoration(
+                      hintText: '0',
+                      isDense: true,
+                      filled: true,
+                      fillColor: _p.isian,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(4),
+                        borderSide: BorderSide(color: _p.garisIsian),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
           SizedBox(
             width: _lebarAksi,
             child: IconButton(
               tooltip: 'Hapus baris',
+              focusNode: _hapusFocus,
               onPressed: widget.onHapus,
               icon: const Icon(Icons.delete_outline, size: 20, color: AppColors.textMuted),
             ),
@@ -1532,15 +2027,136 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
   }
 }
 
-class _BarisJasa extends StatelessWidget {
+class _BarisJasa extends StatefulWidget {
   final int nomor;
   final Jasa jasa;
+  final ValueChanged<int> onQty;
+  final ValueChanged<int> onHarga;
   final VoidCallback onHapus;
 
-  const _BarisJasa({required this.nomor, required this.jasa, required this.onHapus});
+  const _BarisJasa(
+      {super.key,
+      required this.nomor,
+      required this.jasa,
+      required this.onQty,
+      required this.onHarga,
+      required this.onHapus});
+
+  @override
+  State<_BarisJasa> createState() => _BarisJasaState();
+}
+
+/// Baris jasa di keranjang: Pcs, Harga Satuan, dan Total bisa diedit langsung (seperti baris barang).
+class _BarisJasaState extends State<_BarisJasa> {
+  late final _qty = TextEditingController(text: '${widget.jasa.qty}');
+  late final _harga = TextEditingController(text: _teks(widget.jasa.harga));
+  late final _total = TextEditingController(text: _teks(widget.jasa.nominal));
+  final _qtyFocus = FocusNode();
+  final _hargaFocus = FocusNode();
+  final _totalFocus = FocusNode();
+
+  static String _teks(int n) => n == 0 ? '' : angka(n);
+
+  @override
+  void initState() {
+    super.initState();
+    void pasang(FocusNode f, TextEditingController c, VoidCallback simpan) => f.addListener(() {
+          if (f.hasFocus) {
+            c.selection = TextSelection(baseOffset: 0, extentOffset: c.text.length);
+          } else {
+            simpan();
+          }
+        });
+    pasang(_qtyFocus, _qty, _simpanQty);
+    pasang(_hargaFocus, _harga, _simpanHarga);
+    pasang(_totalFocus, _total, _simpanTotal);
+  }
+
+  @override
+  void didUpdateWidget(_BarisJasa old) {
+    super.didUpdateWidget(old);
+    final j = widget.jasa;
+    if (!_qtyFocus.hasFocus) _qty.text = '${j.qty}';
+    if (!_hargaFocus.hasFocus) _harga.text = _teks(j.harga);
+    if (!_totalFocus.hasFocus) _total.text = _teks(j.nominal);
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_qty, _harga, _total]) {
+      c.dispose();
+    }
+    for (final f in [_qtyFocus, _hargaFocus, _totalFocus]) {
+      f.dispose();
+    }
+    super.dispose();
+  }
+
+  // Kosong / 0 = kembali ke nilai lama.
+  void _simpanQty() {
+    final q = int.tryParse(_qty.text) ?? 0;
+    if (q <= 0) {
+      _qty.text = '${widget.jasa.qty}';
+    } else if (q != widget.jasa.qty) {
+      widget.onQty(q);
+    }
+  }
+
+  void _simpanHarga() {
+    final h = parseRupiah(_harga.text);
+    if (h <= 0) {
+      _harga.text = _teks(widget.jasa.harga);
+    } else if (h != widget.jasa.harga) {
+      widget.onHarga(h);
+    }
+  }
+
+  /// Total diketik: harga satuan = total ÷ pcs (dibulatkan).
+  void _simpanTotal() {
+    final t = parseRupiah(_total.text);
+    if (t <= 0) {
+      _total.text = _teks(widget.jasa.nominal);
+      return;
+    }
+    if (t == widget.jasa.nominal) return;
+    final h = (t / widget.jasa.qty).round();
+    if (h > 0 && h != widget.jasa.harga) widget.onHarga(h);
+  }
+
+  Widget _isianRp(TextEditingController c, FocusNode f, VoidCallback simpan) => Row(
+        children: [
+          Text('Rp', style: TextStyle(fontSize: 15, color: _teksAbu)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: c,
+              focusNode: f,
+              style: TextStyle(fontFamily: _mono, fontSize: 16, fontWeight: FontWeight.w700, color: _teksTua),
+              inputFormatters: [RibuanFormatter()],
+              onSubmitted: (_) => simpan(),
+              decoration: InputDecoration(
+                hintText: '0',
+                isDense: true,
+                filled: true,
+                fillColor: _p.isian,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(4),
+                  borderSide: BorderSide(color: _p.garisIsian),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
 
   @override
   Widget build(BuildContext context) {
+    Widget sel(int flex, Widget child, {Alignment align = Alignment.centerLeft}) => Expanded(
+          flex: flex,
+          child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10), child: Align(alignment: align, child: child)),
+        );
     return Container(
       decoration: BoxDecoration(
         color: _p.kartu,
@@ -1552,11 +2168,11 @@ class _BarisJasa extends StatelessWidget {
           SizedBox(
             width: _lebarNo,
             child: Center(
-                child: Text('$nomor',
+                child: Text('${widget.nomor}',
                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
           ),
           Expanded(
-            flex: _flexNama + _flexModal + _flexPasaran + _flexPcs + _flexHarga,
+            flex: _flexNama + _flexModal + _flexPasaran,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
               child: Row(
@@ -1566,7 +2182,7 @@ class _BarisJasa extends StatelessWidget {
                   const Text('Jasa', style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w800)),
                   const Text('  |  ', style: TextStyle(fontSize: 16.5, color: AppColors.textMuted)),
                   Expanded(
-                    child: Text(jasa.keterangan,
+                    child: Text(widget.jasa.keterangan,
                         style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700),
                         overflow: TextOverflow.ellipsis),
                   ),
@@ -1574,21 +2190,36 @@ class _BarisJasa extends StatelessWidget {
               ),
             ),
           ),
-          Expanded(
-            flex: _flexTotal,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Text(
-                rupiah(jasa.nominal),
-                style: TextStyle(fontFamily: _mono, fontSize: 16.5, fontWeight: FontWeight.w700, color: _teksTua),
+          sel(
+            _flexPcs,
+            SizedBox(
+              width: 64,
+              child: TextField(
+                controller: _qty,
+                focusNode: _qtyFocus,
+                textAlign: TextAlign.center,
+                style: _angkaBaris.copyWith(color: _teksTua, fontSize: 16),
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(5)],
+                onSubmitted: (_) => _simpanQty(),
+                decoration: InputDecoration(
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
+                  filled: true,
+                  fillColor: _p.isian,
+                  enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(4), borderSide: BorderSide(color: _p.garisIsian)),
+                ),
               ),
             ),
+            align: Alignment.center,
           ),
+          sel(_flexHarga, _isianRp(_harga, _hargaFocus, _simpanHarga)),
+          sel(_flexTotal, _isianRp(_total, _totalFocus, _simpanTotal)),
           SizedBox(
             width: _lebarAksi,
             child: IconButton(
               tooltip: 'Hapus jasa',
-              onPressed: onHapus,
+              onPressed: widget.onHapus,
               icon: const Icon(Icons.delete_outline, size: 20, color: AppColors.textMuted),
             ),
           ),
@@ -1715,32 +2346,6 @@ class _JudulHijau extends StatelessWidget {
           if (kanan != null)
             Text(kanan!, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13)),
         ],
-      ),
-    );
-  }
-}
-
-/// Tombol kotak kecil − / + di bar customer.
-class _KotakKecil extends StatelessWidget {
-  final IconData ikon;
-  final Color latar;
-  final String tooltip;
-  final VoidCallback? onTap;
-
-  const _KotakKecil({required this.ikon, required this.latar, required this.tooltip, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: onTap == null ? latar.withValues(alpha: 0.5) : latar,
-        borderRadius: BorderRadius.circular(5),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(5),
-          onTap: onTap,
-          child: SizedBox(width: 28, height: 26, child: Icon(ikon, size: 18, color: Colors.white)),
-        ),
       ),
     );
   }
@@ -2015,4 +2620,109 @@ Future<bool> _bolehPindahToko(BuildContext context, WidgetRef ref) async {
     ),
   );
   return ya ?? false;
+}
+
+/// Kotak (bukan isian) yang bisa dituju panah: bergaris saat terpilih dan memunculkan popup info di bawahnya.
+class _KotakFokus extends StatefulWidget {
+  final FocusNode focusNode;
+  final FocusOnKeyEventCallback onKeyEvent;
+
+  /// null = tidak ada popup.
+  final Widget? popup;
+  final Widget child;
+
+  /// false: child sudah memakai focusNode sendiri (mis. TextField) → tanpa Focus & tanpa garis tambahan.
+  final bool bungkusFocus;
+
+  const _KotakFokus(
+      {required this.focusNode,
+      required this.onKeyEvent,
+      required this.popup,
+      required this.child,
+      this.bungkusFocus = true});
+
+  @override
+  State<_KotakFokus> createState() => _KotakFokusState();
+}
+
+class _KotakFokusState extends State<_KotakFokus> {
+  final _popup = OverlayPortalController();
+  final _link = LayerLink();
+
+  @override
+  void initState() {
+    super.initState();
+    widget.focusNode.addListener(_fokusBerubah);
+  }
+
+  void _fokusBerubah() {
+    if (!mounted) return;
+    widget.focusNode.hasFocus && widget.popup != null ? _popup.show() : _popup.hide();
+    setState(() {});
+  }
+
+  @override
+  void didUpdateWidget(_KotakFokus old) {
+    super.didUpdateWidget(old);
+    if (old.focusNode != widget.focusNode) {
+      old.focusNode.removeListener(_fokusBerubah);
+      widget.focusNode.addListener(_fokusBerubah);
+    }
+    if ((old.popup == null) != (widget.popup == null)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _fokusBerubah());
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.focusNode.removeListener(_fokusBerubah);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fokus = widget.focusNode.hasFocus;
+    final isi = CompositedTransformTarget(
+      link: _link,
+      child: OverlayPortal(
+        controller: _popup,
+        overlayChildBuilder: (_) => CompositedTransformFollower(
+          link: _link,
+          // Popup di atas kotak, rata tengah terhadap kotaknya.
+          targetAnchor: Alignment.topCenter,
+          followerAnchor: Alignment.bottomCenter,
+          offset: const Offset(0, -6),
+          showWhenUnlinked: false,
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: Material(
+              elevation: 8,
+              color: _p.kartu,
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: _tealTeks.withValues(alpha: 0.4)),
+                ),
+                child: widget.popup ?? const SizedBox(),
+              ),
+            ),
+          ),
+        ),
+        child: widget.bungkusFocus
+            ? Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: fokus ? _tealTeks : Colors.transparent, width: 1.5),
+                ),
+                child: widget.child,
+              )
+            : widget.child,
+      ),
+    );
+    if (!widget.bungkusFocus) return isi;
+    return Focus(focusNode: widget.focusNode, onKeyEvent: widget.onKeyEvent, child: isi);
+  }
 }

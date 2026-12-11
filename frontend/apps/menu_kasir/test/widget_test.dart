@@ -25,15 +25,29 @@ void main() {
   group('Menu mengikuti panel', () {
     test('akun Kasir + Laporan hanya melihat Laporan (dan Setting Print)', () {
       final u = _akun({'kasir', 'laporan'});
-      final terlihat = [for (final m in allMenu) if (m.boleh(u)) m.path];
+      final terlihat = [
+        for (final m in allMenu)
+          if (m.boleh(u)) m.path
+      ];
       expect(terlihat, ['/laporan', '/setting-print', '/pengaturan-umum']);
       expect(halamanAwal(u), '/laporan');
     });
 
     test('menu khusus pemilik tersembunyi untuk admin toko', () {
       final admin = _akun({
-        'penjualan', 'kasir', 'laporan', 'pembukuan', 'transaksi', 'hutang_customer', 'katalog', 'order',
-        'nota_sales', 'antar_toko', 'karyawan', 'pengaturan', 'kelola_akun',
+        'penjualan',
+        'kasir',
+        'laporan',
+        'pembukuan',
+        'transaksi',
+        'hutang_customer',
+        'katalog',
+        'order',
+        'nota_sales',
+        'antar_toko',
+        'karyawan',
+        'pengaturan',
+        'kelola_akun',
       });
       expect(menuForLocation('/semua-toko')!.boleh(admin), isFalse);
       expect(menuForLocation('/kelola-toko')!.boleh(admin), isFalse);

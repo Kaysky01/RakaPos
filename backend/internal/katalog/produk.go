@@ -236,14 +236,21 @@ type stokJSON struct {
 }
 
 type merkDetail struct {
-	ID                   string       `json:"id"`
-	MerkID               string       `json:"merk_id"`
-	Nama                 string       `json:"nama"`
-	KodeBarcode          string       `json:"kode_barcode"`
-	Barcode              string       `json:"barcode"`
-	KelompokID           *string      `json:"kelompok_id"`
-	HargaPasaran         int64        `json:"harga_pasaran"`
-	HargaPasaranTanggal  *string      `json:"harga_pasaran_tanggal"`
+	ID                  string  `json:"id"`
+	MerkID              string  `json:"merk_id"`
+	Nama                string  `json:"nama"`
+	KodeBarcode         string  `json:"kode_barcode"`
+	Barcode             string  `json:"barcode"`
+	KelompokID          *string `json:"kelompok_id"`
+	HargaPasaran        int64   `json:"harga_pasaran"`
+	HargaPasaranTanggal *string `json:"harga_pasaran_tanggal"`
+	HargaPasaranDiubah  *string `json:"harga_pasaran_diubah"`
+	// ModalTampil: modal yang tampil di layar penjualan (modal acuan Setting Harga Modal + kenaikan massal)
+	// untuk toko ini; null = belum ada stok. ModalTampilKode = versi kode seperti di penjualan.
+	ModalTampil          *int64       `json:"modal_tampil"`
+	ModalTampilKode      *string      `json:"modal_tampil_kode"`
+	ModalTampilTanggal   *string      `json:"modal_tampil_tanggal"`
+	ModalOtomatis        bool         `json:"modal_otomatis"`
 	HargaPasaranOtomatis bool         `json:"harga_pasaran_otomatis"`
 	HargaBengkel         int64        `json:"harga_bengkel"`
 	StokIdeal            int          `json:"stok_ideal"`
@@ -331,7 +338,8 @@ func (h *Handler) detailProduk(ctx context.Context, storeID, tokoID, id string) 
 
 	rows, err := h.db.QueryContext(ctx, `
 		SELECT pm.id, m.id, m.nama, m.kode_barcode, pm.kelompok_id, pm.harga_pasaran, pm.harga_pasaran_tanggal,
-		       pm.harga_pasaran_otomatis, pm.harga_bengkel, pm.stok_ideal, pm.stok_ideal_otomatis, pm.sku, pm.rak
+		       pm.harga_pasaran_diubah, pm.harga_pasaran_otomatis, pm.harga_bengkel, pm.stok_ideal, pm.stok_ideal_otomatis,
+		       pm.sku, pm.rak
 		FROM produk_merk pm JOIN merk m ON m.id = pm.merk_id
 		WHERE pm.produk_id = ?
 		ORDER BY m.nama`, id)
@@ -343,13 +351,14 @@ func (h *Handler) detailProduk(ctx context.Context, storeID, tokoID, id string) 
 	for rows.Next() {
 		m := &merkDetail{Stok: []stokJSON{}}
 		var kel, sku, rak sql.NullString
-		var tgl sql.NullTime
-		if err := rows.Scan(&m.ID, &m.MerkID, &m.Nama, &m.KodeBarcode, &kel, &m.HargaPasaran, &tgl,
+		var tgl, diubah sql.NullTime
+		if err := rows.Scan(&m.ID, &m.MerkID, &m.Nama, &m.KodeBarcode, &kel, &m.HargaPasaran, &tgl, &diubah,
 			&m.HargaPasaranOtomatis, &m.HargaBengkel, &m.StokIdeal, &m.StokIdealOtomatis, &sku, &rak); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		m.KelompokID, m.SKU, m.Rak, m.HargaPasaranTanggal = nullStr(kel), nullStr(sku), nullStr(rak), nullTanggal(tgl)
+		m.HargaPasaranDiubah = nullWaktu(diubah)
 		m.Barcode = d.Barcode + pas(m.KodeBarcode, aturan.Merk)
 		merks = append(merks, m)
 		idx[m.ID] = m
@@ -376,6 +385,41 @@ func (h *Handler) detailProduk(ctx context.Context, storeID, tokoID, id string) 
 		if m.HargaLain == nil {
 			m.HargaLain = []HargaLain{}
 		}
+	}
+
+	setModal, err := LoadSettingModal(ctx, h.db, storeID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err = h.db.QueryContext(ctx, `
+		SELECT pm.id, `+ModalNaik("a.harga_modal", "a.terakhir", "pm")+`, `+ModalTanggal("a.tanggal_masuk", "pm")+`,
+		       pm.modal_manual IS NULL
+		FROM produk_merk pm LEFT JOIN `+setModal.ModalAcuanSub()+` a ON a.produk_merk_id = pm.id
+		WHERE pm.produk_id = ?`, tokoID, id)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var pmID string
+		var modal sql.NullInt64
+		var tglModal sql.NullTime
+		var otomatis bool
+		if err := rows.Scan(&pmID, &modal, &tglModal, &otomatis); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if m := idx[pmID]; m != nil {
+			m.ModalOtomatis = otomatis
+		}
+		if m := idx[pmID]; m != nil && modal.Valid {
+			k := kode.Encode(modal.Int64, pmID)
+			modal := kode.Bulatkan(modal.Int64)
+			m.ModalTampil, m.ModalTampilKode, m.ModalTampilTanggal = &modal, &k, nullTanggal(tglModal)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 
 	rows, err = h.db.QueryContext(ctx, `

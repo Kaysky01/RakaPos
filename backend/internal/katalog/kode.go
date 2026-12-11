@@ -59,8 +59,14 @@ type KodeModal struct {
 // Huruf acak diambil dari huruf yang TIDAK dipakai di peta, jadi kode asli tetap bisa dibaca dengan membuangnya.
 // Acakan ditentukan dari seed (mis. id batch), jadi kode yang sama tidak berubah tiap layar dibuka ulang.
 func (k KodeModal) Encode(n int64, seed string) string {
-	n = bulatkan(n, k.Bulat)
+	n = k.Bulatkan(n)
 	return sisipAcak(EncodeKode(n, k.Peta), k.Peta, k.Acak, seed+"|"+strconv.FormatInt(n, 10))
+}
+
+// Bulatkan: modal yang tampil sebagai angka asli, dibulatkan dengan Pembulatan Tampilan Harga Modal
+// (sama dengan angka di balik kodenya).
+func (k KodeModal) Bulatkan(n int64) int64 {
+	return bulatkan(n, k.Bulat)
 }
 
 var poolAcak = sync.Pool{New: func() any { return rand.New(rand.NewSource(1)) }}

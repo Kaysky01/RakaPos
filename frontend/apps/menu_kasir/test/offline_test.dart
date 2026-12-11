@@ -83,7 +83,8 @@ void main() {
     ApiService.offline.value = false;
     final api = ApiService();
     await api.bacaUlangToken();
-    await expectLater(api.get('/auth/me'), throwsA(isA<ApiException>().having((e) => e.belumSampai, 'belumSampai', isTrue)));
+    await expectLater(
+        api.get('/auth/me'), throwsA(isA<ApiException>().having((e) => e.belumSampai, 'belumSampai', isTrue)));
     expect(ApiService.offline.value, isFalse);
   }, timeout: const Timeout(Duration(seconds: 60)));
 

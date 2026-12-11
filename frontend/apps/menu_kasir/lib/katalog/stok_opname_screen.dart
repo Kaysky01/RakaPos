@@ -241,7 +241,7 @@ class _DialogMulaiState extends State<_DialogMulai> {
               padding: const EdgeInsets.only(bottom: 12),
               child: Text(_error!, style: const TextStyle(color: _merah, fontSize: 13)),
             ),
-          FieldBaris(label: 'Rak', child: IsianSaran(controller: _rak, saran: _rakList, hint: 'Kosong = semua rak')),
+          FieldBaris(label: 'Rak', child: PilihRak(controller: _rak, daftar: _rakList, hint: 'Kosong = semua rak')),
           FieldBaris(
             label: 'Produk',
             child: TextField(

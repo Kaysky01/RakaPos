@@ -119,7 +119,10 @@ class FormDialog extends StatelessWidget {
                   FilledButton(
                     onPressed: loading ? null : onAksi,
                     child: loading
-                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                         : Text(labelAksi),
                   ),
                 ],

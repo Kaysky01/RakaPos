@@ -78,7 +78,8 @@ class GrafikLaporan extends StatelessWidget {
 
   bool get _rupiah => seri == SeriGrafik.semua || seri == SeriGrafik.pendapatan || seri == SeriGrafik.labaKotor;
 
-  List<SeriGrafik> get _garis => seri == SeriGrafik.semua ? const [SeriGrafik.pendapatan, SeriGrafik.labaKotor] : [seri];
+  List<SeriGrafik> get _garis =>
+      seri == SeriGrafik.semua ? const [SeriGrafik.pendapatan, SeriGrafik.labaKotor] : [seri];
 
   @override
   Widget build(BuildContext context) {
@@ -136,7 +137,8 @@ class GrafikLaporan extends StatelessWidget {
                 if (i != v || i < 0 || i >= data.length || i % langkahX != 0) return const SizedBox.shrink();
                 return Padding(
                   padding: const EdgeInsets.only(top: 6),
-                  child: Text(_labelSumbu(data[i].label), style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+                  child: Text(_labelSumbu(data[i].label),
+                      style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
                 );
               },
             ),
@@ -164,8 +166,7 @@ class GrafikLaporan extends StatelessWidget {
             fitInsideVertically: true,
             maxContentWidth: 220,
             getTooltipItems: (spots) => [
-              for (var k = 0; k < spots.length; k++)
-                k == 0 ? _tooltip(data[spots[k].x.round()]) : null,
+              for (var k = 0; k < spots.length; k++) k == 0 ? _tooltip(data[spots[k].x.round()]) : null,
             ],
           ),
         ),
@@ -176,8 +177,13 @@ class GrafikLaporan extends StatelessWidget {
               color: _warna[s],
               barWidth: 2,
               isCurved: false,
-              dotData: FlDotData(show: data.length <= 31, getDotPainter: (s, p, b, i) => FlDotCirclePainter(
-                radius: 2.5, color: b.color ?? AppColors.accent, strokeWidth: 0, strokeColor: Colors.transparent)),
+              dotData: FlDotData(
+                  show: data.length <= 31,
+                  getDotPainter: (s, p, b, i) => FlDotCirclePainter(
+                      radius: 2.5,
+                      color: b.color ?? AppColors.accent,
+                      strokeWidth: 0,
+                      strokeColor: Colors.transparent)),
             ),
         ],
       ),
@@ -223,7 +229,8 @@ class _Legenda extends StatelessWidget {
   Widget build(BuildContext context) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(width: 14, height: 3, decoration: BoxDecoration(color: warna, borderRadius: BorderRadius.circular(2))),
+          Container(
+              width: 14, height: 3, decoration: BoxDecoration(color: warna, borderRadius: BorderRadius.circular(2))),
           const SizedBox(width: 6),
           Text(label, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
         ],

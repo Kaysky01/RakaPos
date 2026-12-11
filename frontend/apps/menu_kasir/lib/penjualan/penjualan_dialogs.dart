@@ -279,8 +279,12 @@ class _CariItemDialogState extends State<_CariItemDialog> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // Nama + 7 kode barcode (produk+mobil+merk); 4 kode sales / acak dipilih lewat popup.
                       Text(it.nama, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                      Text(it.barcode, style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+                      if (it.barcodeNota.isNotEmpty)
+                        Text(it.barcodeNota,
+                            style:
+                                const TextStyle(fontSize: 12, fontFamily: 'Consolas', color: AppColors.textSecondary)),
                     ],
                   ),
                 ),
@@ -434,7 +438,7 @@ class _PilihCustomerDialogState extends State<_PilihCustomerDialog> {
                 children: [
                   const Text('Pilih Customer', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
                   const Spacer(),
-                  TextButton(onPressed: () => Navigator.pop(context, (customer: null)), child: const Text('Reguler')),
+                  TextButton(onPressed: () => Navigator.pop(context, (customer: null)), child: const Text('Umum')),
                   const SizedBox(width: 8),
                   FilledButton.icon(
                     onPressed: _tambah,
@@ -556,7 +560,8 @@ class _TambahCustomerDialogState extends State<_TambahCustomerDialog> {
           FieldBaris(label: 'No Telp', child: TextField(controller: _telp, keyboardType: TextInputType.phone)),
           FieldBaris(
             label: 'Kategori',
-            child: PilihKategoriCustomer(nilai: _kategori, onUbah: (k) => setState(() => _kategori = k)),
+            child:
+                PilihKategoriCustomer(api: widget.api, nilai: _kategori, onUbah: (k) => setState(() => _kategori = k)),
           ),
           FieldBaris(label: 'Catatan', child: TextField(controller: _catatan, maxLines: 2)),
         ],
@@ -655,7 +660,7 @@ Future<void> detailItemDialog(BuildContext context, ItemJual it, {required bool 
           children: [
             baris('Merk', teks(it.merk)),
             baris('Mobil', teks(it.mobil.isEmpty ? '-' : it.mobil)),
-            baris('Barcode', teks(it.barcode)),
+            baris('Barcode', teks(it.barcodeGabung)),
             baris('Rak', teks((it.rak ?? '').isEmpty ? '-' : it.rak!)),
             baris('Stok', teks('${it.stok}')),
             const Divider(height: 20),
@@ -676,24 +681,163 @@ Future<void> detailItemDialog(BuildContext context, ItemJual it, {required bool 
   );
 }
 
-/// Pilihan kategori customer: Umum / Bengkel / Toko.
-class PilihKategoriCustomer extends StatelessWidget {
+/// Pilihan kategori customer (dropdown): Umum (bawaan) + daftar Setting Nama > Pasaran.
+class PilihKategoriCustomer extends StatefulWidget {
+  final ApiService api;
   final String nilai;
   final ValueChanged<String> onUbah;
 
-  const PilihKategoriCustomer({super.key, required this.nilai, required this.onUbah});
+  const PilihKategoriCustomer({super.key, required this.api, required this.nilai, required this.onUbah});
+
+  @override
+  State<PilihKategoriCustomer> createState() => _PilihKategoriCustomerState();
+}
+
+class _PilihKategoriCustomerState extends State<PilihKategoriCustomer> {
+  List<String> _lain = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _muat();
+  }
+
+  Future<void> _muat() async {
+    try {
+      final data = await widget.api.get('/customer/kategori');
+      if (mounted) setState(() => _lain = [for (final n in data as List) n as String]);
+    } catch (_) {
+      // Gagal memuat: tetap bisa pilih Umum / kategori yang sudah ada.
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return SegmentedButton<String>(
-      showSelectedIcon: false,
-      segments: const [
-        ButtonSegment(value: 'umum', label: Text('Umum'), icon: Icon(Icons.person_outline, size: 16)),
-        ButtonSegment(value: 'bengkel', label: Text('Bengkel'), icon: Icon(Icons.build_outlined, size: 16)),
-        ButtonSegment(value: 'toko', label: Text('Toko'), icon: Icon(Icons.storefront_outlined, size: 16)),
+    final pilihan = <String>['umum'];
+    for (final n in [..._lain, widget.nilai]) {
+      if (!pilihan.any((p) => p.toLowerCase() == n.toLowerCase())) pilihan.add(n);
+    }
+    // Nilai lama huruf kecil (mis. "bengkel") dicocokkan ke nama harga lainnya ("Bengkel").
+    final nilai = pilihan.firstWhere((p) => p.toLowerCase() == widget.nilai.toLowerCase(), orElse: () => 'umum');
+    return DropdownButtonFormField<String>(
+      initialValue: nilai,
+      isExpanded: true,
+      items: [
+        for (final p in pilihan) DropdownMenuItem(value: p, child: Text(labelKategoriCustomer(p))),
       ],
-      selected: {nilai},
-      onSelectionChanged: (s) => onUbah(s.first),
+      onChanged: (v) {
+        if (v != null) widget.onUbah(v);
+      },
     );
   }
+}
+
+/// Popup pilih barcode untuk barang yang punya beberapa barcode (beda kode sales & acak di belakang).
+/// Mengembalikan barcode yang dipilih, null = batal.
+/// Tiap barcode: kode, modal, tanggal masuk, sisa (modal ikut tertutup kalau disembunyikan).
+Future<String?> pilihBarcodeDialog(BuildContext context, ItemJual it, {required bool blurModal}) => showDialog<String>(
+      context: context,
+      builder: (c) => SimpleDialog(
+        title: Text('Pilih barcode · ${it.nama} ${it.merk}',
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        children: [
+          for (final (i, b) in it.batch.indexed)
+            ListTile(
+              autofocus: i == 0,
+              onTap: () => Navigator.pop(c, b.$1),
+              title: Row(
+                children: [
+                  // Lebar tetap + huruf monospace supaya kolom modal / tanggal / sisa lurus.
+                  SizedBox(
+                    width: 150,
+                    child: Text.rich(TextSpan(children: [
+                      TextSpan(
+                          text: b.$1.length > 4 ? b.$1.substring(0, b.$1.length - 4) : '',
+                          style: const TextStyle(fontSize: 15, fontFamily: 'Consolas', color: AppColors.textMuted)),
+                      TextSpan(
+                          text: b.$1.length > 4 ? b.$1.substring(b.$1.length - 4) : b.$1,
+                          style: const TextStyle(fontSize: 15, fontFamily: 'Consolas', fontWeight: FontWeight.w800)),
+                    ])),
+                  ),
+                  const SizedBox(width: 24),
+                  SizedBox(
+                    width: 110,
+                    child: ModalTertutup(
+                      tutup: blurModal,
+                      child: Text(
+                        it.modalBarcode[b.$1]?.$1 == null ? '-' : rupiah(it.modalBarcode[b.$1]!.$1!),
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 100,
+                    child: Text(tanggal(it.modalBarcode[b.$1]?.$2),
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                  ),
+                  SizedBox(
+                    width: 70,
+                    child: Text('stok ${b.$2}',
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+
+/// Popup jumlah Pcs untuk barcode yang baru dipilih (1 sampai sisa barcode itu). null = batal.
+Future<int?> jumlahBarcodeDialog(BuildContext context, ItemJual it, String barcode, int sisa) {
+  final ctrl = TextEditingController(text: '1');
+  ctrl.selection = const TextSelection(baseOffset: 0, extentOffset: 1);
+  String? salah;
+  return showDialog<int>(
+    context: context,
+    builder: (c) => StatefulBuilder(
+      builder: (c, setState) {
+        void simpan() {
+          final n = int.tryParse(ctrl.text) ?? 0;
+          if (n < 1 || n > sisa) {
+            setState(() => salah = 'Isi 1 sampai $sisa');
+            return;
+          }
+          Navigator.pop(c, n);
+        }
+
+        return AlertDialog(
+          title:
+              Text('Jumlah · ${it.nama} ${it.merk}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          content: SizedBox(
+            width: 320,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Barcode $barcode · stok $sisa',
+                    style: const TextStyle(fontSize: 13, fontFamily: 'Consolas', color: AppColors.textSecondary)),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: ctrl,
+                  autofocus: true,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(5)],
+                  decoration: InputDecoration(suffixText: 'Pcs', errorText: salah),
+                  onSubmitted: (_) => simpan(),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Batal')),
+            FilledButton(onPressed: simpan, child: const Text('Masukkan')),
+          ],
+        );
+      },
+    ),
+  ).whenComplete(ctrl.dispose);
 }

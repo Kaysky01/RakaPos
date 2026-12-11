@@ -332,20 +332,22 @@ func (h *Handler) importKatalog(c *gin.Context) {
 				ideal, otomatis = *r.StokIdeal, false
 			}
 			_, err = h.db.ExecContext(c, `
-				INSERT INTO produk_merk (id, produk_id, merk_id, harga_pasaran, harga_pasaran_tanggal, stok_ideal, stok_ideal_otomatis,
-				                         stok_ideal_tanggal, sku, rak)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, pmID, produkID, merkID, r.HargaPasaran, tgl, ideal, otomatis,
+				INSERT INTO produk_merk (id, produk_id, merk_id, harga_pasaran, harga_pasaran_tanggal, harga_pasaran_diubah,
+				                         stok_ideal, stok_ideal_otomatis, stok_ideal_tanggal, sku, rak)
+				VALUES (?, ?, ?, ?, ?, IF(? IS NULL, NULL, NOW()), ?, ?, ?, ?, ?)`, pmID, produkID, merkID, r.HargaPasaran, tgl, tgl,
+				ideal, otomatis,
 				tanggalKalau(!otomatis), nilaiAtauNil(sku), nilaiAtauNil(rak))
 		} else if err == nil {
 			if r.HargaPasaran > 0 {
 				_, err = h.db.ExecContext(c, `
 					UPDATE produk_merk SET harga_pasaran_tanggal = IF(harga_pasaran <> ?, CURDATE(), harga_pasaran_tanggal),
-					       harga_pasaran = ? WHERE id = ?`, r.HargaPasaran, r.HargaPasaran, pmID)
+					       harga_pasaran_diubah = IF(harga_pasaran <> ?, NOW(), harga_pasaran_diubah),
+					       harga_pasaran = ? WHERE id = ?`, r.HargaPasaran, r.HargaPasaran, r.HargaPasaran, pmID)
 			}
 			if err == nil && r.StokIdeal != nil {
 				_, err = h.db.ExecContext(c, `
 					UPDATE produk_merk SET stok_ideal_tanggal = IF(stok_ideal <> ?, CURDATE(), stok_ideal_tanggal),
-					       stok_ideal = ?, stok_ideal_otomatis = 0 WHERE id = ? AND kelompok_id IS NULL`,
+					       stok_ideal = GREATEST(?, stok_ideal_minimal), stok_ideal_otomatis = 0 WHERE id = ? AND kelompok_id IS NULL`,
 					*r.StokIdeal, *r.StokIdeal, pmID)
 			}
 			if err == nil && sku != "" {

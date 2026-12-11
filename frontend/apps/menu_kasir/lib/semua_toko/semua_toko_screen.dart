@@ -126,7 +126,8 @@ class _SemuaTokoScreenState extends ConsumerState<SemuaTokoScreen> with SingleTi
         children: [
           Row(
             children: [
-              const Text('Semua Toko', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+              const Text('Semua Toko',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
               const SizedBox(width: 12),
               if (d != null)
                 Text('$pusat pusat · ${toko.length - pusat} cabang · ${_regionalList.length} regional',
@@ -224,7 +225,8 @@ class _SemuaTokoScreenState extends ConsumerState<SemuaTokoScreen> with SingleTi
             isExpanded: true,
             items: [
               const DropdownMenuItem<String?>(value: null, child: Text('Semua regional')),
-              for (final r in _regionalList) DropdownMenuItem<String?>(value: r['id'] as String, child: Text('${r['nama']}')),
+              for (final r in _regionalList)
+                DropdownMenuItem<String?>(value: r['id'] as String, child: Text('${r['nama']}')),
             ],
             onChanged: (v) {
               _regional = v;
@@ -271,7 +273,13 @@ class _KartuAngka extends StatelessWidget {
         null
       ),
       ('Saldo Kas', rupiah(_n('saldo_kas')), 'Cash + rekening, sekarang', AppColors.textPrimary, null),
-      ('Nilai Stok', rupiah(_n('nilai_stok')), '${angka(_n('stok_pcs'))} barang, sekarang', AppColors.textPrimary, null),
+      (
+        'Nilai Stok',
+        rupiah(_n('nilai_stok')),
+        '${angka(_n('stok_pcs'))} barang, sekarang',
+        AppColors.textPrimary,
+        null
+      ),
       ('Bon Customer', rupiah(_n('piutang_bon')), 'Penjualan bon periode ini', const Color(0xFFB45309), null),
       ('Hutang ke Sales', rupiah(_n('hutang_sales')), 'Nota sales belum lunas, sekarang', AppColors.error, null),
     ];
@@ -290,7 +298,9 @@ class _KartuAngka extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(k.$1, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary, fontWeight: FontWeight.w600)),
+                  Text(k.$1,
+                      style:
+                          const TextStyle(fontSize: 12.5, color: AppColors.textSecondary, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 6),
                   FittedBox(
                     fit: BoxFit.scaleDown,
@@ -328,7 +338,10 @@ class _TabPerToko extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final rows = [...toko, if (toko.length > 1) {...total, 'nama': 'Total semua toko', '_total': true}];
+    final rows = [
+      ...toko,
+      if (toko.length > 1) {...total, 'nama': 'Total semua toko', '_total': true}
+    ];
     int n(Map<String, dynamic> m, String k) => (m[k] as num?)?.toInt() ?? 0;
     Widget uang(Map<String, dynamic> m, String k, {bool tanda = false, Color? warna}) {
       final v = n(m, k);
@@ -392,9 +405,7 @@ class _TabPerToko extends StatelessWidget {
             uang(m, 'piutang_bon', warna: const Color(0xFFB45309)),
             uang(m, 'hutang_sales', warna: AppColors.error),
             Center(child: n(m, 'kirim_masuk') > 0 ? _Angka('${n(m, 'kirim_masuk')}') : const Text('-')),
-            tot
-                ? const SizedBox.shrink()
-                : TextButton(onPressed: () => onBuka(m), child: const Text('Buka toko')),
+            tot ? const SizedBox.shrink() : TextButton(onPressed: () => onBuka(m), child: const Text('Buka toko')),
           ];
         },
       ),
@@ -432,7 +443,8 @@ class _TabStokState extends ConsumerState<_TabStok> with AutomaticKeepAliveClien
   @override
   void initState() {
     super.initState();
-    final awal = widget.regional.where((r) => r['id'] == widget.regionalAwal).firstOrNull ?? widget.regional.firstOrNull;
+    final awal =
+        widget.regional.where((r) => r['id'] == widget.regionalAwal).firstOrNull ?? widget.regional.firstOrNull;
     final p = awal?['pusat_id'] as String?;
     _pusat = (p == null || p.isEmpty) ? null : p;
     if (_pusat != null) _muat();

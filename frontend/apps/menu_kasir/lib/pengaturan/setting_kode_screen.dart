@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../util/cetak.dart' show barcodeTerbaca;
@@ -52,6 +53,9 @@ class _AturanBarcodeState extends ConsumerState<AturanBarcode> {
   Map<String, int> _tersimpan = {};
   Map<String, int> _panjang = {};
   Map<String, int> _tidakPas = {};
+  // Kode awal merk asli/ori (default G), boleh lebih dari satu (mis. GA): dipilih acak. Hanya untuk merk.
+  String _hurufTersimpan = 'G';
+  final _huruf = TextEditingController(text: 'G');
   bool _loading = true;
   bool _menyimpan = false;
   String? _error;
@@ -62,12 +66,23 @@ class _AturanBarcodeState extends ConsumerState<AturanBarcode> {
     _muat();
   }
 
+  @override
+  void dispose() {
+    _huruf.dispose();
+    super.dispose();
+  }
+
   void _terapkan(Map<String, dynamic> d) {
     final a = d['aturan'] as Map<String, dynamic>;
     final p = {for (final s in _segmen) s.kunci: (a[s.kunci] as num).toInt()};
     _tersimpan = Map.of(p);
     _panjang = p;
-    _tidakPas = {for (final e in (d['kode_tidak_pas'] as Map<String, dynamic>? ?? const {}).entries) e.key: (e.value as num).toInt()};
+    _tidakPas = {
+      for (final e in (d['kode_tidak_pas'] as Map<String, dynamic>? ?? const {}).entries)
+        e.key: (e.value as num).toInt()
+    };
+    _hurufTersimpan = (a['huruf_asli'] as String?) ?? 'G';
+    _huruf.text = _hurufTersimpan;
   }
 
   Future<void> _muat() async {
@@ -85,17 +100,26 @@ class _AturanBarcodeState extends ConsumerState<AturanBarcode> {
     }
   }
 
-  bool get _berubah => _segmen.any((s) => _panjang[s.kunci] != _tersimpan[s.kunci]);
+  String get _hurufIsi => _huruf.text.trim().toUpperCase();
+
+  bool get _berubah => _segmen.any((s) => _panjang[s.kunci] != _tersimpan[s.kunci]) || _hurufIsi != _hurufTersimpan;
 
   int _jumlah(Iterable<_Segmen> seg) => seg.fold(0, (n, s) => n + (_panjang[s.kunci] ?? 0));
 
   Future<void> _simpan() async {
+    if (_hurufIsi.isEmpty) return tampilkanError(context, 'Isi minimal 1 kode awal merk asli/ori');
+    final hurufBerubah = _hurufIsi != _hurufTersimpan;
     setState(() => _menyimpan = true);
     try {
-      final d = await ref.read(apiServiceProvider).put('/setting/barcode', _panjang) as Map<String, dynamic>;
+      final d = await ref.read(apiServiceProvider).put('/setting/barcode', {..._panjang, 'huruf_asli': _hurufIsi})
+          as Map<String, dynamic>;
       if (!mounted) return;
       setState(() => _terapkan(d));
-      tampilkanInfo(context, 'Aturan disimpan, berlaku untuk stok yang masuk berikutnya');
+      tampilkanInfo(
+          context,
+          hurufBerubah
+              ? 'Aturan disimpan. Kode merk lama bisa disesuaikan lewat "Samakan kode lama"'
+              : 'Aturan disimpan, berlaku untuk stok yang masuk berikutnya');
     } catch (e) {
       if (mounted) tampilkanError(context, e);
     } finally {
@@ -136,8 +160,17 @@ class _AturanBarcodeState extends ConsumerState<AturanBarcode> {
         KartuPengaturan(
           ikon: Icons.qr_code_2_outlined,
           judul: 'Aturan barcode stok',
-          keterangan: 'Barcode tiap stok masuk disusun dari kode di Setting Nama, dengan panjang tetap per bagian',
+          keterangan: 'Barcode tiap stok masuk disusun dari kode di Daftar Nama, dengan panjang tetap per bagian',
           child: _aturan(),
+        ),
+        const SizedBox(height: 16),
+        KartuPengaturan(
+          ikon: Icons.verified_outlined,
+          judul: 'Kode merk asli/ori',
+          keterangan: 'Merk yang namanya mengandung asli / original / ori / genuine, kodenya diawali huruf ini. '
+              'Bisa lebih dari satu, mis. GA: kode otomatis diawali G atau A secara acak. '
+              'Merk lain tidak boleh diawali huruf-huruf ini. Hanya berlaku untuk merk',
+          child: _kodeAsli(),
         ),
         const SizedBox(height: 16),
         KartuPengaturan(
@@ -148,7 +181,7 @@ class _AturanBarcodeState extends ConsumerState<AturanBarcode> {
         ),
       ],
     );
-    final contoh = _Contoh(panjang: _panjang);
+    final contoh = _Contoh(panjang: _panjang, huruf: (_hurufIsi.isEmpty ? _hurufTersimpan : _hurufIsi)[0]);
 
     // Tanpa scroll sendiri: ditaruh di dalam ListView Pengaturan Umum.
     return LayoutBuilder(
@@ -190,14 +223,20 @@ class _AturanBarcodeState extends ConsumerState<AturanBarcode> {
             const Spacer(),
             if (_berubah) ...[
               TextButton(
-                onPressed: _menyimpan ? null : () => setState(() => _panjang = Map.of(_tersimpan)),
+                onPressed: _menyimpan
+                    ? null
+                    : () => setState(() {
+                          _panjang = Map.of(_tersimpan);
+                          _huruf.text = _hurufTersimpan;
+                        }),
                 child: const Text('Batal'),
               ),
               const SizedBox(width: 8),
               FilledButton(
                 onPressed: _menyimpan ? null : _simpan,
                 child: _menyimpan
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    ? const SizedBox(
+                        width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                     : const Text('Simpan'),
               ),
             ] else
@@ -233,6 +272,43 @@ class _AturanBarcodeState extends ConsumerState<AturanBarcode> {
       ),
     );
   }
+
+  Widget _kodeAsli() => Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Kode awal merk asli/ori', style: TextStyle(fontSize: 14)),
+                if (_hurufIsi.length > 1)
+                  Text('Dipilih acak: ${_hurufIsi.split('').join(' / ')}',
+                      style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted)),
+              ],
+            ),
+          ),
+          SizedBox(
+            width: 150,
+            child: TextField(
+              controller: _huruf,
+              textAlign: TextAlign.center,
+              textCapitalization: TextCapitalization.characters,
+              style: _mono.copyWith(fontSize: 15, fontWeight: FontWeight.w600),
+              inputFormatters: [
+                FilteringTextInputFormatter.allow(RegExp('[A-Za-z0-9]')),
+                // Huruf besar & tanpa huruf kembar (G, A, ... masing-masing sekali).
+                TextInputFormatter.withFunction((lama, v) {
+                  final unik = <String>{...v.text.toUpperCase().split('')}.join();
+                  if (unik.length > 10) return lama;
+                  return v.copyWith(
+                      text: unik, selection: TextSelection.collapsed(offset: v.selection.end.clamp(0, unik.length)));
+                }),
+              ],
+              decoration: const InputDecoration(isDense: true, hintText: 'mis. GA'),
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+        ],
+      );
 
   Widget _kodeLama() {
     final ada = _tidakPas.entries.where((e) => e.value > 0).toList();
@@ -278,7 +354,8 @@ class _KepalaKelompok extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: 4),
         child: Row(
           children: [
-            Text(judul, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: AppColors.textSecondary)),
+            Text(judul,
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: AppColors.textSecondary)),
             const Spacer(),
             Text('$jumlah karakter', style: _mono.copyWith(fontSize: 12, color: AppColors.textMuted)),
           ],
@@ -318,7 +395,8 @@ class _Stepper extends StatelessWidget {
           tombol(Icons.remove, 'Kurangi', nilai > min ? nilai - 1 : null),
           SizedBox(
             width: 28,
-            child: Text('$nilai', textAlign: TextAlign.center, style: _mono.copyWith(fontSize: 14, fontWeight: FontWeight.w600)),
+            child: Text('$nilai',
+                textAlign: TextAlign.center, style: _mono.copyWith(fontSize: 14, fontWeight: FontWeight.w600)),
           ),
           tombol(Icons.add, 'Tambah', nilai < maks ? nilai + 1 : null),
         ],
@@ -331,13 +409,17 @@ class _Stepper extends StatelessWidget {
 /// lalu potongan nota yang hanya mencetak bagian depan.
 class _Contoh extends StatelessWidget {
   final Map<String, int> panjang;
+  final String huruf; // kode awal merk asli/ori (contoh merk "@555 Asli")
 
-  const _Contoh({required this.panjang});
+  const _Contoh({required this.panjang, required this.huruf});
 
   @override
   Widget build(BuildContext context) {
-    final aktif = [for (final s in _segmen) if ((panjang[s.kunci] ?? 0) > 0) s];
-    String kode(_Segmen s) => _pas(s.contoh, panjang[s.kunci]!);
+    final aktif = [
+      for (final s in _segmen)
+        if ((panjang[s.kunci] ?? 0) > 0) s
+    ];
+    String kode(_Segmen s) => _pas(s.kunci == 'merk' ? '${huruf}5' : s.contoh, panjang[s.kunci]!);
     final penuh = aktif.map(kode).join();
     final depan = aktif.where((s) => s.diNota).map(kode).join();
     final belakang = aktif.where((s) => !s.diNota).map(kode).join();
@@ -352,13 +434,15 @@ class _Contoh extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Label stok', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: AppColors.textSecondary)),
+          const Text('Label stok',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: AppColors.textSecondary)),
           const SizedBox(height: 12),
           Center(child: _Stiker(kode: penuh)),
           const SizedBox(height: 16),
           Center(child: _Uraian(segmen: aktif, kode: kode)),
           const SizedBox(height: 24),
-          const Text('Nota customer', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: AppColors.textSecondary)),
+          const Text('Nota customer',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: AppColors.textSecondary)),
           const SizedBox(height: 12),
           Center(child: _Nota(tercetak: depan, disembunyikan: belakang)),
         ],
@@ -441,7 +525,8 @@ class _Uraian extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text(s.singkat, textAlign: TextAlign.center, style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+                Text(s.singkat,
+                    textAlign: TextAlign.center, style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
               ],
             ),
           ),
@@ -483,7 +568,10 @@ class _Nota extends StatelessWidget {
                   TextSpan(
                     text: disembunyikan,
                     style: _mono.copyWith(
-                        fontSize: 11.5, letterSpacing: 1, color: AppColors.textMuted, decoration: TextDecoration.lineThrough),
+                        fontSize: 11.5,
+                        letterSpacing: 1,
+                        color: AppColors.textMuted,
+                        decoration: TextDecoration.lineThrough),
                   ),
                   const TextSpan(text: '  tidak dicetak', style: TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
                 ])),

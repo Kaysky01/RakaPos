@@ -18,7 +18,8 @@ Future<bool> dialogReturCustomer(BuildContext context, ApiService api) async =>
 /// Retur dari layar penjualan (PDF hal. 3): tidak langsung dijalankan, dikirim ke kasir untuk di-ACC.
 /// Mengembalikan permintaan yang tersimpan ({id, total, status}) atau null kalau dibatalkan.
 Future<Map<String, dynamic>?> dialogMintaRetur(BuildContext context, ApiService api, {required String terminal}) async {
-  final hasil = await showDialog<Object>(context: context, builder: (_) => _DialogReturCustomer(api: api, terminal: terminal));
+  final hasil =
+      await showDialog<Object>(context: context, builder: (_) => _DialogReturCustomer(api: api, terminal: terminal));
   return hasil is Map<String, dynamic> ? hasil : null;
 }
 
@@ -76,7 +77,8 @@ class _DialogReturCustomerState extends State<_DialogReturCustomer> {
   Future<void> _cari() async {
     setState(() => _loading = true);
     try {
-      final d = (await widget.api.get('/retur-customer', query: {'q': _q.text.trim()}) as List).cast<Map<String, dynamic>>();
+      final d =
+          (await widget.api.get('/retur-customer', query: {'q': _q.text.trim()}) as List).cast<Map<String, dynamic>>();
       if (!mounted) return;
       setState(() {
         // Barang yang sudah diceklis tetap dipakai objeknya supaya jumlah retur yang diketik tidak hilang.
@@ -105,7 +107,8 @@ class _DialogReturCustomerState extends State<_DialogReturCustomer> {
         return;
       }
       if (_metode == 'bon' && !b.notaBon) {
-        tampilkanError(context, '${b.d['nama']} ${b.d['merk']} bukan dari nota bon yang belum lunas; pilih Cash atau Transfer');
+        tampilkanError(
+            context, '${b.d['nama']} ${b.d['merk']} bukan dari nota bon yang belum lunas; pilih Cash atau Transfer');
         return;
       }
     }
@@ -115,7 +118,9 @@ class _DialogReturCustomerState extends State<_DialogReturCustomer> {
       _ => 'Uang dikembalikan cash (saldo cash berkurang)',
     };
     final minta = widget.terminal != null;
-    if (!await konfirmasi(context, judul: 'Apakah Sudah Benar ?', ya: minta ? 'Ya, Kirim ke Kasir' : 'Ya, Retur',
+    if (!await konfirmasi(context,
+        judul: 'Apakah Sudah Benar ?',
+        ya: minta ? 'Ya, Kirim ke Kasir' : 'Ya, Retur',
         pesan: '${pilih.length} barang · ${rupiah(_total)}\n$ket. Stok barang kembali ke toko.'
             '${minta ? '\n\nRetur dijalankan setelah di-ACC kasir.' : ''}')) {
       return;
@@ -124,7 +129,9 @@ class _DialogReturCustomerState extends State<_DialogReturCustomer> {
     try {
       final body = {
         'metode': _metode,
-        'items': [for (final b in pilih) {'penjualan_item_id': b.id, 'qty': b.jumlah}],
+        'items': [
+          for (final b in pilih) {'penjualan_item_id': b.id, 'qty': b.jumlah}
+        ],
         if (minta) 'terminal': widget.terminal,
       };
       final hasil = await widget.api.post(minta ? '/retur-customer/minta' : '/retur-customer', body);
@@ -167,7 +174,9 @@ class _DialogReturCustomerState extends State<_DialogReturCustomer> {
                   hintText: 'Pencarian: barcode, nama barang, mobil, merk, no nota, customer',
                   prefixIcon: const Icon(Icons.search, size: 20),
                   suffixIcon: _loading
-                      ? const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)))
+                      ? const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)))
                       : null,
                 ),
               ),
@@ -212,7 +221,9 @@ class _DialogReturCustomerState extends State<_DialogReturCustomer> {
                     Sel(b.notaBon ? '${b.d['customer']} (bon)' : '${b.d['customer']}'),
                     Sel(waktu(b.d['waktu'])),
                     Tooltip(
-                      message: nInt(b.d['sudah_retur']) > 0 ? 'Terjual ${b.d['qty']}, sudah diretur ${b.d['sudah_retur']}' : '',
+                      message: nInt(b.d['sudah_retur']) > 0
+                          ? 'Terjual ${b.d['qty']}, sudah diretur ${b.d['sudah_retur']}'
+                          : '',
                       child: Text('${b.bisa}', textAlign: TextAlign.center),
                     ),
                     SizedBox(
@@ -223,14 +234,16 @@ class _DialogReturCustomerState extends State<_DialogReturCustomer> {
                         textAlign: TextAlign.center,
                         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                         onChanged: (_) => setState(() {}),
-                        decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 8)),
+                        decoration:
+                            const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 8)),
                       ),
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 14),
-              Text('Total Harga Retur : ${rupiah(_total)}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              Text('Total Harga Retur : ${rupiah(_total)}',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
               const SizedBox(height: 10),
               Row(
                 children: [
@@ -251,7 +264,10 @@ class _DialogReturCustomerState extends State<_DialogReturCustomer> {
                   FilledButton(
                     onPressed: _simpan ? null : _retur,
                     child: _simpan
-                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                         : Text(widget.terminal != null ? 'Kirim ke Kasir' : 'Retur'),
                   ),
                 ],

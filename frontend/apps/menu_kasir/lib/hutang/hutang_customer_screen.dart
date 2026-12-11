@@ -6,8 +6,11 @@ import '../katalog/ui.dart';
 import '../laporan/ui.dart';
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
+import '../tampilan/logo.dart';
 import '../theme/app_theme.dart';
+import '../util/cetak.dart';
 import '../util/format.dart';
+import '../util/perangkat.dart';
 import '../widgets/app_table.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/widgets.dart';
@@ -82,14 +85,33 @@ class _HutangCustomerScreenState extends ConsumerState<HutangCustomerScreen> {
   }
 
   Future<void> _bayar(Map<String, dynamic> n) async {
-    final ok = await showDialog<bool>(
+    // Hasil dialog: null = batal, false = dibayar sebagian, true = lunas.
+    final lunas = await showDialog<bool>(
       context: context,
-      builder: (_) => _DialogBayarHutang(api: _api, id: n['id'] as String, bolehBayar: widget.bolehBayar),
+      builder: (_) => _DialogBayarHutang(
+          api: _api, id: n['id'] as String, bolehBayar: widget.bolehBayar, terminal: ref.read(terminalProvider)),
     );
-    if (ok != true || !mounted) return;
+    if (lunas == null || !mounted) return;
     _adaBayar = true;
-    tampilkanInfo(context, 'Pembayaran hutang ${n['customer']} dicatat');
+    tampilkanInfo(context, 'Pembayaran hutang ${n['customer']} dicatat${lunas ? ' · LUNAS' : ''}');
     _muat();
+    // Lunas: nota putih (nota biasa, tanpa tanda BON) langsung dicetak di komputer penjualan ini.
+    // Kasir hanya menerima pemberitahuan sebagai bukti bayar (tanpa cetak).
+    if (lunas) await _cetakNotaLunas(n['id'] as String);
+  }
+
+  Future<void> _cetakNotaLunas(String id) async {
+    try {
+      final nota = await _api.get('/penjualan/$id') as Map<String, dynamic>;
+      final toko = await ref.read(tokoProvider.future);
+      Uint8List? logo;
+      try {
+        logo = await ref.read(logoProvider.future);
+      } catch (_) {}
+      await cetakNota({...nota, 'lunas_bon': true, 'dibayar_at': DateTime.now().toIso8601String()}, toko, logo: logo);
+    } catch (e) {
+      if (mounted) tampilkanError(context, 'Nota lunas gagal dicetak: $e');
+    }
   }
 
   @override
@@ -140,7 +162,8 @@ class _HutangCustomerScreenState extends ConsumerState<HutangCustomerScreen> {
                           },
                         ),
                         const Spacer(),
-                        Text('${_nota.length} nota belum lunas', style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                        Text('${_nota.length} nota belum lunas',
+                            style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
                       ],
                     ),
                   ),
@@ -196,7 +219,8 @@ class _HutangCustomerScreenState extends ConsumerState<HutangCustomerScreen> {
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
                         const Text('Jumlah Hutang Customer: ', style: TextStyle(color: AppColors.textSecondary)),
-                        Text(rupiah(_jumlah), style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _merah)),
+                        Text(rupiah(_jumlah),
+                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _merah)),
                       ],
                     ),
                   ),
@@ -218,7 +242,10 @@ class _DialogBayarHutang extends StatefulWidget {
   /// false = hanya melihat (menu Admin); bayar bon dilakukan dari layar penjualan.
   final bool bolehBayar;
 
-  const _DialogBayarHutang({required this.api, required this.id, this.bolehBayar = true});
+  /// Komputer penjualan ini: pembayaran masuk antrian kasir di kotak komputer ini.
+  final String? terminal;
+
+  const _DialogBayarHutang({required this.api, required this.id, this.bolehBayar = true, this.terminal});
 
   @override
   State<_DialogBayarHutang> createState() => _DialogBayarHutangState();
@@ -265,15 +292,17 @@ class _DialogBayarHutangState extends State<_DialogBayarHutang> {
       return;
     }
     final lunas = jumlah == sisa;
-    if (!await konfirmasi(context, judul: 'Apakah Sudah Benar ?',
+    if (!await konfirmasi(context,
+        judul: 'Apakah Sudah Benar ?',
         pesan: '${d['customer']} membayar ${rupiah(jumlah)} (${labelMetode(_metode)})\n'
             '${lunas ? 'Hutang nota ini lunas.' : 'Sisa hutang menjadi ${rupiah(sisa - jumlah)}.'}')) {
       return;
     }
     setState(() => _simpan = true);
     try {
-      await widget.api.post('/hutang-customer/${widget.id}/bayar', {'jumlah': jumlah, 'metode': _metode});
-      if (mounted) Navigator.pop(context, true);
+      await widget.api.post(
+          '/hutang-customer/${widget.id}/bayar', {'jumlah': jumlah, 'metode': _metode, 'terminal': widget.terminal});
+      if (mounted) Navigator.pop(context, lunas);
     } catch (e) {
       if (mounted) {
         setState(() => _simpan = false);
@@ -366,7 +395,8 @@ class _DialogBayarHutangState extends State<_DialogBayarHutang> {
                     const Text('Riwayat pembayaran', style: label),
                     const SizedBox(height: 4),
                     for (final r in riwayat)
-                      Text('${waktu(r['waktu'])}  ·  ${rupiah(nInt(r['jumlah']))}  ·  ${labelMetode(r['metode'])}  ·  ${r['kasir']}',
+                      Text(
+                          '${waktu(r['waktu'])}  ·  ${rupiah(nInt(r['jumlah']))}  ·  ${labelMetode(r['metode'])}  ·  ${r['kasir']}',
                           style: angkaStyle),
                   ],
                 ],
@@ -375,40 +405,45 @@ class _DialogBayarHutangState extends State<_DialogBayarHutang> {
           ),
           const SizedBox(height: 16),
           baris('Total Hutang', Text(rupiah(nInt(d['total_hutang'])), style: angkaStyle)),
-          baris('Sisa Hutang',
-              Text(rupiah(nInt(d['sisa_hutang'])), style: angkaStyle.copyWith(fontWeight: FontWeight.w700, color: _merah))),
-          if (widget.bolehBayar) ...[
           baris(
-            'Jumlah Bayar',
-            Align(
-              alignment: Alignment.centerLeft,
-              child: SizedBox(
-                width: 220,
-                child: TextField(
-                  controller: _jumlah,
-                  autofocus: true,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly, RibuanFormatter()],
-                  decoration: const InputDecoration(prefixText: 'Rp ', isDense: true),
-                  onSubmitted: (_) => _simpan ? null : _bayar(),
+              'Sisa Hutang',
+              Text(rupiah(nInt(d['sisa_hutang'])),
+                  style: angkaStyle.copyWith(fontWeight: FontWeight.w700, color: _merah))),
+          if (widget.bolehBayar) ...[
+            baris(
+              'Jumlah Bayar',
+              Align(
+                alignment: Alignment.centerLeft,
+                child: SizedBox(
+                  width: 220,
+                  child: TextField(
+                    controller: _jumlah,
+                    autofocus: true,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly, RibuanFormatter()],
+                    decoration: const InputDecoration(prefixText: 'Rp ', isDense: true),
+                    onSubmitted: (_) => _simpan ? null : _bayar(),
+                  ),
                 ),
               ),
             ),
-          ),
-          baris('Metode Pembayaran', PilihMetode(nilai: _metode, onChanged: (m) => setState(() => _metode = m))),
+            baris('Metode Pembayaran', PilihMetode(nilai: _metode, onChanged: (m) => setState(() => _metode = m))),
           ],
           const SizedBox(height: 8),
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
-              TextButton(onPressed: _simpan ? null : () => Navigator.pop(context), child: Text(widget.bolehBayar ? 'Batal' : 'Tutup')),
+              TextButton(
+                  onPressed: _simpan ? null : () => Navigator.pop(context),
+                  child: Text(widget.bolehBayar ? 'Batal' : 'Tutup')),
               const SizedBox(width: 8),
               if (widget.bolehBayar)
-              FilledButton(
-                onPressed: _simpan ? null : _bayar,
-                child: _simpan
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : const Text('Bayar'),
-              ),
+                FilledButton(
+                  onPressed: _simpan ? null : _bayar,
+                  child: _simpan
+                      ? const SizedBox(
+                          width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Text('Bayar'),
+                ),
             ],
           ),
         ],

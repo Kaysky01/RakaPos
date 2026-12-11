@@ -49,6 +49,7 @@ var DaftarTabel = []Tabel{
 	{Nama: "merk", PK: []string{"id"}, Lingkup: diKatalog, BisaHapus: true},
 	{Nama: "sales", PK: []string{"id"}, Lingkup: diKatalog, BisaHapus: true},
 	{Nama: "rak", PK: []string{"id"}, Lingkup: diKatalog, BisaHapus: true},
+	{Nama: "nama_pasaran", PK: []string{"id"}, Lingkup: diKatalog, BisaHapus: true},
 	{Nama: "produk", PK: []string{"id"}, Lingkup: diKatalog, BisaHapus: true},
 	{Nama: "produk_mobil", PK: []string{"id"}, Lingkup: diProdukPusat, BisaHapus: true},
 	{Nama: "kelompok_merk", PK: []string{"id"}, Lingkup: diProdukPusat, BisaHapus: true},

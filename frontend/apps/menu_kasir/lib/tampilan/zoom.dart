@@ -77,7 +77,8 @@ class TombolZoom extends ConsumerWidget {
             child: SizedBox(
               width: 44,
               child: Text('${(z * 100).round()}%',
-                  textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: warna)),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: warna)),
             ),
           ),
           IconButton(

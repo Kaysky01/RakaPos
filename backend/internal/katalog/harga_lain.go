@@ -13,6 +13,8 @@ import (
 type HargaLain struct {
 	Nama  string `json:"nama"`
 	Harga int64  `json:"harga"`
+	// Diubah: waktu (tanggal + jam) harga ini terakhir diubah; diabaikan saat disimpan.
+	Diubah *string `json:"diubah,omitempty"`
 }
 
 // NamaBengkel: harga tambahan yang juga disalin ke kolom lama produk_merk.harga_bengkel.
@@ -23,7 +25,7 @@ const maksHargaLain = 10
 // LoadHargaLain: harga tambahan per produk_merk (urut sesuai isian). where memakai alias pm = produk_merk.
 func LoadHargaLain(ctx context.Context, q rowsQuerier, where string, args ...any) (map[string][]HargaLain, error) {
 	rows, err := q.QueryContext(ctx, `
-		SELECT hl.produk_merk_id, hl.nama, hl.harga
+		SELECT hl.produk_merk_id, hl.nama, hl.harga, hl.diubah
 		FROM produk_merk_harga_lain hl
 		JOIN produk_merk pm ON pm.id = hl.produk_merk_id
 		WHERE `+where+`
@@ -36,9 +38,11 @@ func LoadHargaLain(ctx context.Context, q rowsQuerier, where string, args ...any
 	for rows.Next() {
 		var pmID string
 		var h HargaLain
-		if err := rows.Scan(&pmID, &h.Nama, &h.Harga); err != nil {
+		var diubah sql.NullTime
+		if err := rows.Scan(&pmID, &h.Nama, &h.Harga, &diubah); err != nil {
 			return nil, err
 		}
+		h.Diubah = nullWaktu(diubah)
 		out[pmID] = append(out[pmID], h)
 	}
 	return out, rows.Err()
@@ -93,13 +97,17 @@ func simpanHargaLain(ctx context.Context, tx *sql.Tx, pmID string, list []HargaL
 	if err != nil {
 		return err
 	}
+	lama, err := waktuHargaLama(ctx, tx, `SELECT nama, harga, diubah FROM produk_merk_harga_lain WHERE produk_merk_id = ?`, pmID)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM produk_merk_harga_lain WHERE produk_merk_id = ?`, pmID); err != nil {
 		return err
 	}
 	for i, h := range list {
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO produk_merk_harga_lain (produk_merk_id, nama, harga, urutan) VALUES (?, ?, ?, ?)`,
-			pmID, h.Nama, h.Harga, i); err != nil {
+			INSERT INTO produk_merk_harga_lain (produk_merk_id, nama, harga, urutan, diubah) VALUES (?, ?, ?, ?, COALESCE(?, NOW()))`,
+			pmID, h.Nama, h.Harga, i, lama.tetap(h.Nama, h.Harga)); err != nil {
 			return err
 		}
 	}
@@ -114,8 +122,8 @@ func simpanBengkelLama(ctx context.Context, tx *sql.Tx, pmID string, harga int64
 	}
 	if harga > 0 {
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO produk_merk_harga_lain (produk_merk_id, nama, harga, urutan)
-			SELECT ?, ?, ?, COALESCE(MAX(urutan) + 1, 0) FROM produk_merk_harga_lain WHERE produk_merk_id = ?`,
+			INSERT INTO produk_merk_harga_lain (produk_merk_id, nama, harga, urutan, diubah)
+			SELECT ?, ?, ?, COALESCE(MAX(urutan) + 1, 0), NOW() FROM produk_merk_harga_lain WHERE produk_merk_id = ?`,
 			pmID, NamaBengkel, harga, pmID); err != nil {
 			return err
 		}

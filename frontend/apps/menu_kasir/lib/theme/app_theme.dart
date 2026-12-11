@@ -6,23 +6,23 @@ class AppColors {
   static const surface = Color(0xFFFFFFFF);
   static const surfaceAlt = Color(0xFFF7F8FA);
   static const border = Color(0xFFE5E7EB);
-  
+
   // Text colors
   static const textPrimary = Color(0xFF1F2937);
   static const textSecondary = Color(0xFF6B7280);
   static const textMuted = Color(0xFF9CA3AF);
-  
+
   // Primary blue - matching Setting Nama (#4169E1)
   static const accent = Color(0xFF4169E1);
   static const accentLight = Color(0xFFEFF6FF);
   static const accentSurface = Color(0xFFDDEAFF);
-  
+
   // Sidebar colors
   static const sidebar = Color(0xFF0F172A);
   static const sidebarText = Color(0xFFCBD5E1);
   static const sidebarMuted = Color(0xFF64748B);
   static const sidebarHover = Color(0xFF1E293B);
-  
+
   // Status colors
   static const success = Color(0xFF16A34A);
   static const successLight = Color(0xFFF0FDF4);
@@ -46,7 +46,7 @@ class AppTheme {
     ),
     scaffoldBackgroundColor: AppColors.bg,
     dividerColor: AppColors.border,
-    
+
     // Text theme - matching Setting Nama typography
     textTheme: const TextTheme(
       displayLarge: TextStyle(
@@ -124,7 +124,7 @@ class AppTheme {
         color: AppColors.textMuted,
       ),
     ),
-    
+
     // Card theme
     cardTheme: CardThemeData(
       color: AppColors.surface,
@@ -135,7 +135,7 @@ class AppTheme {
       ),
       margin: EdgeInsets.zero,
     ),
-    
+
     // Dialog theme
     dialogTheme: DialogThemeData(
       backgroundColor: AppColors.surface,
@@ -143,7 +143,7 @@ class AppTheme {
       elevation: 8,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
     ),
-    
+
     // Popup menu theme
     popupMenuTheme: PopupMenuThemeData(
       color: AppColors.surface,
@@ -154,26 +154,26 @@ class AppTheme {
         side: const BorderSide(color: AppColors.border),
       ),
     ),
-    
+
     menuTheme: const MenuThemeData(
       style: MenuStyle(
         backgroundColor: WidgetStatePropertyAll(AppColors.surface),
         surfaceTintColor: WidgetStatePropertyAll(Colors.transparent),
       ),
     ),
-    
+
     dropdownMenuTheme: const DropdownMenuThemeData(
       menuStyle: MenuStyle(
         backgroundColor: WidgetStatePropertyAll(AppColors.surface),
         surfaceTintColor: WidgetStatePropertyAll(Colors.transparent),
       ),
     ),
-    
+
     datePickerTheme: const DatePickerThemeData(
       backgroundColor: AppColors.surface,
       surfaceTintColor: Colors.transparent,
     ),
-    
+
     // Segmented button - matching Setting Nama tabs
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(
@@ -191,7 +191,7 @@ class AppTheme {
         shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
       ),
     ),
-    
+
     // Outlined button
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
@@ -202,7 +202,7 @@ class AppTheme {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       ),
     ),
-    
+
     // Filled button - primary action
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
@@ -213,7 +213,7 @@ class AppTheme {
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       ),
     ),
-    
+
     // Elevated button
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
@@ -225,7 +225,7 @@ class AppTheme {
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
       ),
     ),
-    
+
     // Input decoration - matching Setting Nama inputs
     inputDecorationTheme: InputDecorationTheme(
       isDense: true,
@@ -257,7 +257,7 @@ class AppTheme {
         borderSide: const BorderSide(color: AppColors.error, width: 2),
       ),
     ),
-    
+
     // Chip theme
     chipTheme: ChipThemeData(
       backgroundColor: AppColors.surfaceAlt,

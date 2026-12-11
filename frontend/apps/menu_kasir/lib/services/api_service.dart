@@ -113,8 +113,9 @@ class ApiService {
   /// Cek apakah server RAKA POS menjawab di alamat itu.
   static Future<bool> cekServer(String alamat) async {
     try {
-      final res = await Dio(BaseOptions(connectTimeout: const Duration(seconds: 3), receiveTimeout: const Duration(seconds: 3)))
-          .get('${akar(alamat)}/health');
+      final res =
+          await Dio(BaseOptions(connectTimeout: const Duration(seconds: 3), receiveTimeout: const Duration(seconds: 3)))
+              .get('${akar(alamat)}/health');
       return res.statusCode == 200;
     } catch (_) {
       return false;
@@ -124,8 +125,9 @@ class ApiService {
   /// Cek server cadangan: harus server lokal RAKA POS (MODE=lokal). Mengembalikan nama toko & sinkron terakhir.
   static Future<Map<String, dynamic>?> cekCadangan(String alamat) async {
     try {
-      final res = await Dio(BaseOptions(connectTimeout: const Duration(seconds: 3), receiveTimeout: const Duration(seconds: 3)))
-          .get('${akar(alamat)}/api/v1/lokal/status');
+      final res =
+          await Dio(BaseOptions(connectTimeout: const Duration(seconds: 3), receiveTimeout: const Duration(seconds: 3)))
+              .get('${akar(alamat)}/api/v1/lokal/status');
       final d = (res.data as Map<String, dynamic>)['data'] as Map<String, dynamic>;
       return d['mode'] == 'lokal' ? d : null;
     } catch (_) {
@@ -204,7 +206,7 @@ class ApiService {
 
   Future<dynamic> put(String path, [Object? body]) => _send((o) => _dio.put(path, data: body, options: o));
 
-  Future<dynamic> delete(String path) => _send((o) => _dio.delete(path, options: o));
+  Future<dynamic> delete(String path, [Object? body]) => _send((o) => _dio.delete(path, data: body, options: o));
 
   /// Login ke satu toko (storeId kosong = toko asal akun). Respons memuat semua toko yang boleh dibuka.
   /// Kalau server online tidak terjangkau dan server cadangan diatur, login ke server cadangan (MODE OFFLINE).
@@ -382,8 +384,10 @@ class ApiService {
           e.type == DioExceptionType.connectionTimeout ||
           (e.type == DioExceptionType.unknown && (e.error is SocketException || e.requestOptions.method == 'GET'));
       if (belumSampai) {
-        throw ApiException('Tidak bisa terhubung ke server $alamat. Pastikan server RAKA POS menyala dan alamatnya benar.',
-            null, true);
+        throw ApiException(
+            'Tidak bisa terhubung ke server $alamat. Pastikan server RAKA POS menyala dan alamatnya benar.',
+            null,
+            true);
       }
       if (e.type == DioExceptionType.receiveTimeout || e.type == DioExceptionType.sendTimeout) {
         throw ApiException('Koneksi ke server $alamat terputus saat menunggu jawaban. Cek dulu apakah data '

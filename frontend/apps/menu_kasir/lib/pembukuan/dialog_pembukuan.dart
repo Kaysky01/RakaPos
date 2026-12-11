@@ -68,7 +68,10 @@ class _TambahPengeluaranDialogState extends ConsumerState<TambahPengeluaranDialo
           children: [
             FieldBaris(
               label: 'Pengeluaran',
-              child: TextField(controller: _ket, autofocus: true, decoration: const InputDecoration(hintText: 'mis. Bayar listrik', isDense: true)),
+              child: TextField(
+                  controller: _ket,
+                  autofocus: true,
+                  decoration: const InputDecoration(hintText: 'mis. Bayar listrik', isDense: true)),
             ),
             FieldBaris(
               label: 'Jumlah',
@@ -79,7 +82,9 @@ class _TambahPengeluaranDialogState extends ConsumerState<TambahPengeluaranDialo
                 decoration: const InputDecoration(prefixText: 'Rp ', isDense: true),
               ),
             ),
-            FieldBaris(label: 'Metode pembayaran', child: PilihMetode(nilai: _metode, onChanged: (m) => setState(() => _metode = m))),
+            FieldBaris(
+                label: 'Metode pembayaran',
+                child: PilihMetode(nilai: _metode, onChanged: (m) => setState(() => _metode = m))),
           ],
         ),
       );
@@ -97,7 +102,8 @@ class KaryawanPilihan {
   final bool? hadirHariIni; // null = belum diabsen
   final String? ijin;
 
-  const KaryawanPilihan(this.id, this.nama, this.pekerjaan, this.gajiBulanan, this.uangHarian, this.sisaGaji, this.hadirHariIni, this.ijin);
+  const KaryawanPilihan(this.id, this.nama, this.pekerjaan, this.gajiBulanan, this.uangHarian, this.sisaGaji,
+      this.hadirHariIni, this.ijin);
 
   factory KaryawanPilihan.dari(Map<String, dynamic> j) {
     final absen = j['absen_hari_ini'] as Map<String, dynamic>?;
@@ -181,7 +187,9 @@ class _BonGajiDialogState extends ConsumerState<BonGajiDialog> with _Simpan {
                     initialValue: k,
                     isDense: true,
                     hint: const Text('Pilih karyawan'),
-                    items: [for (final x in _list!) DropdownMenuItem(value: x, child: Text('${x.nama}  ·  ${x.pekerjaan}'))],
+                    items: [
+                      for (final x in _list!) DropdownMenuItem(value: x, child: Text('${x.nama}  ·  ${x.pekerjaan}'))
+                    ],
                     onChanged: (v) => setState(() => _pilih = v),
                   ),
                 ),
@@ -209,7 +217,9 @@ class _BonGajiDialogState extends ConsumerState<BonGajiDialog> with _Simpan {
                     decoration: const InputDecoration(prefixText: 'Rp ', isDense: true),
                   ),
                 ),
-                FieldBaris(label: 'Metode pembayaran', child: PilihMetode(nilai: _metode, onChanged: (m) => setState(() => _metode = m))),
+                FieldBaris(
+                    label: 'Metode pembayaran',
+                    child: PilihMetode(nilai: _metode, onChanged: (m) => setState(() => _metode = m))),
                 const Text(
                   'Sisa gaji = gaji bulanan − bon − gaji yang sudah diambil bulan ini. Atur gaji di Daftar Karyawan.',
                   style: TextStyle(fontSize: 12, color: AppColors.textMuted),
@@ -273,8 +283,12 @@ class _UangHarianDialogState extends ConsumerState<UangHarianDialog> with _Simpa
     simpan(
       () => ref.read(apiServiceProvider).post('/pengeluaran-karyawan/harian', {
         'metode': _metode,
-        'hadir': [for (final k in hadir) {'karyawan_id': k.id, 'jumlah': parseRupiah(_jumlah[k.id]!.text)}],
-        'tidak_hadir': [for (final k in tidak) {'karyawan_id': k.id, 'ijin': _ijin[k.id]!.text.trim()}],
+        'hadir': [
+          for (final k in hadir) {'karyawan_id': k.id, 'jumlah': parseRupiah(_jumlah[k.id]!.text)}
+        ],
+        'tidak_hadir': [
+          for (final k in tidak) {'karyawan_id': k.id, 'ijin': _ijin[k.id]!.text.trim()}
+        ],
       }),
       konfirmasiJudul: 'Apakah sudah benar?',
       konfirmasiPesan: '${hadir.length} hadir, ${tidak.length} tidak hadir. '
@@ -301,7 +315,9 @@ class _UangHarianDialogState extends ConsumerState<UangHarianDialog> with _Simpa
                 const SizedBox(height: 10),
                 for (final k in list) _baris(k),
                 const SizedBox(height: 12),
-                FieldBaris(label: 'Metode pembayaran', child: PilihMetode(nilai: _metode, onChanged: (m) => setState(() => _metode = m))),
+                FieldBaris(
+                    label: 'Metode pembayaran',
+                    child: PilihMetode(nilai: _metode, onChanged: (m) => setState(() => _metode = m))),
               ],
             ),
     );
@@ -322,7 +338,10 @@ class _UangHarianDialogState extends ConsumerState<UangHarianDialog> with _Simpa
           Expanded(
             flex: 4,
             child: Text.rich(TextSpan(children: [
-              TextSpan(text: k.nama, style: TextStyle(fontWeight: FontWeight.w500, color: sudah ? AppColors.textMuted : AppColors.textPrimary)),
+              TextSpan(
+                  text: k.nama,
+                  style: TextStyle(
+                      fontWeight: FontWeight.w500, color: sudah ? AppColors.textMuted : AppColors.textPrimary)),
               TextSpan(text: '  ${k.pekerjaan}', style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
             ])),
           ),
@@ -389,7 +408,10 @@ class _KirimSaldoDialogState extends ConsumerState<KirimSaldoDialog> with _Simpa
   void _kirim() {
     final n = parseRupiah(_jumlah.text);
     if (n < 1) return tampilkanError(context, 'Isi jumlah saldo yang dikirim');
-    if (n > _tersedia) return tampilkanError(context, 'Melebihi saldo ${_metode == 'cash' ? 'cash' : 'rekening'} (${rupiahTanda(_tersedia)})');
+    if (n > _tersedia) {
+      return tampilkanError(
+          context, 'Melebihi saldo ${_metode == 'cash' ? 'cash' : 'rekening'} (${rupiahTanda(_tersedia)})');
+    }
     final cara = _metode == 'cash' ? 'cash' : 'transfer ke ${_rek.text.trim()}';
     simpan(
       () => ref.read(apiServiceProvider).post('/penarikan-saldo', {
@@ -429,10 +451,12 @@ class _KirimSaldoDialogState extends ConsumerState<KirimSaldoDialog> with _Simpa
                   onSelectionChanged: (s) => setState(() => _tujuan = s.first),
                 ),
               ),
-            FieldBaris(label: 'Dari', child: PilihMetode(nilai: _metode, onChanged: (m) => setState(() => _metode = m))),
+            FieldBaris(
+                label: 'Dari', child: PilihMetode(nilai: _metode, onChanged: (m) => setState(() => _metode = m))),
             FieldBaris(
               label: 'Saldo tersedia',
-              child: Text(rupiahTanda(_tersedia), style: angkaStyle.copyWith(fontSize: 14, fontWeight: FontWeight.w600)),
+              child:
+                  Text(rupiahTanda(_tersedia), style: angkaStyle.copyWith(fontSize: 14, fontWeight: FontWeight.w600)),
             ),
             FieldBaris(
               label: 'Jumlah',
@@ -456,7 +480,8 @@ class _KirimSaldoDialogState extends ConsumerState<KirimSaldoDialog> with _Simpa
             if (_metode == 'transfer')
               FieldBaris(
                 label: 'Rekening tujuan',
-                child: TextField(controller: _rek, decoration: const InputDecoration(hintText: 'mis. BCA 87462837', isDense: true)),
+                child: TextField(
+                    controller: _rek, decoration: const InputDecoration(hintText: 'mis. BCA 87462837', isDense: true)),
               ),
           ],
         ),

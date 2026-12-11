@@ -211,7 +211,9 @@ class _DialogNotifState extends ConsumerState<_DialogNotif> {
             ),
           ),
           const SizedBox(height: 6),
-          const Text('Bon customer dibayar dari layar Penjualan (Bayar Bon); struknya tercetak di kasir ini.',
+          const Text(
+              'Bon customer dibayar dari layar Penjualan (Bayar Bon); struk cicilan tercetak di kasir ini, '
+              'pelunasan dicetak di penjualan (di kasir hanya pemberitahuan).',
               style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
         ]),
       ),

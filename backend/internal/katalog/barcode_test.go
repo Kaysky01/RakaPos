@@ -94,27 +94,76 @@ func TestKodeMerkAsli(t *testing.T) {
 	bukan := []string{"Borindo", "Aisin", "Gates", "Glory Parts", "Original555", "Oriental", "GG", "Asliku"}
 	for _, n := range []int{1, 2, 3} {
 		for _, nama := range asli {
-			k := kodeDasarMerk(nama, n)
-			if len(k) != n || k[0] != 'G' || !kodeMerkBoleh(nama, k) {
+			k := kodeDasarMerk(nama, n, "G")[0]
+			if len(k) != n || k[0] != 'G' || !kodeMerkBoleh(nama, k, "G") {
 				t.Errorf("kodeDasarMerk(%q, %d) = %q, mau diawali G", nama, n, k)
 			}
 		}
 		for _, nama := range bukan {
-			k := kodeDasarMerk(nama, n)
-			if len(k) != n || k[0] == 'G' || !kodeMerkBoleh(nama, k) {
+			k := kodeDasarMerk(nama, n, "G")[0]
+			if len(k) != n || k[0] == 'G' || !kodeMerkBoleh(nama, k, "G") {
 				t.Errorf("kodeDasarMerk(%q, %d) = %q, tidak boleh diawali G", nama, n, k)
 			}
 		}
 	}
-	if k := kodeDasarMerk("555 Asli", 2); k[1] != '5' {
+	if k := kodeDasarMerk("555 Asli", 2, "G")[0]; k[1] != '5' {
 		t.Errorf("555 Asli → %q, mau G5", k)
 	}
-	if k := kodeDasarMerk("RCA ori", 2); k != "GR" {
+	if k := kodeDasarMerk("RCA ori", 2, "G")[0]; k != "GR" {
 		t.Errorf("RCA ori → %q, mau GR", k)
 	}
 	// Variasi kode merk asli tetap diawali G (kodeBebas melewati yang melanggar).
-	k, err := kodeBebas("GR", func(k string) bool { return k != "GR" && kodeMerkBoleh("RCA ori", k) })
+	k, err := kodeBebas([]string{"GR"}, func(k string) bool { return k != "GR" && kodeMerkBoleh("RCA ori", k, "G") })
 	if err != nil || k[0] != 'G' || k == "GR" {
 		t.Errorf("variasi merk asli = %q, %v", k, err)
+	}
+}
+
+// Kode awal merk asli/ori bisa diganti dan lebih dari satu (bergiliran), dan aturannya hanya untuk merk.
+func TestHurufAsliDiatur(t *testing.T) {
+	// Huruf awal diacak: dalam banyak percobaan G dan A sama-sama pernah jadi yang pertama.
+	pertama := map[string]bool{}
+	for i := 0; i < 200; i++ {
+		d := kodeDasarMerk("RCA ori", 2, "GA")
+		if len(d) != 2 || d[0] == d[1] || (d[0] != "GR" && d[0] != "AR") || (d[1] != "GR" && d[1] != "AR") {
+			t.Fatalf("RCA ori dengan GA → %v, mau GR & AR", d)
+		}
+		pertama[d[0]] = true
+	}
+	if !pertama["GR"] || !pertama["AR"] {
+		t.Errorf("huruf awal tidak acak: %v", pertama)
+	}
+	for _, nama := range []string{"Aisin", "Gates", "Glory Aspira"} {
+		if k := kodeDasarMerk(nama, 2, "GA")[0]; k[0] == 'G' || k[0] == 'A' || !kodeMerkBoleh(nama, k, "GA") {
+			t.Errorf("%s (bukan asli) dengan GA → %q, tidak boleh diawali G/A", nama, k)
+		}
+	}
+	if !kodeMerkBoleh("RCA ori", "A7", "GA") || kodeMerkBoleh("RCA ori", "B7", "GA") {
+		t.Error("merk ori harus boleh diawali G atau A saja")
+	}
+	// Kalau semua kode berawalan G terpakai → pakai A.
+	k, err := kodeBebas(kodeDasarMerk("RCA ori", 1, "GA"), func(k string) bool { return k[0] != 'G' && kodeMerkBoleh("RCA ori", k, "GA") })
+	if err != nil || k != "A" {
+		t.Errorf("giliran ke A = %q, %v", k, err)
+	}
+	// Nama produk/mobil/sales: tanpa aturan asli/ori.
+	if k := kodeDasarJenis("produk", "Kampas Ori", 3, "G")[0]; k[0] != 'K' {
+		t.Errorf("produk Kampas Ori → %q, mau diawali K", k)
+	}
+	if !kodeBolehJenis("sales", "Glory", "GL", "G") || !kodeBolehJenis("produk", "Kampas Ori", "KO2", "G") {
+		t.Error("aturan asli/ori tidak boleh berlaku di produk/sales")
+	}
+	if kodeBolehJenis("merk", "Gates", "GA", "G") {
+		t.Error("merk bukan asli tidak boleh diawali G")
+	}
+	for _, h := range []string{"G", "GA", "G2A"} {
+		if (AturanBarcode{Produk: 3, Mobil: 2, Merk: 2, Sales: 2, Acak: 2, HurufAsli: h}).Validasi() != nil {
+			t.Errorf("huruf %q harus sah", h)
+		}
+	}
+	for _, h := range []string{"", "GG", "G-A", "ga"} {
+		if (AturanBarcode{Produk: 3, Mobil: 2, Merk: 2, Sales: 2, Acak: 2, HurufAsli: h}).Validasi() == nil {
+			t.Errorf("huruf %q harus ditolak", h)
+		}
 	}
 }

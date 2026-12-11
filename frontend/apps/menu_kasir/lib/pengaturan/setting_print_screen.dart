@@ -349,7 +349,8 @@ class _KartuPrinterNotaState extends ConsumerState<KartuPrinterNota> {
                           ),
                         ],
                       ),
-                      const _Ket('Laci dicolok ke printer nota. Kalau tombol tes tidak membuka laci, simpan dulu lalu coba '
+                      const _Ket(
+                          'Laci dicolok ke printer nota. Kalau tombol tes tidak membuka laci, simpan dulu lalu coba '
                           'Pin 5. Pastikan printer nota di atas sudah dipilih.'),
                       const SizedBox(height: 10),
                       Wrap(

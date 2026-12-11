@@ -27,6 +27,8 @@ var masters = map[string]masterDef{
 	"merk":   {"merk", "merk", []string{"nama", "kode_barcode"}, "kode_barcode"},
 	"sales":  {"sales", "sales", []string{"nama", "kode_barcode"}, "kode_barcode"},
 	"rak":    {"rak", "rak", []string{"kode"}, ""},
+	// Nama harga pasaran tambahan (pilihan "Lainnya" di isian Harga Pasaran Tambahan).
+	"pasaran": {"pasaran", "nama_pasaran", []string{"nama"}, ""},
 }
 
 func (h *Handler) master(c *gin.Context) (masterDef, bool) {
@@ -143,6 +145,33 @@ func (h *Handler) simpanMaster(c *gin.Context) {
 	api.OK(c, out)
 }
 
+// kodeSaran: kode barcode otomatis untuk nama yang sedang diketik di form (belum disimpan), supaya langsung
+// tampil di isian dan masih bisa diubah. Hasilnya sama dengan kode yang dibuat server kalau isian dikosongkan.
+func (h *Handler) kodeSaran(c *gin.Context) {
+	def, ok := h.master(c)
+	if !ok {
+		return
+	}
+	nama := strings.TrimSpace(c.Query("nama"))
+	if def.kode == "" || nama == "" {
+		api.OK(c, gin.H{"kode": ""})
+		return
+	}
+	storeID := api.KatalogID(c)
+	a, err := LoadAturan(c, h.db, storeID)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	panjang := a.panjangMaster(def.jenis)
+	kode, err := h.kodeUnik(c, def, storeID, c.Query("id"), nama, kodeDasarJenis(def.jenis, nama, panjang, a.huruf()), a.huruf(), nil)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	api.OK(c, gin.H{"kode": kode})
+}
+
 // isiMaster memvalidasi body dan mengisi kode/nama turunan yang kosong.
 func (h *Handler) isiMaster(ctx context.Context, def masterDef, body map[string]*string, storeID, id string) ([]any, error) {
 	get := func(col string) string {
@@ -156,13 +185,13 @@ func (h *Handler) isiMaster(ctx context.Context, def masterDef, body map[string]
 		return nil, api.BadRequest(strings.ToUpper(def.cols[0][:1]) + def.cols[0][1:] + " wajib diisi")
 	}
 
-	panjang := 0
+	panjang, huruf := 0, hurufAsliDefault
 	if def.kode != "" {
 		a, err := LoadAturan(ctx, h.db, storeID)
 		if err != nil {
 			return nil, err
 		}
-		panjang = a.panjangMaster(def.jenis)
+		panjang, huruf = a.panjangMaster(def.jenis), a.huruf()
 	}
 
 	vals := make([]any, len(def.cols))
@@ -170,7 +199,7 @@ func (h *Handler) isiMaster(ctx context.Context, def masterDef, body map[string]
 		v := get(col)
 		switch {
 		case v != "" && col == def.kode:
-			kode, err := h.cekKodeManual(ctx, def, storeID, id, v, panjang, utama)
+			kode, err := h.cekKodeManual(ctx, def, storeID, id, v, panjang, utama, huruf)
 			if err != nil {
 				return nil, err
 			}
@@ -178,7 +207,7 @@ func (h *Handler) isiMaster(ctx context.Context, def masterDef, body map[string]
 		case v != "":
 			vals[i] = v
 		case col == def.kode:
-			kode, err := h.kodeUnik(ctx, def, storeID, id, utama, kodeDasarJenis(def.jenis, utama, panjang), nil)
+			kode, err := h.kodeUnik(ctx, def, storeID, id, utama, kodeDasarJenis(def.jenis, utama, panjang, huruf), huruf, nil)
 			if err != nil {
 				return nil, err
 			}
@@ -200,7 +229,7 @@ func (h *Handler) isiMaster(ctx context.Context, def masterDef, body map[string]
 
 // cekKodeManual: kode yang diketik user harus sepanjang aturan dan belum dipakai.
 // Kode lama yang tidak diubah dibiarkan walau panjangnya beda (dirapikan lewat "Samakan kode lama").
-func (h *Handler) cekKodeManual(ctx context.Context, def masterDef, storeID, id, v string, panjang int, nama string) (string, error) {
+func (h *Handler) cekKodeManual(ctx context.Context, def masterDef, storeID, id, v string, panjang int, nama, huruf string) (string, error) {
 	kode := strings.ToUpper(v)
 	if id != "" {
 		var lama string
@@ -213,11 +242,11 @@ func (h *Handler) cekKodeManual(ctx context.Context, def masterDef, storeID, id,
 	if r := bersih(kode); string(r) != kode || len(r) != panjang {
 		return "", api.BadRequest(fmt.Sprintf("Kode barcode %s harus %d huruf/angka", def.jenis, panjang))
 	}
-	if !kodeBolehJenis(def.jenis, nama, kode) {
+	if !kodeBolehJenis(def.jenis, nama, kode, huruf) {
 		if MerkAsli(nama) {
-			return "", api.BadRequest("Nama mengandung asli/original/ori/genuine: kode barcode harus diawali huruf G")
+			return "", api.BadRequest("Merk mengandung asli/original/ori/genuine: kode barcode harus diawali " + hurufAtau(huruf))
 		}
-		return "", api.BadRequest("Kode barcode diawali G khusus nama yang mengandung asli/original/ori/genuine; pakai huruf depan lain")
+		return "", api.BadRequest("Kode barcode diawali " + hurufAtau(huruf) + " khusus merk yang mengandung asli/original/ori/genuine; pakai huruf depan lain")
 	}
 	var ada int
 	if err := h.db.QueryRowContext(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE store_id = ? AND %s = ? AND id <> ?`,
@@ -230,31 +259,28 @@ func (h *Handler) cekKodeManual(ctx context.Context, def masterDef, storeID, id,
 	return kode, nil
 }
 
-// kodeUnik mencari variasi kode dasar (panjang tetap) yang belum dipakai. `terpakai` (opsional)
-// berisi kode yang sudah dipesan dalam proses yang sama dan belum tersimpan.
-func (h *Handler) kodeUnik(ctx context.Context, def masterDef, storeID, id, nama, dasar string, terpakai map[string]bool) (string, error) {
-	for n := 0; ; n++ {
-		kode := dasar
-		if n > 0 {
-			var ok bool
-			if kode, ok = varianKode(dasar, n); !ok {
-				return "", api.Conflict("Kode barcode " + def.jenis + " sudah habis, tambah panjang kode di Setting Kode")
-			}
-		}
-		if terpakai[kode] || !kodeBolehJenis(def.jenis, nama, kode) {
-			continue
+// kodeUnik mencari variasi kode dasar (panjang tetap) yang belum dipakai. Dasar dicoba berurutan
+// (merk asli: satu per huruf asli, urutan acak): variasi dasar pertama habis → lanjut dasar berikutnya.
+// `terpakai` (opsional) berisi kode yang sudah dipesan dalam proses yang sama dan belum tersimpan.
+func (h *Handler) kodeUnik(ctx context.Context, def masterDef, storeID, id, nama string, dasar []string, huruf string, terpakai map[string]bool) (string, error) {
+	var errDB error
+	kode, err := kodeBebas(dasar, func(kode string) bool {
+		if errDB != nil || terpakai[kode] || !kodeBolehJenis(def.jenis, nama, kode, huruf) {
+			return false
 		}
 		var ada int
-		err := h.db.QueryRowContext(ctx, fmt.Sprintf(
+		errDB = h.db.QueryRowContext(ctx, fmt.Sprintf(
 			`SELECT COUNT(*) FROM %s WHERE store_id = ? AND %s = ? AND id <> ?`, def.table, def.kode),
 			storeID, kode, id).Scan(&ada)
-		if err != nil {
-			return "", err
-		}
-		if ada == 0 {
-			return kode, nil
-		}
+		return errDB == nil && ada == 0
+	})
+	if errDB != nil {
+		return "", errDB
 	}
+	if err != nil {
+		return "", api.Conflict("Kode barcode " + def.jenis + " sudah habis, tambah panjang kode di Setting Kode")
+	}
+	return kode, nil
 }
 
 func (h *Handler) hapusMaster(c *gin.Context) {
@@ -262,7 +288,7 @@ func (h *Handler) hapusMaster(c *gin.Context) {
 	if !ok {
 		return
 	}
-	jenis := map[string]string{"produk": "Nama produk", "mobil": "Mobil", "merk": "Merk", "sales": "Sales", "rak": "Rak"}[def.jenis]
+	jenis := map[string]string{"produk": "Nama produk", "mobil": "Mobil", "merk": "Merk", "sales": "Sales", "rak": "Rak", "pasaran": "Nama pasaran"}[def.jenis]
 	err := h.hapusKeSampah(c, jenis, fmt.Sprintf(`SELECT %s FROM %s WHERE id = ?`, def.cols[0], def.table), def.table,
 		c.Param("id"), fmt.Sprintf(`DELETE FROM %s WHERE id = ? AND store_id = ?`, def.table), c.Param("id"), api.KatalogID(c))
 	var me *mysql.MySQLError

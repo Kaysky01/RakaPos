@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../services/api_service.dart';
 import '../widgets/dialogs.dart';
 import 'models.dart';
+import 'pembulatan_modal.dart';
 import 'ui.dart';
 
 /// Popup Setting Harga Modal (PDF hal. 23): cara memilih modal acuan yang tampil di Setting Harga & layar
@@ -24,6 +25,7 @@ class _DialogSettingModal extends StatefulWidget {
 
 class _DialogSettingModalState extends State<_DialogSettingModal> {
   final _bulan = TextEditingController();
+  final _pembulatan = DaftarPembulatan();
   String _mode = 'stok';
   int _jumlahNaik = 0;
   bool _siap = false;
@@ -40,6 +42,7 @@ class _DialogSettingModalState extends State<_DialogSettingModal> {
   @override
   void dispose() {
     _bulan.dispose();
+    _pembulatan.dispose();
     super.dispose();
   }
 
@@ -51,6 +54,7 @@ class _DialogSettingModalState extends State<_DialogSettingModal> {
         _mode = s['mode'] as String? ?? 'stok';
         _bulan.text = '${(s['bulan'] as num?)?.toInt() ?? 5}';
         _jumlahNaik = (s['jumlah_naik'] as num?)?.toInt() ?? 0;
+        if (!_siap) _pembulatan.isi(s['pembulatan_modal'] as List?);
         _siap = true;
       });
     } on ApiException catch (e) {
@@ -70,6 +74,7 @@ class _DialogSettingModalState extends State<_DialogSettingModal> {
     });
     try {
       await widget.api.put('/setting/harga-modal', {'mode': _mode, 'bulan': bulan});
+      await widget.api.put('/setting/pembulatan-modal', {'pembulatan': _pembulatan.json});
       if (mounted) Navigator.pop(context, true);
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -111,7 +116,7 @@ class _DialogSettingModalState extends State<_DialogSettingModal> {
         judul: 'Setting Harga Modal',
         loading: _loading,
         onAksi: _siap ? _simpan : null,
-        lebar: 560,
+        lebar: 720,
         child: !_siap && _error == null
             ? const Padding(padding: EdgeInsets.all(24), child: Memuat())
             : Column(
@@ -171,6 +176,8 @@ class _DialogSettingModalState extends State<_DialogSettingModal> {
                       ? 'Belum ada merk yang modalnya dinaikkan manual.'
                       : '$_jumlahNaik merk sedang memakai modal yang dinaikkan manual. '
                           'Kenaikan otomatis gugur begitu stok baru merk itu masuk.'),
+                  const Divider(height: 28),
+                  IsianPembulatanModal(data: _pembulatan),
                 ],
               ),
       ),

@@ -11,7 +11,8 @@ typedef HasilUpdateHarga = ({int naik, int usulan});
 
 /// Popup Setting Harga Pasaran Otomatis (mockup): update tiap N bulan, pembulatan bertingkat,
 /// dan tombol update sekarang. Mengembalikan hasil update kalau tombol update dipakai, `null` kalau tidak.
-Future<(bool disimpan, HasilUpdateHarga? hasil)> dialogSettingHargaOtomatis(BuildContext context, ApiService api) async {
+Future<(bool disimpan, HasilUpdateHarga? hasil)> dialogSettingHargaOtomatis(
+    BuildContext context, ApiService api) async {
   final r = await showDialog<(bool, HasilUpdateHarga?)>(
     context: context,
     barrierDismissible: false,
@@ -32,7 +33,8 @@ class _BarisBulat {
     bulat.text = angka((j['bulat'] as num).toInt());
   }
 
-  Map<String, int> get json => {'dari': parseRupiah(dari.text), 'sampai': parseRupiah(sampai.text), 'bulat': parseRupiah(bulat.text)};
+  Map<String, int> get json =>
+      {'dari': parseRupiah(dari.text), 'sampai': parseRupiah(sampai.text), 'bulat': parseRupiah(bulat.text)};
 
   bool get kosong => dari.text.trim().isEmpty && sampai.text.trim().isEmpty && bulat.text.trim().isEmpty;
 
@@ -161,7 +163,10 @@ class _DialogSettingState extends State<_DialogSetting> {
           isian(b.bulat),
           IconButton(
             tooltip: 'Hapus baris',
-            onPressed: () => setState(() => _bulat.removeAt(i).dispose()),
+            onPressed: () async {
+              if (!await konfirmasiHapus(context, judul: 'Apakah yakin menghapus baris ini?')) return;
+              setState(() => _bulat.removeAt(i).dispose());
+            },
             icon: const Icon(Icons.close, size: 18, color: AppColors.textMuted),
           ),
         ],
@@ -198,7 +203,8 @@ class _DialogSettingState extends State<_DialogSetting> {
                   const Text('bulan', style: TextStyle(fontSize: 13.5)),
                 ]),
                 const SizedBox(height: 4),
-                const TeksKecil('Harga pasaran = rata-rata harga jual selama periode ini, dihitung ulang otomatis tiap periode.'),
+                const TeksKecil(
+                    'Harga pasaran = rata-rata harga jual selama periode ini, dihitung ulang otomatis tiap periode.'),
                 const SizedBox(height: 16),
                 const Text('Pembulatan', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
                 const SizedBox(height: 8),
@@ -209,7 +215,8 @@ class _DialogSettingState extends State<_DialogSetting> {
                   label: const Text('Tambah'),
                 ),
                 const SizedBox(height: 4),
-                const TeksKecil('Dibulatkan ke atas, mis. 12.300 → 12.500. Harga di luar semua rentang tidak dibulatkan.'),
+                const TeksKecil(
+                    'Dibulatkan ke atas, mis. 12.300 → 12.500. Harga di luar semua rentang tidak dibulatkan.'),
                 const SizedBox(height: 16),
                 OutlinedButton.icon(
                   onPressed: _loading ? null : _updateSekarang,
@@ -233,11 +240,15 @@ class _DialogSettingState extends State<_DialogSetting> {
 /// Yang dicentang diupdate, yang tidak tetap memakai harga lama. "Nanti" = biarkan menunggu.
 /// Mengembalikan true kalau ada keputusan yang disimpan.
 Future<bool> dialogUsulanHarga(BuildContext context, ApiService api) async =>
-    await showDialog<bool>(context: context, barrierDismissible: false, builder: (_) => _DialogUsulan(api: api)) ?? false;
+    await showDialog<bool>(context: context, barrierDismissible: false, builder: (_) => _DialogUsulan(api: api)) ??
+    false;
 
 class _Usulan {
   final String id, produk, mobil, merk;
   final int lama, baru;
+
+  /// Kapan harga lama terakhir diubah (waktu lengkap kalau ada, selain itu tanggal).
+  final String? lamaDiubah, lamaTanggal;
 
   _Usulan(Map<String, dynamic> j)
       : id = j['produk_merk_id'] as String,
@@ -245,7 +256,9 @@ class _Usulan {
         mobil = j['mobil'] as String? ?? '',
         merk = j['merk'] as String? ?? '',
         lama = (j['harga_lama'] as num).toInt(),
-        baru = (j['harga_baru'] as num).toInt();
+        baru = (j['harga_baru'] as num).toInt(),
+        lamaDiubah = j['harga_lama_diubah'] as String?,
+        lamaTanggal = j['harga_lama_tanggal'] as String?;
 }
 
 class _DialogUsulan extends StatefulWidget {
@@ -286,8 +299,14 @@ class _DialogUsulanState extends State<_DialogUsulan> {
     });
     try {
       await widget.api.post('/harga-pasaran/usulan', {
-        'setujui': [for (final u in list) if (_dipilih.contains(u.id)) u.id],
-        'tolak': [for (final u in list) if (!_dipilih.contains(u.id)) u.id],
+        'setujui': [
+          for (final u in list)
+            if (_dipilih.contains(u.id)) u.id
+        ],
+        'tolak': [
+          for (final u in list)
+            if (!_dipilih.contains(u.id)) u.id
+        ],
       });
       if (mounted) Navigator.pop(context, true);
     } on ApiException catch (e) {
@@ -323,8 +342,10 @@ class _DialogUsulanState extends State<_DialogUsulan> {
                     contentPadding: EdgeInsets.zero,
                     controlAffinity: ListTileControlAffinity.leading,
                     value: semua,
-                    onChanged: (v) => setState(() => v == true ? _dipilih.addAll(list.map((u) => u.id)) : _dipilih.clear()),
-                    title: Text('Pilih semua (${list.length} produk)', style: const TextStyle(fontWeight: FontWeight.w600)),
+                    onChanged: (v) =>
+                        setState(() => v == true ? _dipilih.addAll(list.map((u) => u.id)) : _dipilih.clear()),
+                    title: Text('Pilih semua (${list.length} produk)',
+                        style: const TextStyle(fontWeight: FontWeight.w600)),
                   ),
                   const Divider(height: 1),
                   Flexible(
@@ -340,19 +361,31 @@ class _DialogUsulanState extends State<_DialogUsulan> {
                             onChanged: (v) => setState(() => v == true ? _dipilih.add(u.id) : _dipilih.remove(u.id)),
                             title: Text('${u.produk} ${u.merk}', style: const TextStyle(fontSize: 13.5)),
                             subtitle: u.mobil.isEmpty ? null : TeksKecil(u.mobil),
-                            secondary: Text.rich(
-                              TextSpan(children: [
-                                TextSpan(
-                                  text: rupiah(u.lama),
-                                  style: const TextStyle(color: AppColors.textMuted, decoration: TextDecoration.lineThrough),
+                            secondary: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      rupiah(u.lama),
+                                      style: const TextStyle(
+                                          fontSize: 13,
+                                          color: AppColors.textMuted,
+                                          decoration: TextDecoration.lineThrough),
+                                    ),
+                                    if (u.lamaDiubah != null || u.lamaTanggal != null)
+                                      TeksKecil(u.lamaDiubah != null ? waktu(u.lamaDiubah) : tanggal(u.lamaTanggal)),
+                                  ],
                                 ),
-                                const TextSpan(text: '  →  '),
-                                TextSpan(
-                                  text: rupiah(u.baru),
-                                  style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFFDC2626)),
+                                const Text('  →  ', style: TextStyle(fontSize: 13)),
+                                Text(
+                                  rupiah(u.baru),
+                                  style: const TextStyle(
+                                      fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFFDC2626)),
                                 ),
-                              ]),
-                              style: const TextStyle(fontSize: 13),
+                              ],
                             ),
                           ),
                       ],
@@ -365,7 +398,8 @@ class _DialogUsulanState extends State<_DialogUsulan> {
         TextButton(onPressed: _loading ? null : () => Navigator.pop(context, false), child: const Text('Nanti')),
         FilledButton(
           onPressed: list == null || _loading ? null : _simpan,
-          child: Text(_dipilih.isEmpty ? 'Simpan (semua pakai harga lama)' : 'Update ${_dipilih.length} produk terpilih'),
+          child:
+              Text(_dipilih.isEmpty ? 'Simpan (semua pakai harga lama)' : 'Update ${_dipilih.length} produk terpilih'),
         ),
       ],
     );

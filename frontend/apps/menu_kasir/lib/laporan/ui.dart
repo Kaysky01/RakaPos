@@ -52,7 +52,8 @@ class JudulSeksi extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: 8),
         child: Row(
           children: [
-            Text(teks, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+            Text(teks,
+                style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
             if (aksi != null) ...[const SizedBox(width: 12), aksi!],
           ],
         ),
@@ -113,7 +114,8 @@ class KartuAngka extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(judul, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+            Text(judul,
+                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
             const SizedBox(height: 8),
             ...isi,
             if (bawah != null) ...[const SizedBox(height: 10), bawah!],
@@ -241,5 +243,6 @@ class TombolHapus extends StatelessWidget {
 Widget selAngka(String teks, {bool tebal = false, Color? warna}) => Text(
       teks,
       textAlign: TextAlign.right,
-      style: angkaStyle.copyWith(fontWeight: tebal ? FontWeight.w600 : FontWeight.w400, color: warna ?? AppColors.textPrimary),
+      style: angkaStyle.copyWith(
+          fontWeight: tebal ? FontWeight.w600 : FontWeight.w400, color: warna ?? AppColors.textPrimary),
     );

@@ -615,7 +615,10 @@ class _DialogKirimState extends ConsumerState<_DialogKirim> {
                 ),
                 IconButton(
                   tooltip: 'Hapus',
-                  onPressed: () => setState(() => _isi.remove(x..laba.dispose())),
+                  onPressed: () async {
+                    if (!await konfirmasiHapus(context, judul: 'Apakah yakin menghapus baris ini?')) return;
+                    setState(() => _isi.remove(x..laba.dispose()));
+                  },
                   icon: const Icon(Icons.close, size: 18, color: AppColors.error),
                 ),
               ],

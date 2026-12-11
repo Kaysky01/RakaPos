@@ -19,7 +19,10 @@ int perluOrder(KatalogRow r) => r.stokIdeal > r.totalStok ? r.stokIdeal - r.tota
 
 /// Order Produk (PDF hal. 32-35): pilih sales -> klik barang -> masukkan ke keranjang -> Order.
 class OrderProdukScreen extends ConsumerStatefulWidget {
-  const OrderProdukScreen({super.key});
+  /// Pencarian awal, mis. dari tombol Perlu Order di Setting Stok Ideal.
+  final String cari;
+
+  const OrderProdukScreen({super.key, this.cari = ''});
 
   @override
   ConsumerState<OrderProdukScreen> createState() => _OrderProdukScreenState();
@@ -31,7 +34,7 @@ class _OrderProdukScreenState extends ConsumerState<OrderProdukScreen> {
   List<KatalogRow> _rows = const [];
   bool _loading = true;
   Object? _error;
-  String _q = '';
+  late String _q = widget.cari;
   bool _perluSaja = false;
 
   /// Filter "Pernah order di sales ini": id merk yang pernah diorder / masuk stok dari sales terpilih.
@@ -217,6 +220,7 @@ class _OrderProdukScreenState extends ConsumerState<OrderProdukScreen> {
                         KotakCari(
                           hint: 'Cari produk, mobil, merk...',
                           lebar: 320,
+                          awal: widget.cari,
                           onCari: (q) {
                             _q = q;
                             _muat();

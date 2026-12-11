@@ -21,8 +21,16 @@ const _kolom = [
 
 /// Judul kolom lain yang juga dikenali (template versi lama / ketikan bebas).
 const _alias = {
-  'nama': 'Nama Produk', 'produk': 'Nama Produk', 'tahun': 'Tahun Mobil', 'jumlah': 'Jumlah Stok', 'stok': 'Jumlah Stok',
-  'harga modal': 'Modal', 'rak': 'No Rak', 'barcode': 'Kode Barcode', 'catatan': 'Note', 'keterangan': 'Note',
+  'nama': 'Nama Produk',
+  'produk': 'Nama Produk',
+  'tahun': 'Tahun Mobil',
+  'jumlah': 'Jumlah Stok',
+  'stok': 'Jumlah Stok',
+  'harga modal': 'Modal',
+  'rak': 'No Rak',
+  'barcode': 'Kode Barcode',
+  'catatan': 'Note',
+  'keterangan': 'Note',
 };
 
 /// Download template Excel import katalog (berwarna, bertabel, dengan sheet Panduan) ke folder Downloads.
@@ -147,13 +155,17 @@ List<String> namaTerbacaImport(List<int> bytes) => [for (final b in _baca(bytes)
 /// Pilih file Excel → "Input barang & Cetak Barcode" → konfirmasi → masuk katalog/stok & cetak → "Lokasi Barang" → Selesai.
 /// Mengembalikan true kalau ada data yang masuk.
 Future<bool> importKatalog(BuildContext context, ApiService api) async {
-  final file = await openFile(acceptedTypeGroups: [const XTypeGroup(label: 'Excel', extensions: ['xlsx'])]);
+  final file = await openFile(acceptedTypeGroups: [
+    const XTypeGroup(label: 'Excel', extensions: ['xlsx'])
+  ]);
   if (file == null || !context.mounted) return false;
   List<_Baris> baris;
   try {
     baris = _baca(await file.readAsBytes());
   } catch (e) {
-    if (context.mounted) tampilkanError(context, 'File tidak bisa dibaca. Pastikan formatnya .xlsx sesuai template. ($e)');
+    if (context.mounted) {
+      tampilkanError(context, 'File tidak bisa dibaca. Pastikan formatnya .xlsx sesuai template. ($e)');
+    }
     return false;
   }
   if (!context.mounted) return false;
@@ -195,9 +207,11 @@ class _DialogImportState extends State<_DialogImport> {
   Future<void> _input() async {
     final baris = widget.baris;
     final berStok = baris.where((b) => b.jumlah > 0).length;
-    if (!await konfirmasi(context, judul: 'Apakah Sudah Benar?', ya: 'Ya, input stok & Print Barcode',
+    if (!await konfirmasi(context,
+        judul: 'Apakah Sudah Benar?',
+        ya: 'Ya, input stok & Print Barcode',
         pesan: '${baris.length} baris masuk ke katalog${berStok > 0 ? ', $berStok di antaranya dengan stok' : ''}. '
-            'Nama yang belum ada di Setting Nama dibuat otomatis.')) {
+            'Nama yang belum ada di Daftar Nama dibuat otomatis.')) {
       return;
     }
     setState(() {
@@ -231,7 +245,10 @@ class _DialogImportState extends State<_DialogImport> {
         return;
       }
       String? gagal;
-      final dicetak = [for (final m in masuk) if (m.label.jumlah > 0) m.label];
+      final dicetak = [
+        for (final m in masuk)
+          if (m.label.jumlah > 0) m.label
+      ];
       if (dicetak.isNotEmpty) {
         try {
           await cetakLabel(dicetak);
@@ -272,9 +289,11 @@ class _DialogImportState extends State<_DialogImport> {
             children: [
               Row(
                 children: [
-                  const Text('Input barang & Cetak Barcode', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                  const Text('Input barang & Cetak Barcode',
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                   const SizedBox(width: 12),
-                  Expanded(child: TeksKecil('${widget.namaFile} · ${baris.length} baris · modal ${rupiah(totalModal)}')),
+                  Expanded(
+                      child: TeksKecil('${widget.namaFile} · ${baris.length} baris · modal ${rupiah(totalModal)}')),
                 ],
               ),
               const SizedBox(height: 4),
@@ -306,14 +325,16 @@ class _DialogImportState extends State<_DialogImport> {
                   ],
                   rows: baris,
                   sel: (b, _) => [
-                    Sel(b.namaProduk.isEmpty ? '(kosong)' : b.namaProduk, tebal: true, warna: b.namaProduk.isEmpty ? const Color(0xFFDC2626) : null),
+                    Sel(b.namaProduk.isEmpty ? '(kosong)' : b.namaProduk,
+                        tebal: true, warna: b.namaProduk.isEmpty ? const Color(0xFFDC2626) : null),
                     Sel(mobil(b).isEmpty ? '-' : mobil(b)),
                     Sel(b.merk.isEmpty ? '-' : b.merk),
                     Sel(b.sales.isEmpty ? '-' : b.sales),
                     Sel(b.hargaModal == 0 ? '-' : rupiah(b.hargaModal)),
                     Sel(b.hargaPasaran == 0 ? '-' : rupiah(b.hargaPasaran)),
                     Sel(b.jumlah == 0 ? '-' : '${b.jumlah}'),
-                    Sel(b.stokIdeal == null ? 'otomatis' : '${b.stokIdeal}', warna: b.stokIdeal == null ? AppColors.textMuted : null),
+                    Sel(b.stokIdeal == null ? 'otomatis' : '${b.stokIdeal}',
+                        warna: b.stokIdeal == null ? AppColors.textMuted : null),
                     Sel(b.jumlah == 0 ? '-' : (b.kodeBarcode.isEmpty ? 'otomatis' : b.kodeBarcode),
                         warna: b.kodeBarcode.isEmpty ? AppColors.textMuted : AppColors.accent),
                     b.jumlah == 0
@@ -325,7 +346,8 @@ class _DialogImportState extends State<_DialogImport> {
                               textAlign: TextAlign.center,
                               keyboardType: TextInputType.number,
                               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                              decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 8)),
+                              decoration: const InputDecoration(
+                                  isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 8)),
                             ),
                           ),
                     Sel(b.rak.isEmpty ? '-' : b.rak, tebal: true),
@@ -339,12 +361,16 @@ class _DialogImportState extends State<_DialogImport> {
                   FilledButton.icon(
                     onPressed: _loading ? null : _input,
                     icon: _loading
-                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                         : const Icon(Icons.print_outlined, size: 18),
                     label: const Text('Input stok & Print Barcode'),
                   ),
                   const SizedBox(width: 12),
-                  OutlinedButton(onPressed: _loading ? null : () => Navigator.pop(context, false), child: const Text('Batal')),
+                  OutlinedButton(
+                      onPressed: _loading ? null : () => Navigator.pop(context, false), child: const Text('Batal')),
                 ],
               ),
             ],
@@ -460,7 +486,8 @@ class _DialogLokasiState extends State<_DialogLokasi> {
                             controller: m.rak,
                             textAlign: TextAlign.center,
                             textCapitalization: TextCapitalization.characters,
-                            decoration: const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 8)),
+                            decoration:
+                                const InputDecoration(isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 8)),
                           ),
                         )
                       : Sel(m.rak.text.trim().isEmpty ? '-' : m.rak.text.trim().toUpperCase(), tebal: true),
@@ -472,7 +499,10 @@ class _DialogLokasiState extends State<_DialogLokasi> {
       ),
       actions: [
         TextButton.icon(
-          onPressed: () => cetakLabel([for (final m in widget.masuk) if (m.label.jumlah > 0) m.label]).catchError((Object e) {
+          onPressed: () => cetakLabel([
+            for (final m in widget.masuk)
+              if (m.label.jumlah > 0) m.label
+          ]).catchError((Object e) {
             if (context.mounted) tampilkanError(context, 'Gagal cetak: $e');
           }),
           icon: const Icon(Icons.print_outlined),

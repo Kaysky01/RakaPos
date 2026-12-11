@@ -67,7 +67,10 @@ class _SudahDiorderScreenState extends ConsumerState<SudahDiorderScreen> {
   }
 
   Future<void> _hapusOrder(Map<String, dynamic> o) async {
-    if (!await konfirmasiHapus(context, pesan: 'Orderan ke ${o['sales']} (${o['jumlah_jenis']} jenis barang) akan dihapus.')) return;
+    if (!await konfirmasiHapus(context,
+        pesan: 'Orderan ke ${o['sales']} (${o['jumlah_jenis']} jenis barang) akan dihapus.')) {
+      return;
+    }
     try {
       await _api.delete('/order/${o['id']}');
       _muat();
@@ -115,7 +118,8 @@ class _SudahDiorderScreenState extends ConsumerState<SudahDiorderScreen> {
                     padding: const EdgeInsets.all(16),
                     child: Row(
                       children: [
-                        const Text('Tampilkan orderan berdasarkan', style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                        const Text('Tampilkan orderan berdasarkan',
+                            style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
                         const SizedBox(width: 10),
                         SegmentedButton<_Tampil>(
                           showSelectedIcon: false,
@@ -167,7 +171,9 @@ class _SudahDiorderScreenState extends ConsumerState<SudahDiorderScreen> {
                                                 Sel('${o['sales']}', tebal: true),
                                                 Text('untuk Cabang ${o['untuk_toko']}',
                                                     style: const TextStyle(
-                                                        fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFFB45309))),
+                                                        fontSize: 11.5,
+                                                        fontWeight: FontWeight.w600,
+                                                        color: Color(0xFFB45309))),
                                               ],
                                             ),
                                       Sel(tanggalPanjang(o['tanggal_order'])),
@@ -195,7 +201,8 @@ class _SudahDiorderScreenState extends ConsumerState<SudahDiorderScreen> {
                                     onTapRow: (it, _) => _buka(it['_order'] as Map<String, dynamic>),
                                     sel: (it, _) {
                                       final o = it['_order'] as Map<String, dynamic>;
-                                      final qty = (it['qty'] as num).toInt(), harga = (it['harga_satuan'] as num).toInt();
+                                      final qty = (it['qty'] as num).toInt(),
+                                          harga = (it['harga_satuan'] as num).toInt();
                                       return [
                                         Sel('${it['nama']}', tebal: true),
                                         Sel('${it['mobil']}'),
@@ -301,7 +308,9 @@ class _DialogTerimaState extends State<_DialogTerima> {
       builder: (ctx) => SimpleDialog(
         title: const Text('Printer barcode'),
         children: [
-          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, ''), child: Text('Tanya setiap cetak${sekarang == null ? '  ✓' : ''}')),
+          SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, ''),
+              child: Text('Tanya setiap cetak${sekarang == null ? '  ✓' : ''}')),
           for (final p in daftar)
             SimpleDialogOption(onPressed: () => Navigator.pop(ctx, p), child: Text('$p${p == sekarang ? '  ✓' : ''}')),
         ],
@@ -325,7 +334,9 @@ class _DialogTerimaState extends State<_DialogTerima> {
       tampilkanError(context, 'Isi lama tempo (hari)');
       return;
     }
-    if (!await konfirmasi(context, judul: 'Apakah Sudah Benar?', ya: 'Ya, input stok & Print Barcode',
+    if (!await konfirmasi(context,
+        judul: 'Apakah Sudah Benar?',
+        ya: 'Ya, input stok & Print Barcode',
         pesan: '${datang.length} jenis barang masuk ke stok toko dan masuk ke Nota Sales.')) {
       return;
     }
@@ -392,19 +403,27 @@ class _DialogTerimaState extends State<_DialogTerima> {
                   children: [
                     Text('Orderan ${o['sales']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                     const SizedBox(width: 12),
-                    Text('diorder ${tanggalPanjang(o['tanggal_order'])}', style: const TextStyle(color: AppColors.textSecondary)),
+                    Text('diorder ${tanggalPanjang(o['tanggal_order'])}',
+                        style: const TextStyle(color: AppColors.textSecondary)),
                     if (o['untuk_toko'] != null) ...[
                       const SizedBox(width: 12),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(color: const Color(0xFFFFEDD5), borderRadius: BorderRadius.circular(6)),
+                        decoration:
+                            BoxDecoration(color: const Color(0xFFFFEDD5), borderRadius: BorderRadius.circular(6)),
                         child: Text('Stok masuk ke Cabang ${o['untuk_toko']}',
-                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF9A3412))),
+                            style:
+                                const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF9A3412))),
                       ),
                     ],
                     const Spacer(),
-                    TextButton.icon(onPressed: _pilihPrinter, icon: const Icon(Icons.print_outlined, size: 18), label: const Text('Printer barcode')),
-                    IconButton(onPressed: _loading ? null : () => Navigator.pop(context, _berubah ? true : null), icon: const Icon(Icons.close)),
+                    TextButton.icon(
+                        onPressed: _pilihPrinter,
+                        icon: const Icon(Icons.print_outlined, size: 18),
+                        label: const Text('Printer barcode')),
+                    IconButton(
+                        onPressed: _loading ? null : () => Navigator.pop(context, _berubah ? true : null),
+                        icon: const Icon(Icons.close)),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -464,7 +483,8 @@ class _DialogTerimaState extends State<_DialogTerima> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text('Jenis barang datang: ${datang.length}   ·   Total barang datang: $barang'),
-                    Text('Total Pembelian: ${rupiah(total)}', style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.accent)),
+                    Text('Total Pembelian: ${rupiah(total)}',
+                        style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.accent)),
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -472,7 +492,10 @@ class _DialogTerimaState extends State<_DialogTerima> {
                         const SizedBox(width: 6),
                         SegmentedButton<String>(
                           showSelectedIcon: false,
-                          segments: const [ButtonSegment(value: 'tempo', label: Text('Tempo')), ButtonSegment(value: 'cash', label: Text('Cash'))],
+                          segments: const [
+                            ButtonSegment(value: 'tempo', label: Text('Tempo')),
+                            ButtonSegment(value: 'cash', label: Text('Cash'))
+                          ],
                           selected: {_pembayaran},
                           onSelectionChanged: (s) => setState(() => _pembayaran = s.first),
                         ),
@@ -492,7 +515,8 @@ class _DialogTerimaState extends State<_DialogTerima> {
                     ),
                     SizedBox(
                       width: 240,
-                      child: TextField(controller: _noNota, decoration: const InputDecoration(labelText: 'Nomor nota sales')),
+                      child: TextField(
+                          controller: _noNota, decoration: const InputDecoration(labelText: 'Nomor nota sales')),
                     ),
                   ],
                 ),
@@ -506,7 +530,10 @@ class _DialogTerimaState extends State<_DialogTerima> {
                     ),
                     onPressed: _loading ? null : _sampai,
                     icon: _loading
-                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                         : const Icon(Icons.inventory_outlined),
                     label: const Text('Produk Sudah Sampai — Input stok & Print Barcode'),
                   ),

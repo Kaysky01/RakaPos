@@ -67,8 +67,10 @@ class _TandaDataOfflineState extends ConsumerState<TandaDataOffline> {
         icon: const Icon(Icons.sync_problem, color: Color(0xFFB45309), size: 36),
         title: const Text('Ada data dari mode offline yang perlu dicek'),
         content: Text([
-          if (r.masalah > 0) '• ${r.masalah} transaksi offline ditolak server online (perlu dipilih: coba lagi atau lewati).',
-          if (r.stokMinus > 0) '• ${r.stokMinus} barang stoknya jadi minus karena penjualan offline (perlu dicek / stok opname).',
+          if (r.masalah > 0)
+            '• ${r.masalah} transaksi offline ditolak server online (perlu dipilih: coba lagi atau lewati).',
+          if (r.stokMinus > 0)
+            '• ${r.stokMinus} barang stoknya jadi minus karena penjualan offline (perlu dicek / stok opname).',
         ].join('\n')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Nanti')),
@@ -166,7 +168,8 @@ class _DataOfflineScreenState extends ConsumerState<DataOfflineScreen> {
   Future<void> _lewati(Map<String, dynamic> m) async {
     if (!await konfirmasi(context,
         judul: 'Lewati ${m['jenis']}?',
-        pesan: 'Transaksi offline ini tidak akan dimasukkan ke server online. Keputusan Anda tercatat di Riwayat Perubahan.',
+        pesan:
+            'Transaksi offline ini tidak akan dimasukkan ke server online. Keputusan Anda tercatat di Riwayat Perubahan.',
         ya: 'Ya, Lewati',
         bahaya: true)) {
       return;
@@ -317,7 +320,8 @@ class _DataOfflineScreenState extends ConsumerState<DataOfflineScreen> {
               Sel('${x['no_nota']}'),
               Sel(angka(stok), warna: stok < 0 ? AppColors.error : null, tebal: stok < 0),
               _proses.contains(x['id'])
-                  ? const Center(child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
+                  ? const Center(
+                      child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
                   : TextButton(
                       onPressed: () => _aksi(x['id'] as String, () => _api.post('/stok-minus/${x['id']}/selesai')),
                       child: const Text('Sudah dicek'),

@@ -16,6 +16,7 @@ func NewHandler(db *sql.DB) *Handler {
 
 func (h *Handler) Register(r gin.IRouter) {
 	r.GET("/master/:jenis", h.listMaster)
+	r.GET("/master/:jenis/kode-saran", h.kodeSaran)
 	r.POST("/master/:jenis", h.simpanMaster)
 	r.PUT("/master/:jenis/:id", h.simpanMaster)
 	r.DELETE("/master/:jenis/:id", h.hapusMaster)
@@ -38,6 +39,7 @@ func (h *Handler) Register(r gin.IRouter) {
 	r.DELETE("/kelompok/:id", h.hapusKelompok)
 
 	r.POST("/produk-merk/:id/stok", h.tambahStok)
+	r.GET("/produk-merk/:id/barcode-saran", h.barcodeSaran)
 	r.PUT("/stok/:id", h.ubahStok)
 	r.DELETE("/stok/:id", h.hapusStok)
 

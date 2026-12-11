@@ -40,7 +40,6 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
   Object? _error;
   bool _loading = true;
   String _q = '';
-  bool _lihatModal = false;
 
   ApiService get _api => ref.read(apiServiceProvider);
 
@@ -243,12 +242,6 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
                 ),
               ],
               const Spacer(),
-              IconButton(
-                tooltip: _lihatModal ? 'Sembunyikan harga modal' : 'Tampilkan harga modal',
-                onPressed: () => setState(() => _lihatModal = !_lihatModal),
-                icon: Icon(_lihatModal ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 20),
-              ),
-              const SizedBox(width: 4),
               KotakCari(hint: 'Cari merk, sales, barcode...', lebar: 280, onCari: (q) => setState(() => _q = q)),
             ],
           ),
@@ -300,8 +293,7 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
               const SizedBox(width: 8),
               tombolSekunder(
                 'Hapus Kelompok',
-                () => _jalankan(() => _hapus('Apakah yakin ingin hapus kelompok?', '/kelompok/${k.id}',
-                    pesan: 'Merk di dalamnya otomatis keluar dari kelompok.')),
+                () => _jalankan(() => dialogHapusKelompok(context, _api, k)),
                 warna: const Color(0xFFDC2626),
               ),
             ],
@@ -310,6 +302,47 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
           for (final m in k.merk.where(_cocok)) _kartuMerk(m, true),
         ],
       ),
+    );
+  }
+
+  /// Harga Pasaran Umum; kursor diarahkan ke sini → muncul harga per mobil & harga pasaran lainnya (kalau ada).
+  Widget _hargaPasaranUmum(MerkDetail m) {
+    final info = _Info(
+      'Harga Pasaran Umum',
+      m.hargaPasaran == 0 ? '-' : rupiah(m.hargaPasaran),
+      sub: m.hargaPasaranDiubah != null
+          ? waktu(m.hargaPasaranDiubah)
+          : m.hargaPasaranTanggal == null
+              ? null
+              : tanggal(m.hargaPasaranTanggal),
+    );
+    const kecil = TextStyle(fontSize: 11.5, color: Color(0xFFCBD5E1), height: 1.5);
+    String jamUbah(String? w) => w == null ? '' : '  (${waktu(w)})';
+    if (m.hargaMobil.isEmpty && m.hargaLain.isEmpty) return info;
+    const judul = TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white);
+    const isi = TextStyle(fontSize: 12.5, color: Colors.white, height: 1.5);
+    return Tooltip(
+      waitDuration: Duration.zero,
+      preferBelow: true,
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      richMessage: TextSpan(children: [
+        if (m.hargaMobil.isNotEmpty) ...[
+          const TextSpan(text: 'Harga Pasaran per Mobil\n', style: judul),
+          for (final (i, h) in m.hargaMobil.indexed) ...[
+            TextSpan(text: '${h.mobil}: ${rupiah(h.harga)}', style: isi),
+            TextSpan(text: '${jamUbah(h.diubah)}${i < m.hargaMobil.length - 1 ? '\n' : ''}', style: kecil),
+          ],
+        ],
+        if (m.hargaMobil.isNotEmpty && m.hargaLain.isNotEmpty) const TextSpan(text: '\n\n', style: isi),
+        if (m.hargaLain.isNotEmpty) ...[
+          const TextSpan(text: 'Harga Pasaran Lainnya\n', style: judul),
+          for (final (i, h) in m.hargaLain.indexed) ...[
+            TextSpan(text: '${h.nama}: ${rupiah(h.harga)}', style: isi),
+            TextSpan(text: '${jamUbah(h.diubah)}${i < m.hargaLain.length - 1 ? '\n' : ''}', style: kecil),
+          ],
+        ],
+      ]),
+      child: MouseRegion(cursor: SystemMouseCursors.help, child: info),
     );
   }
 
@@ -356,16 +389,14 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
                         _Info('Barcode', m.barcode.isEmpty ? '-' : m.barcode),
                         _Info('SKU', m.sku ?? '-'),
                         _Info(
-                          'Harga Pasaran',
-                          m.hargaPasaran == 0 ? '-' : rupiah(m.hargaPasaran),
-                          sub: m.hargaPasaranTanggal == null ? null : tanggal(m.hargaPasaranTanggal),
+                          'Tampilan Modal di Penjualan',
+                          m.modalTampil == null ? '-' : rupiah(m.modalTampil!),
+                          sub: [
+                            if (m.modalTampilTanggal != null) tanggal(m.modalTampilTanggal),
+                            m.modalOtomatis ? 'otomatis' : 'manual',
+                          ].join(' · '),
                         ),
-                        _Info(
-                          'Harga per Mobil',
-                          m.hargaMobil.isEmpty
-                              ? '-'
-                              : m.hargaMobil.map((h) => '${h.mobil} ${rupiah(h.harga)}').join('  ·  '),
-                        ),
+                        _hargaPasaranUmum(m),
                       ],
                     ),
                   ),
@@ -404,8 +435,7 @@ class _ProdukDetailScreenState extends ConsumerState<ProdukDetailScreen> {
               onTapRow: (s, pos) => _aksiStok(m, s, pos),
               sel: (s, _) => [
                 Sel(s.sales.isEmpty ? '-' : s.sales),
-                Sel(_lihatModal ? rupiah(s.hargaModal) : (s.modalKode.isEmpty ? '•••' : s.modalKode),
-                    tebal: !_lihatModal),
+                Sel(rupiah(s.hargaModal)),
                 Sel(s.sisa == s.jumlah ? '${s.sisa}' : '${s.sisa} / ${s.jumlah}',
                     warna: s.sisa == 0 ? AppColors.textMuted : null),
                 Sel(tanggal(s.tanggalMasuk)),

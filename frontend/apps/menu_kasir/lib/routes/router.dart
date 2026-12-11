@@ -79,7 +79,13 @@ final goRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(path: '/semua-toko', pageBuilder: (_, __) => _page(const SemuaTokoScreen())),
           GoRoute(path: '/antar-toko', pageBuilder: (_, __) => _page(const AntarTokoScreen())),
           GoRoute(path: '/transaksi', pageBuilder: (_, __) => _page(const TransaksiScreen())),
-          GoRoute(path: '/order-produk', pageBuilder: (_, __) => _page(const OrderProdukScreen())),
+          GoRoute(
+            path: '/order-produk',
+            pageBuilder: (_, s) {
+              final cari = s.uri.queryParameters['q'] ?? '';
+              return _page(OrderProdukScreen(key: ValueKey('order-$cari'), cari: cari));
+            },
+          ),
           GoRoute(path: '/sudah-diorder', pageBuilder: (_, __) => _page(const SudahDiorderScreen())),
           GoRoute(path: '/nota-sales', pageBuilder: (_, __) => _page(const NotaSalesScreen())),
           GoRoute(path: '/karyawan', pageBuilder: (_, __) => _page(const KaryawanScreen())),
@@ -114,8 +120,32 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
           for (final m in allMenu)
-            if (!const {'/pengaturan-umum', '/history-login', '/recycle-bin', '/hapus-penjualan', '/data-offline', '/server-lokal', '/riwayat', '/semua-toko', '/antar-toko', '/kelola-toko', '/pengaturan', '/setting-penjualan', '/setting-print', '/setting-akun', '/transaksi', '/katalog', '/order-produk', '/sudah-diorder', '/nota-sales', '/karyawan', '/setting-kode', '/laporan', '/pembukuan', '/hutang-customer'}
-                .contains(m.path))
+            if (!const {
+              '/pengaturan-umum',
+              '/history-login',
+              '/recycle-bin',
+              '/hapus-penjualan',
+              '/data-offline',
+              '/server-lokal',
+              '/riwayat',
+              '/semua-toko',
+              '/antar-toko',
+              '/kelola-toko',
+              '/pengaturan',
+              '/setting-penjualan',
+              '/setting-print',
+              '/setting-akun',
+              '/transaksi',
+              '/katalog',
+              '/order-produk',
+              '/sudah-diorder',
+              '/nota-sales',
+              '/karyawan',
+              '/setting-kode',
+              '/laporan',
+              '/pembukuan',
+              '/hutang-customer'
+            }.contains(m.path))
               GoRoute(path: m.path, pageBuilder: (_, __) => _page(BelumDibuatScreen(judul: m.label))),
         ],
       ),

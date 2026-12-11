@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../util/format.dart';
 import 'models.dart';
@@ -129,12 +130,13 @@ class _IsianHargaMobilState extends State<IsianHargaMobil> {
   }
 }
 
-/// Isian "Tambah Pasaran" (PDF hal. 31-32): harga pasaran tambahan bernama, mis. Bengkel / Grosir / Oper toko.
-/// Baris: [nama] [harga] [hapus]. Server mengganti seluruh daftar; harga 0 dibuang.
+/// Isian "Tambah Pasaran" (PDF hal. 31-32): harga pasaran tambahan bernama per merk.
+/// Baris: [pilih nama] [harga] [hapus], seperti harga per mobil. Nama dicari dari Daftar Nama > Pasaran
+/// (tidak diketik manual). Server mengganti seluruh daftar; harga 0 dibuang.
 class DaftarHargaLain {
-  static const saran = ['Bengkel', 'Grosir', 'Oper toko'];
   static const maks = 10;
 
+  /// (nama terpilih, harga). Nama kosong = belum dipilih.
   final List<(TextEditingController, TextEditingController)> baris = [];
 
   DaftarHargaLain(List<HargaLain> awal) {
@@ -143,17 +145,15 @@ class DaftarHargaLain {
     }
   }
 
-  Set<String> get _namaKecil => {for (final b in baris) b.$1.text.trim().toLowerCase()};
-
-  /// Saran nama yang belum dipakai.
-  List<String> get saranBebas => [
-        for (final s in saran)
-          if (!_namaKecil.contains(s.toLowerCase())) s,
-      ];
+  /// Nama yang sudah dipakai baris lain (huruf kecil).
+  Set<String> terpakaiSelain(int i) => {
+        for (final (j, b) in baris.indexed)
+          if (j != i && b.$1.text.trim().isNotEmpty) b.$1.text.trim().toLowerCase(),
+      };
 
   bool get bisaTambah => baris.length < maks;
 
-  void tambah([String nama = '']) => baris.add((TextEditingController(text: nama), ctrlAngka(0, rupiah: true)));
+  void tambah() => baris.add((TextEditingController(), ctrlAngka(0, rupiah: true)));
 
   void hapus(int i) {
     final b = baris.removeAt(i);
@@ -165,15 +165,14 @@ class DaftarHargaLain {
   String? get salah {
     final dipakai = <String>{};
     for (final b in baris) {
-      final nama = b.$1.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+      final nama = b.$1.text.trim();
       final harga = parseRupiah(b.$2.text);
       if (nama.isEmpty) {
-        if (harga > 0) return 'Nama harga tambahan belum diisi (mis. Bengkel / Grosir / Oper toko)';
+        if (harga > 0) return 'Nama harga pasaran lainnya belum dipilih (cari dari Daftar Nama > Pasaran)';
         continue;
       }
       if (harga <= 0) continue;
-      if (nama.length > 40) return 'Nama harga tambahan "$nama" terlalu panjang (maks 40 huruf)';
-      if (!dipakai.add(nama.toLowerCase())) return 'Nama harga tambahan "$nama" dobel';
+      if (!dipakai.add(nama.toLowerCase())) return 'Nama harga pasaran lainnya "$nama" dobel';
     }
     return null;
   }
@@ -182,7 +181,7 @@ class DaftarHargaLain {
   List<Map<String, dynamic>> get json => [
         for (final b in baris)
           if (b.$1.text.trim().isNotEmpty && parseRupiah(b.$2.text) > 0)
-            {'nama': b.$1.text.trim().replaceAll(RegExp(r'\s+'), ' '), 'harga': parseRupiah(b.$2.text)},
+            {'nama': b.$1.text.trim(), 'harga': parseRupiah(b.$2.text)},
       ];
 
   void dispose() {
@@ -194,15 +193,44 @@ class DaftarHargaLain {
 }
 
 class IsianHargaLain extends StatefulWidget {
+  final ApiService api;
   final DaftarHargaLain data;
 
-  const IsianHargaLain({super.key, required this.data});
+  const IsianHargaLain({super.key, required this.api, required this.data});
 
   @override
   State<IsianHargaLain> createState() => _IsianHargaLainState();
 }
 
 class _IsianHargaLainState extends State<IsianHargaLain> {
+  /// Nama dari Daftar Nama > Pasaran (null = masih dimuat).
+  List<MasterItem>? _namaPasaran;
+
+  @override
+  void initState() {
+    super.initState();
+    ambilMaster(widget.api, JenisMaster.pasaran).then((r) {
+      if (mounted) setState(() => _namaPasaran = r);
+    }, onError: (_) {
+      if (mounted) setState(() => _namaPasaran = const []);
+    });
+  }
+
+  /// Pilihan untuk baris ke-[i]: nama pasaran yang belum dipakai baris lain (+ nama baris ini sendiri,
+  /// termasuk nama lama yang tidak ada di Daftar Nama supaya tetap tampil).
+  List<MasterItem> _pilihan(DaftarHargaLain d, int i) {
+    final lain = d.terpakaiSelain(i);
+    final sekarang = d.baris[i].$1.text.trim();
+    final out = [
+      for (final m in _namaPasaran ?? const <MasterItem>[])
+        if (!lain.contains(m.nama.toLowerCase())) m,
+    ];
+    if (sekarang.isNotEmpty && !out.any((m) => m.nama.toLowerCase() == sekarang.toLowerCase())) {
+      out.insert(0, MasterItem(id: sekarang, nama: sekarang));
+    }
+    return out;
+  }
+
   @override
   Widget build(BuildContext context) {
     final d = widget.data;
@@ -210,57 +238,49 @@ class _IsianHargaLainState extends State<IsianHargaLain> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 4),
-        const Text('Harga Pasaran Tambahan', style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary)),
+        const Text('Harga Pasaran Lainnya', style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary)),
         const SizedBox(height: 6),
-        for (final (i, b) in d.baris.indexed)
-          Padding(
-            key: ObjectKey(b),
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Row(
-              children: [
-                Expanded(
-                  flex: 5,
-                  child: TextField(
-                    controller: b.$1,
-                    maxLength: 40,
-                    decoration: const InputDecoration(hintText: 'Nama, mis. Grosir', counterText: ''),
-                    onChanged: (_) => setState(() {}),
+        if (_namaPasaran == null)
+          const Padding(padding: EdgeInsets.only(bottom: 8), child: LinearProgressIndicator(minHeight: 2))
+        else ...[
+          for (final (i, b) in d.baris.indexed)
+            Padding(
+              key: ObjectKey(b),
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 5,
+                    child: PilihMaster(
+                      items: _pilihan(d, i),
+                      awal: b.$1.text.trim().isEmpty ? null : MasterItem(id: b.$1.text.trim(), nama: b.$1.text.trim()),
+                      hint: 'Cari nama pasaran',
+                      onChanged: (m) => setState(() => b.$1.text = m?.nama ?? ''),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(flex: 4, child: IsianAngka(controller: b.$2, rupiah: true, hint: 'Harga')),
-                IconButton(
-                  tooltip: 'Hapus harga tambahan ini',
-                  onPressed: () => setState(() => d.hapus(i)),
-                  icon: const Icon(Icons.close, size: 18, color: AppColors.textMuted),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  Expanded(flex: 4, child: IsianAngka(controller: b.$2, rupiah: true, hint: 'Harga')),
+                  IconButton(
+                    tooltip: 'Hapus harga pasaran ini',
+                    onPressed: () => setState(() => d.hapus(i)),
+                    icon: const Icon(Icons.close, size: 18, color: AppColors.textMuted),
+                  ),
+                ],
+              ),
+            ),
+          if (_namaPasaran!.isEmpty && d.baris.isEmpty)
+            const TeksKecil('Belum ada nama pasaran. Tambahkan dulu di Daftar Nama > Pasaran.'),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: d.bisaTambah && _namaPasaran!.isNotEmpty ? () => setState(d.tambah) : null,
+              icon: const Icon(Icons.add, size: 18),
+              label: Text(d.bisaTambah
+                  ? 'Tambah harga pasaran lainnya'
+                  : 'Maksimal ${DaftarHargaLain.maks} harga pasaran lainnya'),
             ),
           ),
-        if (d.bisaTambah)
-          Wrap(
-            spacing: 6,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              const Text('Tambah Pasaran:', style: TextStyle(fontSize: 13, color: AppColors.textMuted)),
-              for (final s in d.saranBebas)
-                ActionChip(
-                  avatar: const Icon(Icons.add, size: 16),
-                  label: Text(s),
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => setState(() => d.tambah(s)),
-                ),
-              ActionChip(
-                avatar: const Icon(Icons.add, size: 16),
-                label: const Text('Lainnya'),
-                visualDensity: VisualDensity.compact,
-                onPressed: () => setState(d.tambah),
-              ),
-            ],
-          )
-        else
-          const TeksKecil('Maksimal ${DaftarHargaLain.maks} harga tambahan.'),
+        ],
       ],
     );
   }

@@ -32,6 +32,8 @@ func (h *Handler) Register(r gin.IRouter) {
 	r.GET("/customer", h.listCustomer)
 	r.POST("/customer", h.tambahCustomer)
 	r.GET("/customer/daftar", h.daftarCustomer)
+	r.GET("/customer/kategori", h.kategoriCustomerList)
+	r.GET("/customer/:id/harga-terakhir", h.hargaTerakhirCustomer)
 	r.PUT("/customer/:id", h.editCustomer)
 	r.DELETE("/customer/:id", h.hapusCustomer)
 
@@ -118,15 +120,41 @@ type customerBody struct {
 	Kategori string  `json:"kategori"`
 }
 
-// kategoriCustomer: umum (bawaan), bengkel, atau toko.
+// kategoriCustomer: "umum" (bawaan) atau nama harga pasaran lainnya (Bengkel / Grosir / Oper toko ...).
 func kategoriCustomer(k string) (string, error) {
-	switch k = strings.ToLower(strings.TrimSpace(k)); k {
-	case "":
+	k = strings.Join(strings.Fields(k), " ")
+	if k == "" || strings.EqualFold(k, "umum") {
 		return "umum", nil
-	case "umum", "bengkel", "toko":
-		return k, nil
 	}
-	return "", api.BadRequest("Kategori customer harus umum, bengkel, atau toko")
+	if len([]rune(k)) > 40 {
+		return "", api.BadRequest("Kategori customer maksimal 40 huruf")
+	}
+	return k, nil
+}
+
+// kategoriCustomerList: pilihan kategori customer selain Umum = daftar Setting Nama > Pasaran katalog ini.
+func (h *Handler) kategoriCustomerList(c *gin.Context) {
+	rows, err := h.db.QueryContext(c, `
+		SELECT nama FROM nama_pasaran WHERE store_id = ? AND LOWER(nama) <> 'umum' ORDER BY nama`, api.KatalogID(c))
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			api.Error(c, err)
+			return
+		}
+		out = append(out, n)
+	}
+	if err := rows.Err(); err != nil {
+		api.Error(c, err)
+		return
+	}
+	api.OK(c, out)
 }
 
 func (h *Handler) tambahCustomer(c *gin.Context) {
@@ -183,7 +211,7 @@ func (h *Handler) tambahCustomer(c *gin.Context) {
 const itemJualSQL = `
 	SELECT y.id, y.produk_id, y.nama, y.merk, y.kode, y.stok, y.harga_pasaran, y.harga_pasaran_tanggal,
 	       y.harga_bengkel, y.rak, y.note,
-	       b.barcode, %[3]s, mb.tanggal_masuk
+	       b.barcode, %[3]s, IF(y.modal_manual IS NOT NULL, y.modal_manual_tanggal, mb.tanggal_masuk)
 	FROM (
 		SELECT x.*,
 		       (SELECT COALESCE(SUM(s.sisa), 0) FROM stok_masuk s WHERE s.produk_merk_id = x.id AND s.store_id = ?) AS stok,
@@ -198,7 +226,7 @@ const itemJualSQL = `
 		FROM (
 			SELECT pm.id, p.id AS produk_id, np.nama, m.nama AS merk, CONCAT(np.kode_barcode, m.kode_barcode) AS kode,
 			       pm.harga_pasaran, pm.harga_pasaran_tanggal, pm.harga_bengkel, pm.rak, p.note,
-			       pm.modal_naik_persen, pm.modal_naik_at
+			       pm.modal_naik_persen, pm.modal_naik_at, pm.modal_manual, pm.modal_manual_tanggal
 			FROM produk_merk pm
 			JOIN produk p ON p.id = pm.produk_id
 			JOIN nama_produk np ON np.id = p.nama_produk_id
@@ -250,14 +278,16 @@ func (h *Handler) itemJual(ctx context.Context, storeID, tokoID, where string, l
 		if barcode.Valid {
 			bc = barcode.String
 		}
-		var modalKode any
+		var modalKode, modalAngka any
 		if modal.Valid {
 			modalKode = kode.Encode(modal.Int64, id)
+			// Angka di balik kode (sudah ikut Pembulatan Tampilan Harga Modal), untuk popup modal di penjualan.
+			modalAngka = kode.Bulatkan(modal.Int64)
 		}
 		out = append(out, gin.H{
 			"produk_merk_id": id, "nama": nama, "barcode": bc, "barcode_nota": katalog.BarcodeNota(bc, aturan), "merk": merk,
 			"stok": stok, "harga_pasaran": harga, "harga_pasaran_tanggal": tanggalOrNil(hargaTgl),
-			"modal_kode": modalKode, "modal_tanggal": tanggalOrNil(modalTgl),
+			"modal_kode": modalKode, "modal_angka": modalAngka, "modal_tanggal": tanggalOrNil(modalTgl),
 			"harga_bengkel": bengkel, "rak": nullStr(rak), "note": nullStr(note),
 		})
 		ids = append(ids, id)
@@ -267,12 +297,55 @@ func (h *Handler) itemJual(ctx context.Context, storeID, tokoID, where string, l
 		return nil, err
 	}
 	rows.Close()
-	mobil, err := katalog.MobilTeksByProduk(ctx, h.db, produkIDs)
+	// mobil = singkatan (tampilan baris); mobil_lengkap = nama asli + tahun penuh (popup saat dipilih panah).
+	mobil, mobilLengkap, err := katalog.MobilTeksDuaByProduk(ctx, h.db, produkIDs)
 	if err != nil {
 		return nil, err
 	}
 	for i, pid := range produkIDs {
 		out[i]["mobil"] = mobil[pid]
+		out[i]["mobil_lengkap"] = mobilLengkap[pid]
+	}
+	// Barcode batch yang masih ada sisanya (FIFO), dikelompokkan per barcode: kalau lebih dari satu, penjualan
+	// wajib memilih barcode mana yang dibeli.
+	batch := map[string][]gin.H{}
+	if len(ids) > 0 {
+		bargs := []any{tokoID}
+		for _, id := range ids {
+			bargs = append(bargs, id)
+		}
+		brows, err := h.db.QueryContext(ctx, `
+			SELECT produk_merk_id, barcode, SUM(sisa), MAX(harga_modal), MIN(tanggal_masuk) FROM stok_masuk
+			WHERE store_id = ? AND sisa > 0 AND produk_merk_id IN (?`+strings.Repeat(", ?", len(ids)-1)+`)
+			GROUP BY produk_merk_id, barcode
+			ORDER BY produk_merk_id, MIN(tanggal_masuk), MIN(created_at)`, bargs...)
+		if err != nil {
+			return nil, err
+		}
+		for brows.Next() {
+			var pm, bc string
+			var sisa int
+			var modal int64
+			var tgl sql.NullTime
+			if err := brows.Scan(&pm, &bc, &sisa, &modal, &tgl); err != nil {
+				brows.Close()
+				return nil, err
+			}
+			// Modal & tanggal per barcode untuk popup modal penjualan (barang dengan beberapa barcode dipilih).
+			batch[pm] = append(batch[pm], gin.H{"barcode": bc, "sisa": sisa, "modal_angka": kode.Bulatkan(modal),
+				"tanggal": tanggalOrNil(tgl)})
+		}
+		brows.Close()
+		if err := brows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	for i, id := range ids {
+		b := batch[id]
+		if b == nil {
+			b = []gin.H{}
+		}
+		out[i]["batch"] = b
 	}
 	// Harga per mobil: acuan harga jual kasir selain harga pasaran.
 	hargaMobil, err := katalog.HargaMobilByIDs(ctx, h.db, ids)
@@ -335,6 +408,12 @@ func (h *Handler) barcodeItem(c *gin.Context) {
 	if len(items) == 0 {
 		api.Error(c, api.NotFound("Barang tidak ditemukan"))
 		return
+	}
+	// Barcode batch yang di-scan langsung menentukan barcode yang dibeli (tidak perlu memilih lagi).
+	for _, b := range items[0]["batch"].([]gin.H) {
+		if strings.EqualFold(b["barcode"].(string), kode) {
+			items[0]["batch_dipilih"] = b["barcode"]
+		}
 	}
 	api.OK(c, items[0])
 }

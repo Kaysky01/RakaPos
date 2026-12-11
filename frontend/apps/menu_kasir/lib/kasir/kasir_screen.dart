@@ -38,8 +38,6 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
   int _jumlahKomputer = 4;
   Toko _toko = const Toko(nama: 'Toko');
   Timer? _timerInfo;
-  Timer? _timerBon;
-  bool _cetakBonJalan = false;
 
   ApiService get _api => ref.read(apiServiceProvider);
 
@@ -51,15 +49,12 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
     _timer = Timer.periodic(const Duration(seconds: 2), (_) => _muat());
     // Jumlah komputer diatur dari aplikasi Admin; kasir mengikutinya tanpa perlu dibuka ulang.
     _timerInfo = Timer.periodic(const Duration(seconds: 20), (_) => _muatInfo());
-    // Bon yang dibayar di layar penjualan: struknya dicetak di komputer kasir ini.
-    _timerBon = Timer.periodic(const Duration(seconds: 3), (_) => _cetakBon());
   }
 
   @override
   void dispose() {
     _timer?.cancel();
     _timerInfo?.cancel();
-    _timerBon?.cancel();
     super.dispose();
   }
 
@@ -79,10 +74,19 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
 
   Future<void> _muat() async {
     try {
-      final hasil = await Future.wait([_api.get('/kasir/antrian'), _api.get('/kasir/retur')]);
-      // Nota dan permintaan retur (jenis: retur) antre bersama per komputer, urut waktu masuk.
-      final data = [for (final l in hasil) ...(l as List).cast<Map<String, dynamic>>()]
-        ..sort((a, b) => (a['waktu'] as String).compareTo(b['waktu'] as String));
+      final hasil = await Future.wait([
+        _api.get('/kasir/antrian'),
+        _api.get('/kasir/retur'),
+        // Bayar bon dari layar penjualan (server lama belum punya: dianggap kosong).
+        _api.get('/kasir/bayar-bon').catchError((_) => <dynamic>[]),
+      ]);
+      // Nota, permintaan retur (jenis: retur), dan bayar bon (jenis: bayar_bon) antre bersama per komputer,
+      // urut waktu masuk. Bayar bon tanpa komputer (aplikasi penjualan lama) masuk Komputer 1.
+      final data = [
+        for (final l in hasil)
+          for (final n in (l as List).cast<Map<String, dynamic>>())
+            n['jenis'] == 'bayar_bon' && n['terminal'] == null ? {...n, 'terminal': '1'} : n,
+      ]..sort((a, b) => (a['waktu'] as String).compareTo(b['waktu'] as String));
       if (!mounted) return;
       final baru = data.where((n) => !_dikenal.contains(n['id'])).toList();
       _dikenal
@@ -99,50 +103,32 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
     }
   }
 
-  /// Ambil struk pembayaran bon yang belum dicetak (dibayar dari layar penjualan) lalu cetak di sini.
-  Future<void> _cetakBon() async {
-    if (_cetakBonJalan) return;
-    _cetakBonJalan = true;
+  /// Enter pada bayar bon: belum lunas → struk bayar bon dicetak di kasir; lunas → hanya bukti bayar
+  /// (nota putih sudah dicetak di komputer penjualan).
+  Future<void> _selesaiBayarBon(Map<String, dynamic> d) async {
+    final sisa = (d['sisa_hutang'] as num).toInt();
     try {
-      final daftar = (await _api.get('/kasir/cetak-bon') as List).cast<Map<String, dynamic>>();
-      for (final d in daftar) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: _hijau,
-          duration: const Duration(seconds: 5),
-          content: Text(
-            'Bayar bon ${d['customer']} ${rupiah((d['jumlah'] as num).toInt())} · '
-            '${(d['sisa_hutang'] as num) <= 0 ? 'LUNAS' : 'sisa ${rupiah((d['sisa_hutang'] as num).toInt())}'}',
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-          ),
-        ));
-        try {
-          await cetakBayarBon(d, _toko, logo: ref.read(logoProvider).valueOrNull);
-        } catch (e) {
-          if (mounted) _gagalCetakBon(d, e);
-        }
-      }
-    } catch (_) {
-      // Server tidak terjangkau: dicoba lagi di putaran berikutnya.
-    } finally {
-      _cetakBonJalan = false;
+      await _api.post('/kasir/bayar-bon/${d['id']}/selesai', {});
+    } catch (e) {
+      if (mounted) tampilkanError(context, e);
+      _muat();
+      return;
     }
-  }
-
-  void _gagalCetakBon(Map<String, dynamic> d, Object e) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      behavior: SnackBarBehavior.floating,
-      backgroundColor: _merah,
-      duration: const Duration(seconds: 15),
-      content: Text('Struk bayar bon ${d['customer']} gagal dicetak: $e'),
-      action: SnackBarAction(
-        label: 'Cetak ulang',
-        textColor: Colors.white,
-        onPressed: () => cetakBayarBon(d, _toko, logo: ref.read(logoProvider).valueOrNull)
-            .catchError((Object e) => _gagalCetakBon(d, e)),
-      ),
-    ));
+    if (d['metode'] == 'cash') _lacia();
+    if (sisa > 0) {
+      try {
+        await cetakBayarBon(d, _toko, logo: ref.read(logoProvider).valueOrNull);
+      } catch (e) {
+        if (mounted) tampilkanError(context, 'Struk bayar bon gagal dicetak: $e');
+      }
+    }
+    if (mounted) {
+      tampilkanInfo(
+          context,
+          'Bayar bon ${d['customer']} ${rupiah((d['jumlah'] as num).toInt())} · '
+          '${sisa > 0 ? 'sisa ${rupiah(sisa)}' : 'LUNAS (nota putih dicetak di penjualan)'}');
+    }
+    _muat();
   }
 
   void _popupBaru(List<Map<String, dynamic>> baru) {
@@ -153,7 +139,13 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
         backgroundColor: AppColors.accent,
         duration: const Duration(seconds: 4),
         content: Text(
-          '${n['jenis'] == 'retur' ? 'RETUR BARANG' : 'Nota baru'} dari Komputer ${n['terminal'] ?? '-'} · ${n['karyawan']} · ${rupiah((n['total'] as num).toInt())}',
+          '${switch (n['jenis']) {
+            'retur' => 'RETUR BARANG',
+            'bayar_bon' => 'BAYAR BON ${n['customer']}',
+            _ => 'Nota baru'
+          }}'
+          ' dari Komputer ${n['terminal'] ?? '-'} · ${n['karyawan']} · '
+          '${rupiah(((n['jenis'] == 'bayar_bon' ? n['jumlah'] : n['total']) as num).toInt())}',
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
       ));
@@ -167,9 +159,11 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
       return;
     }
     try {
-      final hasil = await _api.post('/kasir/${nota['id']}/bayar', {'metode': metode, 'bayar': uang}) as Map<String, dynamic>;
+      final hasil =
+          await _api.post('/kasir/${nota['id']}/bayar', {'metode': metode, 'bayar': uang}) as Map<String, dynamic>;
       // Uang cash masuk laci (cash, atau DP bon dibayar cash): laci dibuka otomatis (PDF hal. 5).
-      if (metode == 'cash' || (metode == 'bon' && uang > 0)) _lacia();
+      // DP bon lewat transfer tidak membuka laci.
+      if (metode == 'cash' || (metode == 'bon' && uang > 0 && nota['metode_dp'] != 'transfer')) _lacia();
       if (!mounted) return;
       await _muat();
       if (!mounted) return;
@@ -214,7 +208,8 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
       action: SnackBarAction(
         label: 'Cetak ulang',
         textColor: Colors.white,
-        onPressed: () => cetakNota(nota, _toko, salinan: true, logo: ref.read(logoProvider).valueOrNull).catchError((Object e) => _gagalCetak(nota, e)),
+        onPressed: () => cetakNota(nota, _toko, salinan: true, logo: ref.read(logoProvider).valueOrNull)
+            .catchError((Object e) => _gagalCetak(nota, e)),
       ),
     ));
   }
@@ -239,7 +234,9 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
       'transfer' => 'Uang dikembalikan lewat transfer',
       _ => 'Uang dikembalikan cash ke customer',
     };
-    if (!await konfirmasi(context, judul: 'Apakah Sudah Benar?', ya: 'Ya, Retur',
+    if (!await konfirmasi(context,
+        judul: 'Apakah Sudah Benar?',
+        ya: 'Ya, Retur',
         pesan: 'Retur ${rupiah(total)} dari ${r['customer']}\n$ket. Stok barang kembali ke toko.')) {
       return;
     }
@@ -310,7 +307,8 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
         children: [
           Row(
             children: [
-              Text('Nama Kasir: ${user?.nama ?? '-'}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              Text('Nama Kasir: ${user?.nama ?? '-'}',
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
               const SizedBox(width: 16),
               if (_offline)
                 const Chip(
@@ -318,7 +316,8 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
                   label: Text('Server terputus — antrian tidak diperbarui'),
                 ),
               const Spacer(),
-              IconButton(tooltip: 'Setting printer nota', onPressed: _pilihPrinter, icon: const Icon(Icons.print_outlined)),
+              IconButton(
+                  tooltip: 'Setting printer nota', onPressed: _pilihPrinter, icon: const Icon(Icons.print_outlined)),
               IconButton(tooltip: 'Buka laci kasir', onPressed: _bukaLaciManual, icon: const Icon(Icons.point_of_sale)),
               const SizedBox(width: 8),
               FilledButton.icon(
@@ -335,7 +334,11 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
           Expanded(
             child: LayoutBuilder(builder: (context, c) {
               final n = slot.length;
-              final kolom = n <= 2 ? 1 : n <= 4 ? 2 : 3;
+              final kolom = n <= 2
+                  ? 1
+                  : n <= 4
+                      ? 2
+                      : 3;
               final baris = (n / kolom).ceil();
               const jarak = 14.0;
               final lebarKartu = (c.maxWidth - jarak * (kolom - 1)) / kolom;
@@ -357,6 +360,7 @@ class _KasirScreenState extends ConsumerState<KasirScreen> {
                       onBatal: _batal,
                       onAccRetur: _setujuiRetur,
                       onTolakRetur: _tolakRetur,
+                      onBayarBon: _selesaiBayarBon,
                     ),
                 ],
               );
@@ -385,6 +389,7 @@ class _KartuKomputer extends StatefulWidget {
   final Future<void> Function(Map<String, dynamic> nota) onBatal;
   final Future<void> Function(Map<String, dynamic> retur) onAccRetur;
   final Future<void> Function(Map<String, dynamic> retur) onTolakRetur;
+  final Future<void> Function(Map<String, dynamic> bayarBon) onBayarBon;
 
   const _KartuKomputer({
     super.key,
@@ -395,6 +400,7 @@ class _KartuKomputer extends StatefulWidget {
     required this.onBatal,
     required this.onAccRetur,
     required this.onTolakRetur,
+    required this.onBayarBon,
   });
 
   @override
@@ -417,7 +423,8 @@ class _KartuKomputerState extends State<_KartuKomputer> {
     final nota = _nota;
     // Uang yang sudah diisi di layar penjualan jadi isian awal; kasir tetap bisa mengubah.
     final usulan = (nota?['bayar'] as num?)?.toInt() ?? 0;
-    if (nota != null && _metode != 'bon' && usulan > 0) {
+    // Bon: DP dari layar penjualan (kosong = bon utuh).
+    if (nota != null && usulan > 0) {
       _uang.text = angka(usulan);
     } else if (_metode == 'transfer' && nota != null) {
       _uang.text = angka((nota['total'] as num).toInt());
@@ -434,6 +441,7 @@ class _KartuKomputerState extends State<_KartuKomputer> {
   }
 
   bool get _retur => _nota?['jenis'] == 'retur';
+  bool get _bayarBon => _nota?['jenis'] == 'bayar_bon';
 
   Future<void> _enter() async {
     final nota = _nota;
@@ -441,6 +449,8 @@ class _KartuKomputerState extends State<_KartuKomputer> {
     setState(() => _proses = true);
     if (_retur) {
       await widget.onAccRetur(nota);
+    } else if (_bayarBon) {
+      await widget.onBayarBon(nota);
     } else {
       await widget.onBayar(nota, _metode, parseRupiah(_uang.text));
     }
@@ -453,6 +463,93 @@ class _KartuKomputerState extends State<_KartuKomputer> {
     setState(() => _proses = true);
     await widget.onTolakRetur(nota);
     if (mounted) setState(() => _proses = false);
+  }
+
+  /// Kartu bayar bon dari layar penjualan: Enter = disahkan. Belum lunas → struk dicetak di kasir;
+  /// lunas → hanya bukti bayar (nota putih sudah dicetak di penjualan).
+  Widget _kartuBayarBon(Map<String, dynamic> d) {
+    const putih = TextStyle(color: Colors.white, fontSize: 15);
+    const redup = TextStyle(color: Color(0xFF94A3B8), fontSize: 13);
+    int n(String k) => (d[k] as num?)?.toInt() ?? 0;
+    final lunas = n('sisa_hutang') <= 0;
+    final warna = lunas ? const Color(0xFF34D399) : const Color(0xFFF87171);
+    final items = (d['items'] as List? ?? const []).cast<Map<String, dynamic>>();
+    Widget baris(String label, String nilai, {Color? c, double ukuran = 15}) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(children: [
+            SizedBox(width: 130, child: Text(label, style: putih)),
+            const Text(':  ', style: putih),
+            Text(nilai, style: putih.copyWith(fontSize: ukuran, fontWeight: FontWeight.w800, color: c)),
+          ]),
+        );
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: _kartu,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: warna, width: 2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text('Komputer ${widget.terminal}', style: putih.copyWith(fontSize: 18, fontWeight: FontWeight.w700)),
+              if (widget.antrian.length > 1) ...[
+                const SizedBox(width: 10),
+                Text('+${widget.antrian.length - 1} antrian',
+                    style: const TextStyle(color: Color(0xFFF59E0B), fontWeight: FontWeight.w700)),
+              ],
+              const Spacer(),
+              Text('Karyawan : ${d['karyawan']}', style: putih),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Text('${lunas ? 'PELUNASAN BON' : 'BAYAR BON'}  ${jam(d['waktu'])}',
+                  style: putih.copyWith(color: warna, fontWeight: FontWeight.w800, fontSize: 17)),
+              const SizedBox(width: 10),
+              Expanded(
+                  child: Text('${d['no_nota']} · ${d['customer']} · bon ${tanggal(d['tanggal_bon'])}',
+                      style: redup, overflow: TextOverflow.ellipsis)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Expanded(child: _DaftarBarang(items: items)),
+          const SizedBox(height: 10),
+          baris('Total bon', rupiah(n('total'))),
+          if (n('dp') > 0) baris('DP', rupiah(n('dp'))),
+          baris('Dibayar', '${rupiah(n('jumlah'))}  (${d['metode'] == 'transfer' ? 'Transfer' : 'Cash'})',
+              c: warna, ukuran: 20),
+          baris('Sisa bon', lunas ? 'LUNAS' : rupiah(n('sisa_hutang')), c: warna),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                    lunas
+                        ? 'Nota putih sudah dicetak di penjualan · Enter = bukti bayar'
+                        : 'Enter = cetak struk bayar bon',
+                    style: redup),
+              ),
+              SizedBox(
+                width: 160,
+                height: 42,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: _hijau),
+                  onPressed: _proses ? null : _enter,
+                  child: _proses
+                      ? const SizedBox(
+                          width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Text('Enter', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   /// Kartu permintaan retur (PDF hal. 4, "RETUR BARANG"): uang yang dikembalikan, Enter = ACC, Cancel = tolak.
@@ -478,7 +575,8 @@ class _KartuKomputerState extends State<_KartuKomputer> {
               Text('Komputer ${widget.terminal}', style: putih.copyWith(fontSize: 18, fontWeight: FontWeight.w700)),
               if (widget.antrian.length > 1) ...[
                 const SizedBox(width: 10),
-                Text('+${widget.antrian.length - 1} antrian', style: const TextStyle(color: Color(0xFFF59E0B), fontWeight: FontWeight.w700)),
+                Text('+${widget.antrian.length - 1} antrian',
+                    style: const TextStyle(color: Color(0xFFF59E0B), fontWeight: FontWeight.w700)),
               ],
               const Spacer(),
               Text('Karyawan : ${r['karyawan']}', style: putih),
@@ -487,9 +585,11 @@ class _KartuKomputerState extends State<_KartuKomputer> {
           const SizedBox(height: 6),
           Row(
             children: [
-              Text('RETUR BARANG  ${jam(r['waktu'])}', style: putih.copyWith(color: oranye, fontWeight: FontWeight.w800, fontSize: 17)),
+              Text('RETUR BARANG  ${jam(r['waktu'])}',
+                  style: putih.copyWith(color: oranye, fontWeight: FontWeight.w800, fontSize: 17)),
               const SizedBox(width: 10),
-              Expanded(child: Text('${r['no_nota']} · ${r['customer']}', style: redup, overflow: TextOverflow.ellipsis)),
+              Expanded(
+                  child: Text('${r['no_nota']} · ${r['customer']}', style: redup, overflow: TextOverflow.ellipsis)),
             ],
           ),
           const SizedBox(height: 8),
@@ -511,7 +611,8 @@ class _KartuKomputerState extends State<_KartuKomputer> {
               SizedBox(
                 height: 42,
                 child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFFCA5A5), side: const BorderSide(color: Color(0xFFFCA5A5))),
+                  style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFFCA5A5), side: const BorderSide(color: Color(0xFFFCA5A5))),
                   onPressed: _proses ? null : _tolak,
                   child: const Text('Cancel', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
                 ),
@@ -524,7 +625,8 @@ class _KartuKomputerState extends State<_KartuKomputer> {
                   style: FilledButton.styleFrom(backgroundColor: _hijau),
                   onPressed: _proses ? null : _enter,
                   child: _proses
-                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      ? const SizedBox(
+                          width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                       : const Text('Enter', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                 ),
               ),
@@ -544,6 +646,12 @@ class _KartuKomputerState extends State<_KartuKomputer> {
         child: Focus(autofocus: widget.terminal == '1', child: _kartuRetur(nota)),
       );
     }
+    if (nota != null && _bayarBon) {
+      return CallbackShortcuts(
+        bindings: {const SingleActivator(LogicalKeyboardKey.enter): _enter},
+        child: Focus(autofocus: widget.terminal == '1', child: _kartuBayarBon(nota)),
+      );
+    }
     const putih = TextStyle(color: Colors.white, fontSize: 15);
     const redup = TextStyle(color: Color(0xFF94A3B8), fontSize: 13);
     final total = nota == null ? 0 : (nota['total'] as num).toInt();
@@ -553,7 +661,11 @@ class _KartuKomputerState extends State<_KartuKomputer> {
 
     Widget baris(String label, Widget nilai) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(children: [SizedBox(width: 130, child: Text(label, style: putih)), const Text(':  ', style: putih), nilai]),
+          child: Row(children: [
+            SizedBox(width: 130, child: Text(label, style: putih)),
+            const Text(':  ', style: putih),
+            nilai
+          ]),
         );
 
     return Container(
@@ -615,14 +727,19 @@ class _KartuKomputerState extends State<_KartuKomputer> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        baris('Total', Text(rupiah(total), style: putih.copyWith(fontSize: 22, fontWeight: FontWeight.w800))),
+                        baris('Total',
+                            Text(rupiah(total), style: putih.copyWith(fontSize: 22, fontWeight: FontWeight.w800))),
                         Row(
                           children: [
                             for (final m in const ['cash', 'transfer', 'bon'])
                               Padding(
                                 padding: const EdgeInsets.only(right: 6, top: 2, bottom: 4),
                                 child: ChoiceChip(
-                                  label: Text(m == 'cash' ? 'Cash' : m == 'transfer' ? 'Transfer' : 'Bon'),
+                                  label: Text(m == 'cash'
+                                      ? 'Cash'
+                                      : m == 'transfer'
+                                          ? 'Transfer'
+                                          : 'Bon'),
                                   selected: _metode == m,
                                   visualDensity: VisualDensity.compact,
                                   onSelected: (_) => setState(() {
@@ -655,7 +772,9 @@ class _KartuKomputerState extends State<_KartuKomputer> {
                           bon ? 'Sisa hutang' : 'Kembalian',
                           bon || selisih < 0 || uang == 0
                               ? Text(
-                                  bon ? rupiah(selisih.clamp(0, total)) : (selisih >= 0 ? rupiah(selisih) : 'Kurang ${rupiah(-selisih)}'),
+                                  bon
+                                      ? rupiah(selisih.clamp(0, total))
+                                      : (selisih >= 0 ? rupiah(selisih) : 'Kurang ${rupiah(-selisih)}'),
                                   style: putih.copyWith(
                                     fontSize: 18,
                                     fontWeight: FontWeight.w700,
@@ -674,7 +793,8 @@ class _KartuKomputerState extends State<_KartuKomputer> {
                                       textAlign: TextAlign.right,
                                       onChanged: (v) => setState(() => _uang.text = angka(total + parseRupiah(v))),
                                       onSubmitted: (_) => _enter(),
-                                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: Color(0xFF86EFAC)),
+                                      style: const TextStyle(
+                                          fontSize: 17, fontWeight: FontWeight.w700, color: Color(0xFF86EFAC)),
                                       decoration: const InputDecoration(prefixText: 'Rp ', hintText: '0'),
                                     );
                                   }),
@@ -705,7 +825,8 @@ class _KartuKomputerState extends State<_KartuKomputer> {
                         title: Text('Nota ${nota['no_nota']}'),
                         content: SizedBox(
                           width: 520,
-                          child: _DaftarBarang(items: (nota['items'] as List).cast<Map<String, dynamic>>(), terang: true),
+                          child:
+                              _DaftarBarang(items: (nota['items'] as List).cast<Map<String, dynamic>>(), terang: true),
                         ),
                       ),
                     ),
@@ -719,7 +840,10 @@ class _KartuKomputerState extends State<_KartuKomputer> {
                     style: FilledButton.styleFrom(backgroundColor: _hijau),
                     onPressed: _proses ? null : _enter,
                     child: _proses
-                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                         : const Text('Enter', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                   ),
                 ),
@@ -760,8 +884,10 @@ class _DaftarBarang extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('${it['nama']} ${it['merk']}', style: TextStyle(color: warna, fontWeight: FontWeight.w600, fontSize: 13)),
-                    Text('${it['qty']} x ${angka((it['harga_satuan'] as num).toInt())}', style: TextStyle(color: redup, fontSize: 12)),
+                    Text('${it['nama']} ${it['merk']}',
+                        style: TextStyle(color: warna, fontWeight: FontWeight.w600, fontSize: 13)),
+                    Text('${it['qty']} x ${angka((it['harga_satuan'] as num).toInt())}',
+                        style: TextStyle(color: redup, fontSize: 12)),
                   ],
                 ),
               ),
@@ -852,7 +978,9 @@ class _DialogPengeluaranState extends State<_DialogPengeluaran> {
       tampilkanError(context, 'Isi pengeluaran dan jumlahnya');
       return;
     }
-    if (!await konfirmasi(context, judul: 'Apakah Sudah Benar?', ya: 'Ya, Tambah',
+    if (!await konfirmasi(context,
+        judul: 'Apakah Sudah Benar?',
+        ya: 'Ya, Tambah',
         pesan: '${_ket.text.trim()}\n${rupiah(jumlah)} · ${_metode == 'cash' ? 'Cash' : 'Transfer'}')) {
       return;
     }
@@ -892,7 +1020,10 @@ class _DialogPengeluaranState extends State<_DialogPengeluaran> {
             label: 'Metode',
             child: SegmentedButton<String>(
               showSelectedIcon: false,
-              segments: const [ButtonSegment(value: 'cash', label: Text('Cash')), ButtonSegment(value: 'transfer', label: Text('Transfer'))],
+              segments: const [
+                ButtonSegment(value: 'cash', label: Text('Cash')),
+                ButtonSegment(value: 'transfer', label: Text('Transfer'))
+              ],
               selected: {_metode},
               onSelectionChanged: (s) => setState(() => _metode = s.first),
             ),

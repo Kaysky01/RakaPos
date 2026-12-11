@@ -66,7 +66,10 @@ class _DaftarCustomerState extends State<_DaftarCustomer> {
   }
 
   Future<void> _hapus(Map<String, dynamic> c) async {
-    if (!await konfirmasiHapus(context, judul: 'Apakah Yakin ingin dihapus ?', pesan: '${c['nama']} (${c['no_member']})')) return;
+    if (!await konfirmasiHapus(context,
+        judul: 'Apakah Yakin ingin dihapus ?', pesan: '${c['nama']} (${c['no_member']})')) {
+      return;
+    }
     try {
       await widget.api.delete('/customer/${c['id']}');
       if (!mounted) return;
@@ -105,7 +108,8 @@ class _DaftarCustomerState extends State<_DaftarCustomer> {
                 children: [
                   const Text('Daftar Customer', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                   const SizedBox(width: 12),
-                  Text('${_data.length} customer', style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                  Text('${_data.length} customer',
+                      style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
                   const Spacer(),
                   FilledButton.icon(
                     onPressed: () => _form(),
@@ -128,7 +132,9 @@ class _DaftarCustomerState extends State<_DaftarCustomer> {
                   hintText: 'Cari nama, no member, no telp, alamat',
                   prefixIcon: const Icon(Icons.search, size: 20),
                   suffixIcon: _loading
-                      ? const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)))
+                      ? const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)))
                       : null,
                 ),
               ),
@@ -245,12 +251,15 @@ class _FormCustomerState extends State<_FormCustomer> {
       onAksi: _simpan,
       child: Column(
         children: [
-          FieldBaris(label: 'Nama', child: TextField(controller: _nama, autofocus: true, textCapitalization: TextCapitalization.words)),
+          FieldBaris(
+              label: 'Nama',
+              child: TextField(controller: _nama, autofocus: true, textCapitalization: TextCapitalization.words)),
           FieldBaris(label: 'Alamat', child: TextField(controller: _alamat)),
           FieldBaris(label: 'No Telp', child: TextField(controller: _telp, keyboardType: TextInputType.phone)),
           FieldBaris(
             label: 'Kategori',
-            child: PilihKategoriCustomer(nilai: _kategori, onUbah: (k) => setState(() => _kategori = k)),
+            child:
+                PilihKategoriCustomer(api: widget.api, nilai: _kategori, onUbah: (k) => setState(() => _kategori = k)),
           ),
           FieldBaris(label: 'Catatan', child: TextField(controller: _catatan, maxLines: 2, minLines: 1)),
         ],

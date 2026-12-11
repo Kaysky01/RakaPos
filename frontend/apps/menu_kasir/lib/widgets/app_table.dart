@@ -46,7 +46,8 @@ class AppTable<T> extends StatelessWidget {
                 child: Text(
                   k.label.toUpperCase(),
                   textAlign: k.align,
-                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: AppColors.textSecondary),
+                  style: const TextStyle(
+                      fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: AppColors.textSecondary),
                 ),
               ),
             ),
@@ -281,8 +282,10 @@ class TombolAksi extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (onBuka != null) tombol(Icons.open_in_new, 'Buka', AppColors.accent, AppColors.accentLight, onBuka!),
-        if (onEdit != null) tombol(Icons.edit_outlined, 'Edit', const Color(0xFFB45309), const Color(0xFFFEF3C7), onEdit!),
-        if (onHapus != null) tombol(Icons.delete_outline, 'Hapus', const Color(0xFFDC2626), const Color(0xFFFEE2E2), onHapus!),
+        if (onEdit != null)
+          tombol(Icons.edit_outlined, 'Edit', const Color(0xFFB45309), const Color(0xFFFEF3C7), onEdit!),
+        if (onHapus != null)
+          tombol(Icons.delete_outline, 'Hapus', const Color(0xFFDC2626), const Color(0xFFFEE2E2), onHapus!),
       ],
     );
   }

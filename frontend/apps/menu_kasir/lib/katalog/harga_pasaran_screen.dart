@@ -156,7 +156,8 @@ class _HargaPasaranScreenState extends ConsumerState<HargaPasaranScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(label, style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
-            Text(nilai, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: warna ?? AppColors.textPrimary)),
+            Text(nilai,
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: warna ?? AppColors.textPrimary)),
           ],
         );
     return Row(
@@ -180,7 +181,10 @@ class _HargaPasaranScreenState extends ConsumerState<HargaPasaranScreen> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Sel(_lihatModal ? rupiah(r.hargaModal) : (r.modalKode.isEmpty ? '•••' : r.modalKode), tebal: !_lihatModal),
-        if (r.hargaModalTanggal != null) TeksKecil(tanggal(r.hargaModalTanggal)),
+        TeksKecil([
+          if (r.hargaModalTanggal != null) tanggal(r.hargaModalTanggal),
+          r.modalOtomatis ? 'otomatis' : 'manual',
+        ].join(' · ')),
       ],
     );
   }

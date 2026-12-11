@@ -13,6 +13,8 @@ type HargaMobil struct {
 	MobilID string `json:"mobil_id"`
 	Mobil   string `json:"mobil"`
 	Harga   int64  `json:"harga"`
+	// Diubah: waktu (tanggal + jam) harga ini terakhir diubah; null = data lama sebelum dicatat.
+	Diubah *string `json:"diubah"`
 }
 
 type hargaMobilBody struct {
@@ -29,7 +31,7 @@ type rowsQuerier interface {
 // dan muncul lagi kalau mobilnya ditambahkan kembali). where memakai alias pm = produk_merk.
 func LoadHargaMobil(ctx context.Context, q rowsQuerier, where string, args ...any) (map[string][]HargaMobil, error) {
 	rows, err := q.QueryContext(ctx, `
-		SELECT hm.produk_merk_id, hm.mobil_id, COALESCE(NULLIF(mo.nama_layar, ''), mo.nama), hm.harga
+		SELECT hm.produk_merk_id, hm.mobil_id, COALESCE(NULLIF(mo.nama_layar, ''), mo.nama), hm.harga, hm.diubah
 		FROM produk_merk_harga_mobil hm
 		JOIN produk_merk pm ON pm.id = hm.produk_merk_id
 		JOIN mobil mo ON mo.id = hm.mobil_id
@@ -45,9 +47,11 @@ func LoadHargaMobil(ctx context.Context, q rowsQuerier, where string, args ...an
 	for rows.Next() {
 		var pmID string
 		var h HargaMobil
-		if err := rows.Scan(&pmID, &h.MobilID, &h.Mobil, &h.Harga); err != nil {
+		var diubah sql.NullTime
+		if err := rows.Scan(&pmID, &h.MobilID, &h.Mobil, &h.Harga, &diubah); err != nil {
 			return nil, err
 		}
+		h.Diubah = nullWaktu(diubah)
 		out[pmID] = append(out[pmID], h)
 	}
 	return out, rows.Err()
@@ -67,7 +71,12 @@ func HargaMobilByIDs(ctx context.Context, q rowsQuerier, pmIDs []string) (map[st
 
 // simpanHargaMobil mengganti seluruh harga per mobil sebuah merk. Harga 0 = tidak diatur (dihapus).
 // Mobil harus ada di daftar mobil produk.
+// Waktu ubah harga yang tidak berubah tetap dipertahankan.
 func simpanHargaMobil(ctx context.Context, tx *sql.Tx, produkID, pmID string, list []hargaMobilBody) error {
+	lama, err := waktuHargaLama(ctx, tx, `SELECT mobil_id, harga, diubah FROM produk_merk_harga_mobil WHERE produk_merk_id = ?`, pmID)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM produk_merk_harga_mobil WHERE produk_merk_id = ?`, pmID); err != nil {
 		return err
 	}
@@ -82,10 +91,46 @@ func simpanHargaMobil(ctx context.Context, tx *sql.Tx, produkID, pmID string, li
 			return api.BadRequest("Mobil tidak ada di daftar mobil produk ini")
 		}
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO produk_merk_harga_mobil (produk_merk_id, mobil_id, harga) VALUES (?, ?, ?)
-			ON DUPLICATE KEY UPDATE harga = VALUES(harga)`, pmID, h.MobilID, h.Harga); err != nil {
+			INSERT INTO produk_merk_harga_mobil (produk_merk_id, mobil_id, harga, diubah) VALUES (?, ?, ?, COALESCE(?, NOW()))
+			ON DUPLICATE KEY UPDATE harga = VALUES(harga), diubah = VALUES(diubah)`,
+			pmID, h.MobilID, h.Harga, lama.tetap(h.MobilID, h.Harga)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// hargaLama: harga & waktu ubah sebelum disimpan ulang (kunci = mobil_id / nama harga lainnya).
+type hargaLama map[string]struct {
+	harga  int64
+	diubah sql.NullTime
+}
+
+// tetap: waktu ubah lama kalau harganya sama (nil = harga baru/berubah → NOW()).
+func (l hargaLama) tetap(kunci string, harga int64) any {
+	if o, ok := l[kunci]; ok && o.harga == harga && o.diubah.Valid {
+		return o.diubah.Time
+	}
+	return nil
+}
+
+func waktuHargaLama(ctx context.Context, tx *sql.Tx, q string, pmID string) (hargaLama, error) {
+	rows, err := tx.QueryContext(ctx, q, pmID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := hargaLama{}
+	for rows.Next() {
+		var k string
+		var v struct {
+			harga  int64
+			diubah sql.NullTime
+		}
+		if err := rows.Scan(&k, &v.harga, &v.diubah); err != nil {
+			return nil, err
+		}
+		out[k] = v
+	}
+	return out, rows.Err()
 }

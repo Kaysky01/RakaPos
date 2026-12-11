@@ -37,7 +37,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (panel) SizedBox(width: (c.maxWidth * 0.44).clamp(400, 640), child: _PanelStasiun(subjudul: widget.subjudul)),
+              if (panel)
+                SizedBox(width: (c.maxWidth * 0.44).clamp(400, 640), child: _PanelStasiun(subjudul: widget.subjudul)),
               Expanded(
                 child: Center(
                   child: SingleChildScrollView(
@@ -118,7 +119,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           child: FilledButton(
             onPressed: authState.isLoading ? null : _handleLogin,
             child: authState.isLoading
-                ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                ? const SizedBox(
+                    height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                 : const Text('Masuk', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
           ),
         ),
@@ -133,7 +135,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               child: Text(
                 'Server ${ApiService.server}',
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, fontFeatures: [FontFeature.tabularFigures()]),
+                style: const TextStyle(
+                    fontSize: 13, color: AppColors.textSecondary, fontFeatures: [FontFeature.tabularFigures()]),
               ),
             ),
             TextButton(onPressed: _aturServer, child: const Text('Ubah')),
@@ -167,7 +170,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text('Pilih Toko', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+        const Text('Pilih Toko',
+            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
         const SizedBox(height: 4),
         const Text('Toko yang dibuka di komputer ini. Bisa dipindah kapan saja dari bar atas.',
             style: TextStyle(fontSize: 14, color: AppColors.textSecondary)),
@@ -202,11 +206,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           child: Row(
                             children: [
-                              Icon(t.pusat ? Icons.storefront : Icons.store_outlined, size: 20, color: AppColors.accent),
+                              Icon(t.pusat ? Icons.storefront : Icons.store_outlined,
+                                  size: 20, color: AppColors.accent),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Text(t.nama,
-                                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+                                    style: const TextStyle(
+                                        fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
                               ),
                               Text(t.pusat ? 'Pusat' : 'Cabang',
                                   style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
@@ -294,11 +300,13 @@ class _PanelStasiun extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('RAKA POS', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 0.4)),
+          const Text('RAKA POS',
+              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: 0.4)),
           const Spacer(),
           Text(subjudul, style: const TextStyle(color: AppColors.sidebarMuted, fontSize: 14)),
           const SizedBox(height: 8),
-          Text(app.label, style: const TextStyle(color: Colors.white, fontSize: 44, fontWeight: FontWeight.w500, height: 1.1)),
+          Text(app.label,
+              style: const TextStyle(color: Colors.white, fontSize: 44, fontWeight: FontWeight.w500, height: 1.1)),
           const SizedBox(height: 12),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 360),
@@ -433,7 +441,8 @@ class _DialogServerState extends State<_DialogServer> {
         FilledButton(
           onPressed: _cek ? null : _simpan,
           child: _cek
-              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              ? const SizedBox(
+                  width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
               : const Text('Tes & simpan'),
         ),
       ],
@@ -520,7 +529,8 @@ class _DialogCadanganState extends State<_DialogCadangan> {
         FilledButton(
           onPressed: _cek ? null : _simpan,
           child: _cek
-              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              ? const SizedBox(
+                  width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
               : const Text('Tes & simpan'),
         ),
       ],

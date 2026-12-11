@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math/big"
+	mrand "math/rand/v2"
 	"strings"
 	"unicode"
 )
@@ -20,9 +21,12 @@ type AturanBarcode struct {
 	Merk   int `json:"merk"`
 	Sales  int `json:"sales"`
 	Acak   int `json:"acak"`
+	// HurufAsli: huruf/angka awal kode barcode merk asli/ori, boleh lebih dari satu (mis. "GA"); kode otomatis
+	// memakai salah satunya secara acak (kalau habis, huruf lain). Default "G". Hanya untuk merk.
+	HurufAsli string `json:"huruf_asli"`
 }
 
-var AturanDefault = AturanBarcode{Produk: 3, Mobil: 2, Merk: 2, Sales: 2, Acak: 2}
+var AturanDefault = AturanBarcode{Produk: 3, Mobil: 2, Merk: 2, Sales: 2, Acak: 2, HurufAsli: "G"}
 
 // Batas panjang per segmen. Acak boleh 0 (barcode tiap batch dari sales yang sama jadi kembar).
 const (
@@ -48,7 +52,26 @@ func (a AturanBarcode) Validasi() error {
 	if a.Acak < 0 || a.Acak > maksAcak {
 		return fmt.Errorf("Panjang kode acak harus 0 sampai %d karakter", maksAcak)
 	}
+	r := bersih(a.HurufAsli)
+	if len(r) < 1 || len(r) > maksHurufAsli || string(r) != a.HurufAsli {
+		return fmt.Errorf("Kode awal merk asli/ori harus 1 sampai %d huruf/angka", maksHurufAsli)
+	}
+	for i := range r {
+		if strings.ContainsRune(string(r[:i]), r[i]) {
+			return fmt.Errorf("Kode awal merk asli/ori %c ditulis dua kali", r[i])
+		}
+	}
 	return nil
+}
+
+const maksHurufAsli = 10
+
+// huruf: daftar kode awal merk asli/ori berurutan (default "G").
+func (a AturanBarcode) huruf() string {
+	if a.HurufAsli == "" {
+		return hurufAsliDefault
+	}
+	return a.HurufAsli
 }
 
 // panjangMaster: panjang kode untuk tabel master (jenis = kunci di `masters`).
@@ -74,8 +97,8 @@ type Querier interface {
 func LoadAturan(ctx context.Context, q Querier, storeID string) (AturanBarcode, error) {
 	var a AturanBarcode
 	err := q.QueryRowContext(ctx, `SELECT panjang_kode_produk, panjang_kode_mobil, panjang_kode_merk,
-		panjang_kode_sales, panjang_kode_acak FROM stores WHERE id = ?`, storeID).
-		Scan(&a.Produk, &a.Mobil, &a.Merk, &a.Sales, &a.Acak)
+		panjang_kode_sales, panjang_kode_acak, huruf_kode_asli FROM stores WHERE id = ?`, storeID).
+		Scan(&a.Produk, &a.Mobil, &a.Merk, &a.Sales, &a.Acak, &a.HurufAsli)
 	if err != nil {
 		return AturanDefault, err
 	}
@@ -147,11 +170,12 @@ func kodeDasar(nama string, n int) string {
 	return pas(string(out), n)
 }
 
-// Barang asli/original: kode barcode (produk, mobil, merk, sales) diawali "G" hanya kalau namanya mengandung kata utuh berikut.
+// Merk asli/original: kode barcode merk diawali huruf asli (default "G", diatur di Setting Kode) hanya kalau namanya
+// mengandung kata utuh berikut. Nama produk, mobil, dan sales tidak memakai aturan ini.
 // Dicek per kata, jadi "Borindo" (ada "ori" di tengah) tidak dianggap asli.
 var kataAsli = map[string]bool{"ASLI": true, "ORIGINAL": true, "ORI": true, "GENUINE": true}
 
-const hurufAsli = 'G'
+const hurufAsliDefault = "G"
 
 // kataNama memecah nama jadi kata alfanumerik huruf besar (tanda baca jadi pemisah: "555-Asli" → 555, ASLI).
 func kataNama(nama string) []string {
@@ -170,18 +194,16 @@ func MerkAsli(nama string) bool {
 	return false
 }
 
-// kodeMerkBoleh: merk asli wajib diawali G, merk lain tidak boleh diawali G.
-func kodeMerkBoleh(nama, kode string) bool {
-	return kode != "" && (kode[0] == hurufAsli) == MerkAsli(nama)
+// kodeMerkBoleh: merk asli wajib diawali salah satu kode awal asli (huruf), merk lain tidak boleh.
+func kodeMerkBoleh(nama, kode, huruf string) bool {
+	return kode != "" && strings.IndexByte(huruf, kode[0]) >= 0 == MerkAsli(nama)
 }
 
-// kodeDasarMerk: seperti kodeDasar, tetapi merk asli = "G" + kode dari nama tanpa kata asli
-// ("555 Asli" → G + 5, "RCA ori" → G + R), dan merk lain tidak pernah diawali G ("Gates" → A...).
-func kodeDasarMerk(nama string, n int) string {
+// kodeDasarMerk: kode dasar merk yang dicoba berurutan. Merk asli = satu kode per huruf asli dengan urutan
+// acak: huruf + kode dari nama tanpa kata asli ("RCA ori" dengan "GA" → GR & AR, mana yang duluan acak).
+// Merk lain satu kode yang tidak pernah diawali huruf asli ("Gates" → A...).
+func kodeDasarMerk(nama string, n int, huruf string) []string {
 	if MerkAsli(nama) {
-		if n <= 1 {
-			return string(hurufAsli)
-		}
 		var sisa []string
 		for _, w := range kataNama(nama) {
 			if !kataAsli[w] {
@@ -192,33 +214,58 @@ func kodeDasarMerk(nama string, n int) string {
 		if inti == "" {
 			inti = nama
 		}
-		return string(hurufAsli) + kodeDasar(inti, n-1)
+		out := make([]string, 0, len(huruf))
+		for i := 0; i < len(huruf); i++ {
+			if n <= 1 {
+				out = append(out, huruf[i:i+1])
+			} else {
+				out = append(out, huruf[i:i+1]+kodeDasar(inti, n-1))
+			}
+		}
+		mrand.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })
+		return out
 	}
 	kode := kodeDasar(nama, n)
-	if kode != "" && kode[0] == hurufAsli {
-		// Buang huruf G dari nama supaya huruf depan kode diambil dari huruf lain.
-		tanpaG := strings.Map(func(r rune) rune {
-			if unicode.ToUpper(r) == hurufAsli {
+	if kode != "" && strings.IndexByte(huruf, kode[0]) >= 0 {
+		// Buang huruf asli dari nama supaya huruf depan kode diambil dari huruf lain.
+		tanpa := strings.Map(func(r rune) rune {
+			if strings.ContainsRune(huruf, unicode.ToUpper(r)) {
 				return -1
 			}
 			return r
 		}, nama)
-		kode = kodeDasar(tanpaG, n)
-		if kode != "" && kode[0] == hurufAsli {
-			kode = "2" + kode[1:]
+		kode = kodeDasar(tanpa, n)
+		if kode != "" && strings.IndexByte(huruf, kode[0]) >= 0 {
+			for i := 0; i < len(hurufKode); i++ {
+				if strings.IndexByte(huruf, hurufKode[i]) < 0 {
+					kode = hurufKode[i:i+1] + kode[1:]
+					break
+				}
+			}
 		}
 	}
-	return kode
+	return []string{kode}
 }
 
-// kodeDasarJenis: kode dasar untuk master (semua jenis memakai aturan huruf G untuk nama asli/ori).
-func kodeDasarJenis(jenis, nama string, n int) string {
-	return kodeDasarMerk(nama, n)
+// kodeDasarJenis: kode dasar untuk master (dicoba berurutan; merk asli: huruf asli diacak). Aturan huruf asli/ori hanya untuk merk.
+func kodeDasarJenis(jenis, nama string, n int, huruf string) []string {
+	if jenis == "merk" {
+		return kodeDasarMerk(nama, n, huruf)
+	}
+	return []string{kodeDasar(nama, n)}
 }
 
-// kodeBolehJenis: aturan tambahan kode master (selain unik & panjang): huruf G khusus nama asli/ori.
-func kodeBolehJenis(jenis, nama, kode string) bool {
-	return kodeMerkBoleh(nama, kode)
+// kodeBolehJenis: aturan tambahan kode master (selain unik & panjang): huruf asli/ori khusus merk.
+func kodeBolehJenis(jenis, nama, kode, huruf string) bool {
+	if jenis == "merk" {
+		return kodeMerkBoleh(nama, kode, huruf)
+	}
+	return kode != ""
+}
+
+// hurufAtau: "G" → "G", "GA" → "G / A" (untuk pesan error).
+func hurufAtau(huruf string) string {
+	return strings.Join(strings.Split(huruf, ""), " / ")
 }
 
 // varianKode: variasi ke-i (i ≥ 1) dari kode dasar dengan panjang tetap — karakter belakang

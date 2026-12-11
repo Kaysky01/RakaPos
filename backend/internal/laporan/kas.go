@@ -22,7 +22,7 @@ var kategoriKeluar = []string{"Retur Customer", "Pengeluaran Harian", "Pengeluar
 
 const arusKasSQL = `
 	SELECT IF(t < ?, '_awal', kategori), metode, SUM(n) FROM (
-		SELECT 'Pendapatan Toko' AS kategori, IF(metode = 'transfer', 'transfer', 'cash') AS metode,
+		SELECT 'Pendapatan Toko' AS kategori, IF(metode = 'transfer' OR (metode = 'bon' AND metode_dp = 'transfer'), 'transfer', 'cash') AS metode,
 		       IF(metode = 'bon', LEAST(bayar, total), total) AS n, created_at AS t
 		FROM penjualan WHERE store_id = ? AND deleted_at IS NULL AND status IN ('lunas', 'bon')
 		UNION ALL SELECT 'Pembayaran Bon', CAST(metode AS CHAR), jumlah, created_at FROM bayar_bon WHERE store_id = ?

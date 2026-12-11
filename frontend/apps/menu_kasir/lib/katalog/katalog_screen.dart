@@ -261,7 +261,7 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
       breadcrumb: const AppBreadcrumb(items: [
         BreadcrumbItem(label: 'Inventaris'),
         BreadcrumbItem(label: 'Master Katalog'),
-        BreadcrumbItem(label: 'Katalog Produk'),
+        BreadcrumbItem(label: 'Daftar Produk'),
       ]),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

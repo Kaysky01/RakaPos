@@ -247,7 +247,9 @@ Future<Uint8List> pdfNota(Map<String, dynamic> nota, Toko toko, SetelanNota s,
     {bool salinan = false, Uint8List? logo}) async {
   final items = (nota['items'] as List? ?? const []).cast<Map<String, dynamic>>();
   final metode = (nota['metode'] as String? ?? 'cash');
-  final bon = nota['status'] == 'bon' || metode == 'bon';
+  // Nota putih: bon yang sudah dilunasi dicetak sebagai nota biasa (tanpa tanda NOTA BON).
+  final lunasBon = nota['lunas_bon'] == true;
+  final bon = !lunasBon && (nota['status'] == 'bon' || metode == 'bon');
   int n(String k) => (nota[k] as num?)?.toInt() ?? 0;
 
   final kecil = pw.TextStyle(fontSize: s.ukuranIsi - 1);
@@ -300,12 +302,19 @@ Future<Uint8List> pdfNota(Map<String, dynamic> nota, Toko toko, SetelanNota s,
         if (n('jasa') > 0)
           baris('Jasa${nota['jasa_keterangan'] != null ? ' (${nota['jasa_keterangan']})' : ''}', angka(n('jasa'))),
         baris('Total Belanja', angka(n('total')), style: tebal),
-        baris(bon ? 'DP (Bon)' : (metode == 'transfer' ? 'Transfer' : 'Cash'), angka(n('bayar'))),
-        if (bon) ...[
-          baris('Sisa Hutang', angka(n('sisa_hutang')), style: tebal),
+        if (lunasBon) ...[
+          if (n('bayar') > 0) baris(nota['metode_dp'] == 'transfer' ? 'DP (Transfer)' : 'DP', angka(n('bayar'))),
+          baris('Pelunasan', angka(n('total') - n('bayar'))),
+          baris('Status', 'LUNAS', style: tebal),
+        ] else if (bon) ...[
+          // Nota bon: DP (0 = bon utuh) dan sisa bon.
+          baris(nota['metode_dp'] == 'transfer' ? 'DP (Transfer)' : 'DP', angka(n('bayar'))),
+          baris('Sisa Bon', angka(n('sisa_hutang')), style: tebal),
           if (nota['jatuh_tempo'] != null) baris('Jatuh tempo', tanggal(nota['jatuh_tempo'])),
-        ] else
+        ] else ...[
+          baris(metode == 'transfer' ? 'Transfer' : 'Cash', angka(n('bayar'))),
           baris('Kembalian', angka(n('kembalian')), style: tebal),
+        ],
         if ((nota['keterangan'] as String? ?? '').isNotEmpty) ...[
           pw.SizedBox(height: 4),
           pw.Text('Catatan: ${nota['keterangan']}', style: kecil),
@@ -357,6 +366,7 @@ Future<Uint8List> pdfBayarBon(Map<String, dynamic> d, Toko toko, SetelanNota s, 
           baris('${it['qty']} x ${it['nama']} ${it['merk']}'.trim(), angka((it['total'] as num).toInt()), style: kecil),
         if (items.isNotEmpty) pw.Divider(thickness: 0.5),
         baris('Total Bon', angka(n('total'))),
+        if (n('dp') > 0) baris('DP', angka(n('dp'))),
         baris('Dibayar (${d['metode'] == 'transfer' ? 'Transfer' : 'Cash'})', angka(n('jumlah')), style: tebal),
         baris('Sisa Hutang', lunas ? 'LUNAS' : angka(n('sisa_hutang')), style: tebal),
         if (s.teksPenutup.trim().isNotEmpty) ...[

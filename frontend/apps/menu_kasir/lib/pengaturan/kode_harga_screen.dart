@@ -8,7 +8,6 @@ import '../providers/auth_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/page_header.dart';
-import 'pembulatan_modal.dart';
 import 'pengaturan_toko.dart';
 
 /// Angka yang punya huruf pengganti, urut seperti di Setting Kode.
@@ -109,7 +108,8 @@ class _SettingKodeScreenState extends ConsumerState<SettingKodeScreen> {
     }
   }
 
-  Map<String, String> _peta(Map<String, TextEditingController> c) => {for (final k in _kunci) k: c[k]!.text.trim().toUpperCase()};
+  Map<String, String> _peta(Map<String, TextEditingController> c) =>
+      {for (final k in _kunci) k: c[k]!.text.trim().toUpperCase()};
 
   Future<void> _simpan() async {
     setState(() => _menyimpan = true);
@@ -135,7 +135,10 @@ class _SettingKodeScreenState extends ConsumerState<SettingKodeScreen> {
     for (final v in _peta(c).values.where((v) => v.isNotEmpty)) {
       hitung[v] = (hitung[v] ?? 0) + 1;
     }
-    return {for (final e in hitung.entries) if (e.value > 1) e.key};
+    return {
+      for (final e in hitung.entries)
+        if (e.value > 1) e.key
+    };
   }
 
   Widget _grid(Map<String, TextEditingController> ctrl) {
@@ -151,7 +154,8 @@ class _SettingKodeScreenState extends ConsumerState<SettingKodeScreen> {
               children: [
                 SizedBox(
                   width: 38,
-                  child: Text(k, textAlign: TextAlign.right, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                  child: Text(k,
+                      textAlign: TextAlign.right, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                 ),
                 const Padding(padding: EdgeInsets.symmetric(horizontal: 6), child: Text('=')),
                 Expanded(
@@ -169,7 +173,8 @@ class _SettingKodeScreenState extends ConsumerState<SettingKodeScreen> {
                       fontWeight: FontWeight.w700,
                       color: kembar.contains(ctrl[k]!.text.toUpperCase()) ? AppColors.error : AppColors.textPrimary,
                     ),
-                    decoration: const InputDecoration(counterText: '', isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 8)),
+                    decoration: const InputDecoration(
+                        counterText: '', isDense: true, contentPadding: EdgeInsets.symmetric(vertical: 8)),
                     onChanged: (_) => setState(() => _berubah = true),
                   ),
                 ),
@@ -179,7 +184,8 @@ class _SettingKodeScreenState extends ConsumerState<SettingKodeScreen> {
         if (kembar.isNotEmpty)
           SizedBox(
             width: double.infinity,
-            child: Text('Huruf ${kembar.join(', ')} dipakai lebih dari sekali', style: const TextStyle(color: AppColors.error, fontSize: 12.5)),
+            child: Text('Huruf ${kembar.join(', ')} dipakai lebih dari sekali',
+                style: const TextStyle(color: AppColors.error, fontSize: 12.5)),
           ),
       ],
     );
@@ -189,10 +195,14 @@ class _SettingKodeScreenState extends ConsumerState<SettingKodeScreen> {
         padding: const EdgeInsets.only(top: 6),
         child: Row(
           children: [
-            SizedBox(width: 150, child: Text(label, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary))),
+            SizedBox(
+                width: 150, child: Text(label, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary))),
             Text(kode.isEmpty ? '-' : kode,
                 style: TextStyle(
-                    fontSize: 16, letterSpacing: 2, fontFamily: 'Consolas', fontWeight: tebal ? FontWeight.w700 : FontWeight.w500)),
+                    fontSize: 16,
+                    letterSpacing: 2,
+                    fontFamily: 'Consolas',
+                    fontWeight: tebal ? FontWeight.w700 : FontWeight.w500)),
           ],
         ),
       );
@@ -209,7 +219,8 @@ class _SettingKodeScreenState extends ConsumerState<SettingKodeScreen> {
     final modal = KartuPengaturan(
       ikon: Icons.lock_outline,
       judul: 'Kode Harga Modal',
-      keterangan: 'Huruf pengganti angka untuk harga modal. Ditambah huruf acak di posisi acak supaya tidak mudah terbaca.',
+      keterangan:
+          'Huruf pengganti angka untuk harga modal. Ditambah huruf acak di posisi acak supaya tidak mudah terbaca.',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -224,7 +235,10 @@ class _SettingKodeScreenState extends ConsumerState<SettingKodeScreen> {
                 icon: const Icon(Icons.remove, size: 16),
                 visualDensity: VisualDensity.compact,
               ),
-              SizedBox(width: 36, child: Text('$_acak', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700))),
+              SizedBox(
+                  width: 36,
+                  child:
+                      Text('$_acak', textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700))),
               IconButton.outlined(
                 onPressed: _acak < _maksAcak ? () => setState(() => [_acak++, _berubah = true]) : null,
                 icon: const Icon(Icons.add, size: 16),
@@ -272,7 +286,9 @@ class _SettingKodeScreenState extends ConsumerState<SettingKodeScreen> {
           _barisContoh('Kode modal (asli)', dasarModal),
           Row(
             children: [
-              Expanded(child: _barisContoh('Kode modal + acak', _sisipAcak(dasarModal, petaModal, _acak, Random(_seed + n)), tebal: true)),
+              Expanded(
+                  child: _barisContoh('Kode modal + acak', _sisipAcak(dasarModal, petaModal, _acak, Random(_seed + n)),
+                      tebal: true)),
               TextButton.icon(
                 onPressed: () => setState(() => _seed++),
                 icon: const Icon(Icons.shuffle, size: 16),
@@ -311,8 +327,6 @@ class _SettingKodeScreenState extends ConsumerState<SettingKodeScreen> {
         ),
         const SizedBox(height: 16),
         contoh,
-        const SizedBox(height: 16),
-        const KartuPembulatanModal(),
       ],
     );
   }

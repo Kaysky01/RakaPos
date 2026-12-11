@@ -54,13 +54,23 @@ class _PopupLaporan extends StatelessWidget {
 // ---------------------------------------------------------------- Rincian
 
 class _BarisRincian {
-  final String? kategori;
   final String label;
   final int? cash, transfer, bon;
   final int total;
   final bool tebal;
 
-  const _BarisRincian(this.kategori, this.label, this.cash, this.transfer, this.bon, this.total, {this.tebal = false});
+  const _BarisRincian(this.label, this.cash, this.transfer, this.bon, this.total, {this.tebal = false});
+}
+
+/// Satu kelompok di popup rincian (Omset, Laba Kotor, ...): kartu dengan garis warna di kiri.
+class _Bagian {
+  final String judul;
+  final IconData ikon;
+  final Color warna;
+  final List<_BarisRincian> baris;
+  final bool utama;
+
+  const _Bagian(this.judul, this.ikon, this.warna, this.baris, {this.utama = false});
 }
 
 int? _bukanNol(int v) => v == 0 ? null : v;
@@ -72,6 +82,9 @@ class RincianDialog extends StatelessWidget {
   final String periode;
 
   const RincianDialog({super.key, required this.rincian, required this.periode});
+
+  // Lebar kolom: rincian, cash, tf, bon, total.
+  static const _flex = [26, 16, 16, 16, 18];
 
   @override
   Widget build(BuildContext context) {
@@ -88,91 +101,158 @@ class RincianDialog extends StatelessWidget {
     final modalRetur = nInt(r['modal_retur']);
     final labaKotor = nInt(r['laba_kotor']);
 
-    final baris = <_BarisRincian?>[
-      // Uang muka bon ikut Penjualan Lunas (cash); sisa bon = Penjualan Hutang.
-      _BarisRincian('Omset', 'Penjualan Lunas', jual.cash, jual.transfer, null, jual.cash + jual.transfer),
-      _BarisRincian(null, 'Penjualan Hutang', null, null, jual.bon, jual.bon),
-      if (retur.total != 0)
-        _BarisRincian(null, 'Retur Penjualan', -retur.cash, -retur.transfer, _bukanNol(-retur.bon), -retur.total),
-      _BarisRincian(null, 'Total', pdp.cash, pdp.transfer, pdp.bon, pdp.total, tebal: true),
-      null,
+    final bagian = <_Bagian>[
+      _Bagian('Omset', Icons.shopping_bag_outlined, AppColors.accent, [
+        // Uang muka bon ikut Penjualan Lunas (cash); sisa bon = Penjualan Hutang.
+        _BarisRincian('Penjualan Lunas', jual.cash, jual.transfer, null, jual.cash + jual.transfer),
+        _BarisRincian('Penjualan Hutang', null, null, jual.bon, jual.bon),
+        if (retur.total != 0)
+          _BarisRincian('Retur Penjualan', -retur.cash, -retur.transfer, _bukanNol(-retur.bon), -retur.total),
+        _BarisRincian('Total', pdp.cash, pdp.transfer, pdp.bon, pdp.total, tebal: true),
+      ]),
       // Laba Kotor = Omset (sudah dipotong retur) − Modal Barang (semua terjual) + Modal Barang Retur (masuk stok lagi).
-      _BarisRincian('Laba Kotor', 'Omset', pdp.cash, pdp.transfer, pdp.bon, pdp.total),
-      _BarisRincian(null, 'Modal Barang', null, null, null, -modal),
-      _BarisRincian(null, 'Modal Barang Retur', null, null, null, modalRetur),
-      _BarisRincian(null, 'Total', null, null, null, labaKotor, tebal: true),
-      null,
-      _BarisRincian('Pengeluaran Operasional', 'Pengeluaran Harian', -harian.cash, -harian.transfer, null, -harian.total),
-      _BarisRincian(null, 'Pengeluaran Karyawan', -kary.cash, -kary.transfer, null, -kary.total),
-      _BarisRincian(null, 'Total', -keluar.cash, -keluar.transfer, null, -keluar.total, tebal: true),
-      null,
-      _BarisRincian('Laba Bersih', 'Laba Kotor', null, null, null, labaKotor),
-      _BarisRincian(null, 'Pengeluaran Operasional', -keluar.cash, -keluar.transfer, null, -keluar.total),
-      _BarisRincian(null, 'Total', null, null, null, nInt(r['laba_bersih']), tebal: true),
-      null,
-      _BarisRincian('Pemasukan Kas', 'Penjualan Lunas', pdp.cash, pdp.transfer, null, pdp.cash + pdp.transfer),
-      if (bayarBon.total != 0)
-        _BarisRincian(null, 'Pembayaran Bon', bayarBon.cash, bayarBon.transfer, null, bayarBon.total),
-      _BarisRincian(null, 'Pengeluaran Operasional', -keluar.cash, -keluar.transfer, null, -keluar.total),
-      _BarisRincian(null, 'Total', kas.cash, kas.transfer, null, kas.total, tebal: true),
+      _Bagian('Laba Kotor', Icons.trending_up, AppColors.success, [
+        _BarisRincian('Omset', pdp.cash, pdp.transfer, pdp.bon, pdp.total),
+        _BarisRincian('Modal Barang', null, null, null, -modal),
+        _BarisRincian('Modal Barang Retur', null, null, null, modalRetur),
+        _BarisRincian('Total', null, null, null, labaKotor, tebal: true),
+      ]),
+      _Bagian('Pengeluaran Operasional', Icons.receipt_long_outlined, AppColors.warning, [
+        _BarisRincian('Pengeluaran Harian', -harian.cash, -harian.transfer, null, -harian.total),
+        _BarisRincian('Pengeluaran Karyawan', -kary.cash, -kary.transfer, null, -kary.total),
+        _BarisRincian('Total', -keluar.cash, -keluar.transfer, null, -keluar.total, tebal: true),
+      ]),
+      _Bagian(
+          'Laba Bersih',
+          Icons.savings_outlined,
+          const Color(0xFF7C3AED),
+          [
+            _BarisRincian('Laba Kotor', null, null, null, labaKotor),
+            _BarisRincian('Pengeluaran Operasional', -keluar.cash, -keluar.transfer, null, -keluar.total),
+            _BarisRincian('Total', null, null, null, nInt(r['laba_bersih']), tebal: true),
+          ],
+          utama: true),
+      _Bagian('Pemasukan Kas', Icons.account_balance_wallet_outlined, AppColors.info, [
+        _BarisRincian('Penjualan Lunas', pdp.cash, pdp.transfer, null, pdp.cash + pdp.transfer),
+        if (bayarBon.total != 0)
+          _BarisRincian('Pembayaran Bon', bayarBon.cash, bayarBon.transfer, null, bayarBon.total),
+        _BarisRincian('Pengeluaran Operasional', -keluar.cash, -keluar.transfer, null, -keluar.total),
+        _BarisRincian('Total', kas.cash, kas.transfer, null, kas.total, tebal: true),
+      ]),
     ];
-
-    const lebarKolom = {
-      0: FlexColumnWidth(2.2),
-      1: FlexColumnWidth(2.6),
-      2: FlexColumnWidth(1.6),
-      3: FlexColumnWidth(1.6),
-      4: FlexColumnWidth(1.6),
-      5: FlexColumnWidth(1.8),
-    };
-    Widget sel(String t, {bool kanan = true, bool tebal = false, Color? warna, bool kepala = false}) => Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          child: Text(
-            t,
-            textAlign: kanan ? TextAlign.right : TextAlign.left,
-            style: angkaStyle.copyWith(
-              fontSize: kepala ? 11.5 : 13,
-              letterSpacing: kepala ? 0.5 : 0,
-              fontWeight: tebal || kepala ? FontWeight.w700 : FontWeight.w400,
-              color: warna ?? (kepala ? AppColors.textSecondary : AppColors.textPrimary),
-            ),
-          ),
-        );
-    String nilai(int? v) => v == null ? '' : rupiahTanda(v);
 
     return _PopupLaporan(
       judul: 'Laporan Pembukuan  ·  $periode',
-      child: Table(
-        columnWidths: lebarKolom,
-        border: const TableBorder(horizontalInside: BorderSide(color: AppColors.border, width: 0.6)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TableRow(
-            decoration: const BoxDecoration(color: AppColors.accentLight),
-            children: [
-              sel('KATEGORI LAPORAN', kanan: false, kepala: true),
-              sel('RINCIAN TRANSAKSI', kanan: false, kepala: true),
-              sel('CASH', kepala: true),
-              sel('TF/REKENING', kepala: true),
-              sel('BON', kepala: true),
-              sel('TOTAL', kepala: true),
-            ],
+          _kepala(),
+          const SizedBox(height: 10),
+          for (final b in bagian) _kartu(b),
+        ],
+      ),
+    );
+  }
+
+  static Widget _kolom(int i, Widget w) => Expanded(flex: _flex[i], child: w);
+
+  static Widget _kepala() {
+    Widget t(String s, {bool kanan = true}) => Text(
+          s,
+          textAlign: kanan ? TextAlign.right : TextAlign.left,
+          style: const TextStyle(
+              fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.5, color: AppColors.textSecondary),
+        );
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 10, 14, 10),
+      decoration: BoxDecoration(color: AppColors.surfaceAlt, borderRadius: BorderRadius.circular(8)),
+      child: Row(children: [
+        _kolom(0, t('RINCIAN TRANSAKSI', kanan: false)),
+        _kolom(1, t('CASH')),
+        _kolom(2, t('TF/REKENING')),
+        _kolom(3, t('BON')),
+        _kolom(4, t('TOTAL')),
+      ]),
+    );
+  }
+
+  static Widget _kartu(_Bagian g) {
+    Widget angka(int? v, {bool tebal = false, bool warnai = false, double ukuran = 13}) {
+      if (v == null) return const SizedBox.shrink();
+      final warna = v == 0
+          ? AppColors.textMuted
+          : warnai && v < 0
+              ? AppColors.error
+              : AppColors.textPrimary;
+      return Text(
+        rupiahTanda(v),
+        textAlign: TextAlign.right,
+        style:
+            angkaStyle.copyWith(fontSize: ukuran, fontWeight: tebal ? FontWeight.w700 : FontWeight.w400, color: warna),
+      );
+    }
+
+    Widget baris(_BarisRincian b) {
+      final ukuranTotal = b.tebal && g.utama ? 15.0 : 13.0;
+      return Container(
+        padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
+        decoration: BoxDecoration(
+          color: b.tebal ? g.warna.withValues(alpha: 0.07) : null,
+          border: b.tebal ? Border(top: BorderSide(color: g.warna.withValues(alpha: 0.25))) : null,
+        ),
+        child: Row(children: [
+          _kolom(
+            0,
+            Text(b.label,
+                style: TextStyle(
+                  fontSize: b.tebal ? 13.5 : 13,
+                  fontWeight: b.tebal ? FontWeight.w700 : FontWeight.w400,
+                  color: b.tebal ? g.warna : AppColors.textPrimary,
+                )),
           ),
-          for (final b in baris)
-            if (b == null)
-              TableRow(children: [for (var i = 0; i < 6; i++) const SizedBox(height: 10)])
-            else
-              TableRow(
-                decoration: b.tebal ? const BoxDecoration(color: AppColors.surfaceAlt) : null,
+          _kolom(1, angka(b.cash, tebal: b.tebal)),
+          _kolom(2, angka(b.transfer, tebal: b.tebal)),
+          _kolom(3, angka(b.bon, tebal: b.tebal)),
+          _kolom(4, angka(b.total, tebal: true, warnai: true, ukuran: ukuranTotal)),
+        ]),
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: g.utama ? g.warna.withValues(alpha: 0.45) : AppColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(width: 4, color: g.warna),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  sel(b.kategori ?? '', kanan: false, tebal: true, warna: AppColors.textPrimary),
-                  sel(b.label, kanan: false, tebal: b.tebal),
-                  sel(nilai(b.cash), tebal: b.tebal),
-                  sel(nilai(b.transfer), tebal: b.tebal),
-                  sel(nilai(b.bon), tebal: b.tebal),
-                  sel(rupiahTanda(b.total), tebal: true, warna: b.total < 0 ? AppColors.error : null),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+                    child: Row(children: [
+                      Icon(g.ikon, size: 16, color: g.warna),
+                      const SizedBox(width: 8),
+                      Text(g.judul, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: g.warna)),
+                    ]),
+                  ),
+                  for (var i = 0; i < g.baris.length; i++) ...[
+                    if (i > 0 && !g.baris[i].tebal)
+                      const Divider(height: 1, thickness: 0.6, indent: 14, endIndent: 14, color: AppColors.border),
+                    baris(g.baris[i]),
+                  ],
                 ],
               ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -280,7 +360,8 @@ class _KeseluruhanDialogState extends ConsumerState<KeseluruhanDialog> {
                 BarisAngka('Nilai barang sedang dalam orderan', rupiahTanda(-nInt(bersih['nilai_order']))),
                 BarisAngka('Nilai stok kosong belum diorder', rupiahTanda(-nInt(bersih['stok_kosong']))),
                 const GarisTotal(),
-                BarisAngka('Total', rupiahTanda(nInt(bersih['total'])), tebal: true, warna: merah(nInt(bersih['total']))),
+                BarisAngka('Total', rupiahTanda(nInt(bersih['total'])),
+                    tebal: true, warna: merah(nInt(bersih['total']))),
               ]),
               const SizedBox(height: 8),
               const Text(
@@ -466,10 +547,12 @@ class _KinerjaDialogState extends ConsumerState<KinerjaDialog> {
                             style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                           ),
                         ),
-                        const Text('Total semua poin karyawan', style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                        const Text('Total semua poin karyawan',
+                            style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
                         const SizedBox(width: 10),
                         Text(angka(nInt(d['total_poin'])),
-                            style: angkaStyle.copyWith(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.accent)),
+                            style: angkaStyle.copyWith(
+                                fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.accent)),
                       ],
                     ),
                   ],

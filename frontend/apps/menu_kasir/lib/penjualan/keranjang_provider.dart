@@ -54,23 +54,43 @@ class KeranjangNotifier extends StateNotifier<KeranjangState> {
   }
 
   /// Mengembalikan pesan kalau barang tidak bisa ditambah.
-  String? tambahItem(ItemJual item) {
+  /// jumlah = Pcs yang ditambahkan (popup jumlah per barcode), bawaan 1.
+  String? tambahItem(ItemJual item, {int jumlah = 1}) {
     final k = state.sekarang;
+    // Barang sama dengan barcode identik lain: satu baris, barcode yang dipilih disatukan (GM7A7A3M5J4, M5H7).
     final idx = k.baris.indexWhere((b) => b.item.produkMerkId == item.produkMerkId);
     if (idx >= 0) {
       final b = k.baris[idx];
-      if (b.qty + 1 > item.stok) return 'Stok ${item.nama} ${item.merk} hanya ${item.stok}';
+      final baru = item;
+      item = b.item.gabung(item);
+      if (b.qty + jumlah > item.stok) return 'Stok ${item.nama} ${item.merk} hanya ${item.stok}';
+      // Pcs per barcode ikut dicatat selama semua barang di baris ini dipilih per barcode.
+      var perBarcode = <String, int>{};
+      if (item.barcodeDipilih.isNotEmpty && baru.barcodeDipilih.length == 1) {
+        perBarcode = {...b.qtyBarcode};
+        if (perBarcode.isEmpty && b.item.barcodeDipilih.length == 1) perBarcode[b.item.barcodeDipilih.first] = b.qty;
+        final bc = baru.barcodeDipilih.first;
+        perBarcode[bc] = (perBarcode[bc] ?? 0) + jumlah;
+        final sisa = baru.batch.where((x) => x.$1 == bc).firstOrNull?.$2;
+        if (sisa != null && perBarcode[bc]! > sisa) return 'Stok ${item.nama} ${item.merk} barcode $bc hanya $sisa';
+      }
       final baris = [...k.baris];
-      baris[idx] = BarisKeranjang(uid: b.uid, item: item, qty: b.qty + 1, harga: b.harga);
+      baris[idx] = BarisKeranjang(uid: b.uid, item: item, qty: b.qty + jumlah, harga: b.harga, qtyBarcode: perBarcode);
       _ubah((k) => k.copyWith(baris: baris));
       return null;
     }
     if (item.stok <= 0) return 'Stok ${item.nama} ${item.merk} habis';
-    _ubah((k) => k.copyWith(baris: [...k.baris, BarisKeranjang(uid: ++_uid, item: item, qty: 1, harga: 0)]));
+    if (jumlah > item.stok) return 'Stok ${item.nama} ${item.merk} hanya ${item.stok}';
+    final perBarcode = item.barcodeDipilih.length == 1 ? {item.barcodeDipilih.first: jumlah} : <String, int>{};
+    _ubah((k) => k.copyWith(baris: [
+          ...k.baris,
+          BarisKeranjang(uid: ++_uid, item: item, qty: jumlah, harga: 0, qtyBarcode: perBarcode),
+        ]));
     return null;
   }
 
-  void ubahQty(int uid, int qty) => _ubahBaris(uid, (b) => b.copyWith(qty: qty));
+  void ubahQty(int uid, int qty) =>
+      _ubahBaris(uid, (b) => b.copyWith(qty: qty, qtyBarcode: BarisKeranjang.sesuaikanQty(b.qtyBarcode, qty)));
 
   void ubahHarga(int uid, int harga) => _ubahBaris(uid, (b) => b.copyWith(harga: harga));
 
@@ -92,9 +112,19 @@ class KeranjangNotifier extends StateNotifier<KeranjangState> {
 
   void tambahJasa(Jasa j) => _ubah((k) => k.copyWith(jasa: [...k.jasa, j]));
 
+  /// Pcs / harga satuan jasa diubah langsung di baris keranjang.
+  void ubahJasa(int i, {int? qty, int? harga}) => _ubah((k) {
+        if (i < 0 || i >= k.jasa.length) return k;
+        final jasa = [...k.jasa];
+        final j = jasa[i];
+        jasa[i] = Jasa(j.keterangan, harga ?? j.harga, qty: qty ?? j.qty);
+        return k.copyWith(jasa: jasa);
+      });
+
   void hapusJasa(int i) => _ubah((k) => k.copyWith(jasa: [...k.jasa]..removeAt(i)));
 
   void setUang(int uang) => _ubah((k) => k.copyWith(uang: uang));
+  void setDp(int dp) => _ubah((k) => k.copyWith(dp: dp));
 
   void setKeterangan(String s) => _ubah((k) => k.copyWith(keterangan: s));
 

@@ -57,7 +57,11 @@ class Akun {
 
 /// Peran = aplikasi yang boleh dibuka. Keterangannya ditampilkan supaya admin paham akibat pilihannya.
 const _peran = [
-  ('admin', 'Admin', 'Semua panel di toko ini: katalog, transaksi, order, laporan, akun, juga aplikasi Kasir & Penjualan.'),
+  (
+    'admin',
+    'Admin',
+    'Semua panel di toko ini: katalog, transaksi, order, laporan, akun, juga aplikasi Kasir & Penjualan.'
+  ),
   ('kasir', 'Kasir', 'Panel Kasir: menerima nota, pembayaran, batal nota, pengeluaran.'),
   ('penjualan', 'Penjualan', 'Panel Penjualan: cari barang, susun keranjang, kirim ke kasir, bayar bon.'),
 ];
@@ -108,7 +112,8 @@ class _AkunScreenState extends ConsumerState<AkunScreen> {
   }
 
   Future<void> _form([Akun? a]) async {
-    final ok = await showDialog<bool>(context: context, barrierDismissible: false, builder: (_) => _DialogAkun(api: _api, akun: a));
+    final ok = await showDialog<bool>(
+        context: context, barrierDismissible: false, builder: (_) => _DialogAkun(api: _api, akun: a));
     if (ok == true) {
       _muat();
       if (mounted) tampilkanInfo(context, a == null ? 'Akun ditambahkan' : 'Akun disimpan');
@@ -201,7 +206,8 @@ class _AkunScreenState extends ConsumerState<AkunScreen> {
                             Sel(a.username),
                             Align(
                               alignment: Alignment.centerLeft,
-                              child: _BadgePeran(a.pemilik ? 'pemilik' : (a.peranDiSini.isEmpty ? a.role : a.peranDiSini)),
+                              child:
+                                  _BadgePeran(a.pemilik ? 'pemilik' : (a.peranDiSini.isEmpty ? a.role : a.peranDiSini)),
                             ),
                             Sel(a.pemilik ? 'Semua toko' : (a.aksesToko.isEmpty ? 'Tidak ada akses' : a.aksesToko)),
                             Align(
@@ -221,7 +227,9 @@ class _AkunScreenState extends ConsumerState<AkunScreen> {
                                   label: const Text('Akses'),
                                 ),
                                 TombolAksi(
-                                    onEdit: () => _form(a), onHapus: a.saya || a.pemilik ? null : () => _hapus(a), kecil: true),
+                                    onEdit: () => _form(a),
+                                    onHapus: a.saya || a.pemilik ? null : () => _hapus(a),
+                                    kecil: true),
                               ],
                             ),
                           ],
@@ -341,7 +349,13 @@ class _DialogAkunState extends State<_DialogAkun> {
       _loading = true;
       _pesan = null;
     });
-    final body = {'nama': nama, 'username': username, 'role': _role, 'aktif': _aktif, if (pwd.isNotEmpty) 'password': pwd};
+    final body = {
+      'nama': nama,
+      'username': username,
+      'role': _role,
+      'aktif': _aktif,
+      if (pwd.isNotEmpty) 'password': pwd
+    };
     try {
       _baru ? await widget.api.post('/akun', body) : await widget.api.put('/akun/${widget.akun!.id}', body);
       if (mounted) Navigator.pop(context, true);
@@ -416,7 +430,8 @@ class _DialogAkunState extends State<_DialogAkun> {
             onChanged: _saya ? null : (v) => setState(() => _aktif = v),
             contentPadding: EdgeInsets.zero,
             title: const Text('Akun aktif'),
-            subtitle: const Text('Akun nonaktif langsung tidak bisa dipakai, termasuk yang sedang login.', style: TextStyle(fontSize: 12)),
+            subtitle: const Text('Akun nonaktif langsung tidak bisa dipakai, termasuk yang sedang login.',
+                style: TextStyle(fontSize: 12)),
           ),
         ],
       ),

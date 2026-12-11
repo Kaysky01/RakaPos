@@ -19,8 +19,13 @@ class ItemOrder {
 
   int get total => qty * harga;
 
-  ItemOrder copyWith({int? qty, int? harga}) =>
-      ItemOrder(produkMerkId: produkMerkId, nama: nama, mobil: mobil, merk: merk, qty: qty ?? this.qty, harga: harga ?? this.harga);
+  ItemOrder copyWith({int? qty, int? harga}) => ItemOrder(
+      produkMerkId: produkMerkId,
+      nama: nama,
+      mobil: mobil,
+      merk: merk,
+      qty: qty ?? this.qty,
+      harga: harga ?? this.harga);
 }
 
 /// Keranjang orderan per sales (PDF hal. 33-34), bertahan selama aplikasi terbuka.

@@ -40,7 +40,8 @@ class _PembukuanScreenState extends ConsumerState<PembukuanScreen> {
       _error = null;
     });
     try {
-      final d = await ref.read(apiServiceProvider).get('/pembukuan', query: {'tanggal': isoTanggal(_tanggal)}) as Map<String, dynamic>;
+      final d = await ref.read(apiServiceProvider).get('/pembukuan', query: {'tanggal': isoTanggal(_tanggal)})
+          as Map<String, dynamic>;
       if (mounted) setState(() => _data = d);
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
@@ -208,7 +209,8 @@ class _PembukuanScreenState extends ConsumerState<PembukuanScreen> {
                     BarisAngka('Total', rupiahTanda(saldo.total), tebal: true, warna: merah(saldo.total)),
                   ],
                   bawah: FilledButton.icon(
-                    onPressed: () => _buka(KirimSaldoDialog(saldo: saldo), 'Saldo dikirim, menunggu konfirmasi pemilik'),
+                    onPressed: () =>
+                        _buka(KirimSaldoDialog(saldo: saldo), 'Saldo dikirim, menunggu konfirmasi pemilik'),
                     icon: const Icon(Icons.outbox_outlined, size: 17),
                     label: const Text('Kirim Saldo ke Toko Pusat / Pemilik'),
                   ),
@@ -249,7 +251,8 @@ class _PembukuanScreenState extends ConsumerState<PembukuanScreen> {
             Sel('${p['kasir']}'),
             Sel(waktu(p['waktu']).split(', ').last),
             TombolHapus(
-              onTap: () => _hapus('/pengeluaran/${p['id']}', 'Hapus pengeluaran ini?', '${p['keterangan']} ${rupiah(nInt(p['jumlah']))}'),
+              onTap: () => _hapus('/pengeluaran/${p['id']}', 'Hapus pengeluaran ini?',
+                  '${p['keterangan']} ${rupiah(nInt(p['jumlah']))}'),
             ),
           ],
         ),

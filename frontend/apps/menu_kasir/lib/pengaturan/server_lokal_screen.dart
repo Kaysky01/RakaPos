@@ -66,7 +66,8 @@ class _ServerLokalScreenState extends ConsumerState<ServerLokalScreen> {
   Future<void> _cabut(Map<String, dynamic> s) async {
     if (!await konfirmasiHapus(context,
         judul: 'Cabut kunci ${s['nama']}?',
-        pesan: 'Server lokal yang memakai kunci ini langsung berhenti menyalin data. Datanya yang sudah tersalin tetap ada.')) {
+        pesan:
+            'Server lokal yang memakai kunci ini langsung berhenti menyalin data. Datanya yang sudah tersalin tetap ada.')) {
       return;
     }
     try {
@@ -84,7 +85,9 @@ class _ServerLokalScreenState extends ConsumerState<ServerLokalScreen> {
     if (t == null) return ('Belum pernah tersambung', AppColors.textMuted);
     final menit = DateTime.now().difference(t).inMinutes;
     if (menit <= 10) return ('Tersambung · ${menit < 1 ? 'baru saja' : '$menit menit lalu'}', AppColors.success);
-    if (menit < 60 * 24) return ('Terakhir ${(menit / 60).floor()} jam ${menit % 60} menit lalu', const Color(0xFFB45309));
+    if (menit < 60 * 24) {
+      return ('Terakhir ${(menit / 60).floor()} jam ${menit % 60} menit lalu', const Color(0xFFB45309));
+    }
     return ('Terakhir ${(menit / 60 / 24).floor()} hari lalu', AppColors.error);
   }
 
@@ -130,7 +133,10 @@ class _ServerLokalScreenState extends ConsumerState<ServerLokalScreen> {
                               Sel('${s['nama']}', tebal: true),
                               Row(
                                 children: [
-                                  Container(width: 8, height: 8, decoration: BoxDecoration(color: warna, shape: BoxShape.circle)),
+                                  Container(
+                                      width: 8,
+                                      height: 8,
+                                      decoration: BoxDecoration(color: warna, shape: BoxShape.circle)),
                                   const SizedBox(width: 8),
                                   Flexible(child: Sel(teks, warna: warna)),
                                 ],
@@ -237,7 +243,8 @@ class _DialogKunci extends StatelessWidget {
             const SizedBox(height: 10),
             kotak(kunci),
             const SizedBox(height: 14),
-            const Text('Di komputer kasir: jalankan installer Kasir, pilih "Kasir + Server lokal", lalu isi alamat server '
+            const Text(
+                'Di komputer kasir: jalankan installer Kasir, pilih "Kasir + Server lokal", lalu isi alamat server '
                 'online dan kunci di atas. Untuk memasang manual, isi .env server lokal dengan:',
                 style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
             const SizedBox(height: 8),

@@ -96,7 +96,7 @@ class _SettingNamaScreenState extends ConsumerState<SettingNamaScreen> {
   Future<void> _export() async {
     try {
       final path = await exportExcel(
-        nama: 'Setting Nama',
+        nama: 'Daftar Nama',
         header: ['Jenis', 'Nama', 'Kode Barcode', 'Nama di Layar', 'Kata Kunci'],
         rows: [
           for (final j in JenisMaster.values)
@@ -115,10 +115,11 @@ class _SettingNamaScreenState extends ConsumerState<SettingNamaScreen> {
     final q = _q.toLowerCase();
     return list
         .where((i) =>
-            i.nama.toLowerCase().contains(q) || i.kode.toLowerCase().contains(q) || i.namaLayar.toLowerCase().contains(q))
+            i.nama.toLowerCase().contains(q) ||
+            i.kode.toLowerCase().contains(q) ||
+            i.namaLayar.toLowerCase().contains(q))
         .toList();
   }
-
 
   @override
   Widget build(BuildContext context) {
@@ -126,13 +127,13 @@ class _SettingNamaScreenState extends ConsumerState<SettingNamaScreen> {
       breadcrumb: const AppBreadcrumb(items: [
         BreadcrumbItem(label: 'Inventaris'),
         BreadcrumbItem(label: 'Master Katalog'),
-        BreadcrumbItem(label: 'Setting Nama'),
+        BreadcrumbItem(label: 'Daftar Nama'),
       ]),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           PageHeader(
-            title: 'Setting Nama',
+            title: 'Daftar Nama',
             badge: 'Master Data & Barcode',
             action: FilledButton.icon(
               style: FilledButton.styleFrom(backgroundColor: _hijau),
@@ -162,7 +163,7 @@ class _SettingNamaScreenState extends ConsumerState<SettingNamaScreen> {
             child: _Kartu(
               ikon: Icons.view_column_outlined,
               judul: 'List Nama',
-              sub: 'Daftar referensi produk, kendaraan, merk, sales, dan lokasi rak',
+              sub: 'Daftar referensi produk, kendaraan, merk, sales, lokasi rak, dan nama harga pasaran lainnya',
               aksi: SizedBox(
                 width: 340,
                 child: TextField(
@@ -184,7 +185,11 @@ class _SettingNamaScreenState extends ConsumerState<SettingNamaScreen> {
                             for (final j in JenisMaster.values) ...[
                               if (j != JenisMaster.produk) const SizedBox(width: 16),
                               Expanded(
-                                flex: j == JenisMaster.rak ? 2 : 4,
+                                flex: switch (j) {
+                                  JenisMaster.rak => 2,
+                                  JenisMaster.pasaran => 3,
+                                  _ => 4,
+                                },
                                 child: _KolomNama(
                                   jenis: j,
                                   items: _saring(j),
@@ -246,7 +251,9 @@ class _Kartu extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(judul, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+                    Text(judul,
+                        style:
+                            const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
                     const SizedBox(height: 2),
                     Text(sub, style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary)),
                   ],
@@ -306,7 +313,8 @@ class _KolomNama extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const sub = TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.5, color: AppColors.textSecondary);
+    const sub =
+        TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.5, color: AppColors.textSecondary);
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(color: AppColors.accentLight, borderRadius: BorderRadius.circular(12)),
@@ -321,6 +329,8 @@ class _KolomNama extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(jenis.label.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, letterSpacing: 0.8)),
                 ),
                 Container(
@@ -355,7 +365,9 @@ class _KolomNama extends StatelessWidget {
                       itemCount: items.length,
                       itemBuilder: (_, i) => _BarisNama(
                         item: items[i],
-                        kanan: judulKanan == null ? null : (jenis == JenisMaster.mobil ? items[i].namaLayar : items[i].kode),
+                        kanan: judulKanan == null
+                            ? null
+                            : (jenis == JenisMaster.mobil ? items[i].namaLayar : items[i].kode),
                         rak: jenis == JenisMaster.rak,
                         belang: i.isOdd,
                         onEdit: () => onEdit(items[i]),

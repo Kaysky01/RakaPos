@@ -20,13 +20,21 @@ type jualBody struct {
 	Jasa           int64   `json:"jasa"`
 	JasaKeterangan *string `json:"jasa_keterangan"`
 	Bayar          int64   `json:"bayar"`
-	Keterangan     *string `json:"keterangan"`
-	Terminal       *string `json:"terminal"`
-	IdemKey        *string `json:"idem_key"`
-	Items          []struct {
+	// MetodeDP: cara bayar DP bon (cash / transfer); kosong = cash.
+	MetodeDP   *string `json:"metode_dp"`
+	Keterangan *string `json:"keterangan"`
+	Terminal   *string `json:"terminal"`
+	IdemKey    *string `json:"idem_key"`
+	Items      []struct {
 		ProdukMerkID string `json:"produk_merk_id"`
 		Qty          int    `json:"qty"`
 		HargaSatuan  int64  `json:"harga_satuan"`
+		// BarcodeBatch: barcode stok yang dipilih di penjualan (barang dengan beberapa barcode); kosong = FIFO.
+		BarcodeBatch *string `json:"barcode_batch"`
+		// BarcodeBatchList: beberapa barcode identik yang dipilih untuk satu baris (stok diambil FIFO di antaranya).
+		BarcodeBatchList []string `json:"barcode_batch_list"`
+		// BarcodeQty: Pcs per barcode yang dipilih (popup jumlah per barcode); jumlahnya harus = Qty.
+		BarcodeQty []barcodeQty `json:"barcode_qty"`
 	} `json:"items"`
 }
 
@@ -49,10 +57,7 @@ func (b *jualBody) validasi(kirim bool) (subtotal, total int64, err error) {
 	}
 	total = subtotal + b.Jasa
 	// Kirim ke kasir: uang dari layar penjualan hanya usulan (boleh kosong), kasir yang mengesahkan.
-	// Bon dari penjualan tidak membawa uang muka; DP diisi di kasir.
-	if kirim && b.Metode == "bon" {
-		b.Bayar = 0
-	}
+	// Bon dari penjualan boleh membawa uang muka (DP) sebagai usulan; kasir tetap bisa mengubah.
 	switch b.Metode {
 	case "cash", "transfer":
 		if (!kirim || b.Bayar > 0) && b.Bayar < total {
@@ -68,10 +73,18 @@ func (b *jualBody) validasi(kirim bool) (subtotal, total int64, err error) {
 		if b.Bayar > total {
 			return 0, 0, api.BadRequest("Uang muka bon melebihi total")
 		}
+		if b.MetodeDP != nil && *b.MetodeDP != "" && *b.MetodeDP != "cash" && *b.MetodeDP != "transfer" {
+			return 0, 0, api.BadRequest("Cara bayar DP harus cash atau transfer")
+		}
 	default:
 		return 0, 0, api.BadRequest("Metode pembayaran tidak valid")
 	}
 	return subtotal, total, nil
+}
+
+type barcodeQty struct {
+	Barcode string `json:"barcode"`
+	Qty     int    `json:"qty"`
 }
 
 type batch struct {
@@ -127,7 +140,13 @@ func (h *Handler) buatNota(c *gin.Context, kirim bool) {
 	}
 
 	var kembalian, sisaHutang int64
-	var jatuhTempo, bonHari, dibayar, kasirBayar any
+	var jatuhTempo, bonHari, dibayar, kasirBayar, metodeDP any
+	if b.Metode == "bon" && b.Bayar > 0 {
+		metodeDP = "cash"
+		if b.MetodeDP != nil && *b.MetodeDP == "transfer" {
+			metodeDP = "transfer"
+		}
+	}
 	status := "menunggu"
 	if b.Metode == "bon" {
 		bonHari = *b.BonHari
@@ -193,11 +212,11 @@ func (h *Handler) buatNota(c *gin.Context, kirim bool) {
 
 	if _, err := tx.ExecContext(c, `
 		INSERT INTO penjualan (id, store_id, no_nota, kasir_id, customer_id, metode, jatuh_tempo, subtotal, jasa,
-		                       jasa_keterangan, total, bayar, kembalian, sisa_hutang, keterangan,
+		                       jasa_keterangan, total, bayar, metode_dp, kembalian, sisa_hutang, keterangan,
 		                       status, terminal, bon_hari, idem_key, dibayar_at, kasir_bayar_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, storeID, noNota, api.UserID(c), trimOrNil(b.CustomerID), b.Metode, jatuhTempo, subtotal, b.Jasa,
-		trimOrNil(b.JasaKeterangan), total, b.Bayar, kembalian, sisaHutang, trimOrNil(b.Keterangan),
+		trimOrNil(b.JasaKeterangan), total, b.Bayar, metodeDP, kembalian, sisaHutang, trimOrNil(b.Keterangan),
 		status, trimOrNil(b.Terminal), bonHari, trimOrNil(b.IdemKey), dibayar, kasirBayar); err != nil {
 		api.Error(c, err)
 		return
@@ -221,11 +240,50 @@ func (h *Handler) buatNota(c *gin.Context, kirim bool) {
 			return
 		}
 
+		saringBarcode, bargs := "", []any{it.ProdukMerkID, storeID}
+		var pilihan []string
+		perBarcode := map[string]int{}
+		if len(it.BarcodeQty) > 0 {
+			jumlah := 0
+			for _, b := range it.BarcodeQty {
+				bc := strings.TrimSpace(b.Barcode)
+				if bc == "" || b.Qty < 1 {
+					api.Error(c, api.BadRequest("Jumlah per barcode minimal 1"))
+					return
+				}
+				if _, ada := perBarcode[bc]; !ada {
+					pilihan = append(pilihan, bc)
+				}
+				perBarcode[bc] += b.Qty
+				jumlah += b.Qty
+			}
+			if jumlah != it.Qty {
+				api.Error(c, api.BadRequest(fmt.Sprintf("Jumlah per barcode %s %s (%d) tidak sama dengan Pcs (%d)", nama, merk, jumlah, it.Qty)))
+				return
+			}
+		}
+		for _, bc := range it.BarcodeBatchList {
+			if len(perBarcode) > 0 {
+				break
+			}
+			if bc = strings.TrimSpace(bc); bc != "" {
+				pilihan = append(pilihan, bc)
+			}
+		}
+		if len(pilihan) == 0 && it.BarcodeBatch != nil && strings.TrimSpace(*it.BarcodeBatch) != "" {
+			pilihan = []string{strings.TrimSpace(*it.BarcodeBatch)}
+		}
+		if len(pilihan) > 0 {
+			saringBarcode = " AND barcode IN (?" + strings.Repeat(", ?", len(pilihan)-1) + ")"
+			for _, bc := range pilihan {
+				bargs = append(bargs, bc)
+			}
+		}
 		rows, err := tx.QueryContext(c, `
 			SELECT id, sisa, harga_modal, barcode FROM stok_masuk
-			WHERE produk_merk_id = ? AND store_id = ? AND sisa > 0
+			WHERE produk_merk_id = ? AND store_id = ? AND sisa > 0`+saringBarcode+`
 			ORDER BY tanggal_masuk, created_at
-			FOR UPDATE`, it.ProdukMerkID, storeID)
+			FOR UPDATE`, bargs...)
 		if err != nil {
 			api.Error(c, err)
 			return
@@ -249,6 +307,11 @@ func (h *Handler) buatNota(c *gin.Context, kirim bool) {
 		var akhir batch
 		if tersedia < it.Qty {
 			if !api.PutarUlangOffline(c) {
+				if saringBarcode != "" {
+					api.Error(c, api.Conflict(fmt.Sprintf("Stok %s %s barcode %s tidak cukup (sisa %d)", nama, merk,
+						strings.Join(pilihan, ", "), tersedia)))
+					return
+				}
 				api.Error(c, api.Conflict(fmt.Sprintf("Stok %s %s tidak cukup (sisa %d)", nama, merk, tersedia)))
 				return
 			}
@@ -274,15 +337,50 @@ func (h *Handler) buatNota(c *gin.Context, kirim bool) {
 			qty int
 		}
 		var dipakai []pakai
-		butuh := it.Qty
-		for _, bt := range batches {
-			if butuh == 0 {
-				break
+		// Pcs per barcode: stok diambil dari barcode masing-masing (FIFO di dalam barcode itu).
+		cukupPerBarcode := len(perBarcode) > 0 && kurang == 0
+		if cukupPerBarcode {
+			sisaBc := map[string]int{}
+			for _, bt := range batches {
+				sisaBc[bt.barcode] += bt.sisa
 			}
-			q := min(butuh, bt.sisa)
-			dipakai = append(dipakai, pakai{bt, q})
-			modalTotal += int64(q) * bt.hargaModal
-			butuh -= q
+			for _, bc := range pilihan {
+				if sisaBc[bc] < perBarcode[bc] {
+					if !api.PutarUlangOffline(c) {
+						api.Error(c, api.Conflict(fmt.Sprintf("Stok %s %s barcode %s tidak cukup (sisa %d)", nama, merk, bc, sisaBc[bc])))
+						return
+					}
+					cukupPerBarcode = false // putar ulang offline: pakai FIFO biasa di antara barcode yang dipilih
+				}
+			}
+		}
+		if cukupPerBarcode {
+			for _, bc := range pilihan {
+				butuh := perBarcode[bc]
+				for _, bt := range batches {
+					if butuh == 0 {
+						break
+					}
+					if bt.barcode != bc {
+						continue
+					}
+					q := min(butuh, bt.sisa)
+					dipakai = append(dipakai, pakai{bt, q})
+					modalTotal += int64(q) * bt.hargaModal
+					butuh -= q
+				}
+			}
+		} else {
+			butuh := it.Qty
+			for _, bt := range batches {
+				if butuh == 0 {
+					break
+				}
+				q := min(butuh, bt.sisa)
+				dipakai = append(dipakai, pakai{bt, q})
+				modalTotal += int64(q) * bt.hargaModal
+				butuh -= q
+			}
 		}
 		if kurang > 0 {
 			dipakai = append(dipakai, pakai{akhir, kurang})

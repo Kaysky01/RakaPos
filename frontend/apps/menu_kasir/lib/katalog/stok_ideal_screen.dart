@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../providers/auth_provider.dart';
 import '../services/api_service.dart';
@@ -34,6 +35,9 @@ class StokIdealScreen extends ConsumerStatefulWidget {
 class _StokIdealScreenState extends ConsumerState<StokIdealScreen> {
   List<StokIdealRow> _rows = const [];
   final Map<String, int> _ubahan = {};
+  final Map<String, int> _ubahanMin = {};
+
+  int get _jumlahUbahan => {..._ubahan.keys, ..._ubahanMin.keys}.length;
   Object? _error;
   bool _loading = true;
   bool _menyimpan = false;
@@ -43,6 +47,15 @@ class _StokIdealScreenState extends ConsumerState<StokIdealScreen> {
   int _halaman = 0;
 
   String _kunci(StokIdealRow r) => '${r.jenis}:${r.id}';
+
+  /// Stok ideal (setelah diubah) di bawah minimal. Yang otomatis & stok idealnya tidak diubah dibiarkan:
+  /// server langsung menaikkannya ke minimal.
+  bool _dibawahMinimal(StokIdealRow r) {
+    final k = _kunci(r);
+    final ideal = _ubahan[k] ?? r.stokIdeal;
+    final minimal = _ubahanMin[k] ?? r.stokIdealMinimal;
+    return ideal < minimal && !(r.otomatis && _ubahan[k] == null);
+  }
 
   @override
   void initState() {
@@ -61,6 +74,7 @@ class _StokIdealScreenState extends ConsumerState<StokIdealScreen> {
       setState(() {
         _rows = (data as List? ?? const []).map((e) => StokIdealRow.fromJson(e as Map<String, dynamic>)).toList();
         _ubahan.clear();
+        _ubahanMin.clear();
         _loading = false;
       });
     } catch (e) {
@@ -74,22 +88,32 @@ class _StokIdealScreenState extends ConsumerState<StokIdealScreen> {
   }
 
   Future<void> _simpanSemua() async {
-    if (_ubahan.isEmpty) return;
+    if (_jumlahUbahan == 0) return;
+    final salah = _rows.where(_dibawahMinimal).toList();
+    if (salah.isNotEmpty) {
+      tampilkanError(context,
+          'Stok ideal tidak boleh di bawah stok ideal minimal: ${salah.map((r) => '${r.produk} ${r.merk}').take(3).join(', ')}');
+      return;
+    }
     setState(() => _menyimpan = true);
     final api = ref.read(apiServiceProvider);
+    final jumlah = _jumlahUbahan;
     var gagal = 0;
     for (final r in _rows) {
       final nilai = _ubahan[_kunci(r)];
-      if (nilai == null) continue;
+      final minimal = _ubahanMin[_kunci(r)];
+      if (nilai == null && minimal == null) continue;
       try {
-        await api.put(r.isKelompok ? '/kelompok/${r.id}' : '/produk-merk/${r.id}', {'stok_ideal': nilai});
+        await api.put(r.isKelompok ? '/kelompok/${r.id}' : '/produk-merk/${r.id}', {
+          if (nilai != null) 'stok_ideal': nilai,
+          if (minimal != null) 'stok_ideal_minimal': minimal,
+        });
       } on ApiException {
         gagal++;
       }
     }
     if (!mounted) return;
     setState(() => _menyimpan = false);
-    final jumlah = _ubahan.length;
     gagal == 0
         ? tampilkanInfo(context, '$jumlah stok ideal disimpan')
         : tampilkanError(context, '$gagal dari $jumlah perubahan gagal disimpan');
@@ -111,10 +135,20 @@ class _StokIdealScreenState extends ConsumerState<StokIdealScreen> {
     try {
       final path = await exportExcel(
         nama: 'Stok Ideal',
-        header: ['Produk', 'Barcode', 'Rak', 'Mobil', 'Merk', 'Stok Saat Ini', 'Stok Ideal', 'Perlu Order'],
+        header: [
+          'Produk',
+          'Barcode',
+          'Rak',
+          'Mobil',
+          'Merk',
+          'Stok Saat Ini',
+          'Stok Ideal',
+          'Stok Ideal Minimal',
+          'Perlu Order'
+        ],
         rows: [
           for (final r in _urut_(_rows))
-            [r.produk, r.barcode, r.rak, r.mobil, r.merk, r.totalStok, r.stokIdeal, r.kurang],
+            [r.produk, r.barcode, r.rak, r.mobil, r.merk, r.totalStok, r.stokIdeal, r.stokIdealMinimal, r.kurang],
         ],
       );
       if (mounted) tampilkanInfo(context, 'Tersimpan: $path');
@@ -138,7 +172,6 @@ class _StokIdealScreenState extends ConsumerState<StokIdealScreen> {
     }
     return list;
   }
-
 
   @override
   Widget build(BuildContext context) {
@@ -216,7 +249,8 @@ class _StokIdealScreenState extends ConsumerState<StokIdealScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text('TOTAL STOK KOSONG',
-                style: TextStyle(fontSize: 12, letterSpacing: 0.6, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
+                style: TextStyle(
+                    fontSize: 12, letterSpacing: 0.6, fontWeight: FontWeight.w600, color: AppColors.textSecondary)),
             item('Nilai stok kosong', rupiah(nilai)),
             item('Persentase kosong', '$persen%'),
             item('Jumlah stok kurang', '${angka(kurang)} unit'),
@@ -282,11 +316,12 @@ class _StokIdealScreenState extends ConsumerState<StokIdealScreen> {
                 const SizedBox(width: 12),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(backgroundColor: _hijau),
-                  onPressed: _ubahan.isEmpty || _menyimpan ? null : _simpanSemua,
+                  onPressed: _jumlahUbahan == 0 || _menyimpan ? null : _simpanSemua,
                   icon: _menyimpan
-                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      ? const SizedBox(
+                          width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                       : const Icon(Icons.save_outlined, size: 18),
-                  label: Text(_ubahan.isEmpty ? 'Simpan Perubahan' : 'Simpan ${_ubahan.length} Perubahan'),
+                  label: Text(_jumlahUbahan == 0 ? 'Simpan Perubahan' : 'Simpan $_jumlahUbahan Perubahan'),
                 ),
               ],
             ),
@@ -310,15 +345,23 @@ class _StokIdealScreenState extends ConsumerState<StokIdealScreen> {
                               final r = tampil[i];
                               final k = _kunci(r);
                               return _BarisStokIdeal(
-                                key: ValueKey('$k-${r.stokIdeal}'),
+                                key: ValueKey('$k-${r.stokIdeal}-${r.stokIdealMinimal}'),
                                 nomor: awal + i + 1,
                                 row: r,
                                 diubah: _ubahan[k],
+                                diubahMin: _ubahanMin[k],
                                 onUbah: (v) => setState(() {
                                   if (v == null || v == r.stokIdeal) {
                                     _ubahan.remove(k);
                                   } else {
                                     _ubahan[k] = v;
+                                  }
+                                }),
+                                onUbahMin: (v) => setState(() {
+                                  if (v == null || v == r.stokIdealMinimal) {
+                                    _ubahanMin.remove(k);
+                                  } else {
+                                    _ubahanMin[k] = v;
                                   }
                                 }),
                               );
@@ -375,18 +418,37 @@ class _Pilihan<T> extends StatelessWidget {
   }
 }
 
-const _flex = [1, 6, 3, 3, 2, 2, 3, 2];
+/// Tinggi baris keterangan di bawah kotak Stok Ideal (tanggal · otomatis).
+const _tinggiKet = 16.0;
+
+const _flex = [1, 6, 3, 3, 2, 2, 2, 2];
 
 class _HeaderTabel extends StatelessWidget {
   const _HeaderTabel();
 
   @override
   Widget build(BuildContext context) {
-    const s = TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: AppColors.textSecondary);
-    const label = ['NO', 'PRODUK / SPAREPART', 'MOBIL', 'MERK', 'STOK SAAT INI', 'STOK IDEAL', 'STATUS STOK', 'PERLU ORDER'];
+    const s =
+        TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: AppColors.textSecondary);
+    const label = [
+      'NO',
+      'PRODUK / SPAREPART',
+      'MOBIL',
+      'MERK',
+      'STOK SAAT INI',
+      'STOK IDEAL',
+      'STOK IDEAL MINIMAL',
+      'PERLU ORDER'
+    ];
     const align = [
-      TextAlign.left, TextAlign.left, TextAlign.left, TextAlign.left,
-      TextAlign.center, TextAlign.center, TextAlign.left, TextAlign.center,
+      TextAlign.left,
+      TextAlign.left,
+      TextAlign.left,
+      TextAlign.left,
+      TextAlign.center,
+      TextAlign.center,
+      TextAlign.center,
+      TextAlign.center,
     ];
     return Container(
       color: AppColors.accentLight,
@@ -411,9 +473,19 @@ class _BarisStokIdeal extends StatefulWidget {
   final int nomor;
   final StokIdealRow row;
   final int? diubah;
+  final int? diubahMin;
   final ValueChanged<int?> onUbah;
+  final ValueChanged<int?> onUbahMin;
 
-  const _BarisStokIdeal({super.key, required this.nomor, required this.row, required this.diubah, required this.onUbah});
+  const _BarisStokIdeal({
+    super.key,
+    required this.nomor,
+    required this.row,
+    required this.diubah,
+    required this.diubahMin,
+    required this.onUbah,
+    required this.onUbahMin,
+  });
 
   @override
   State<_BarisStokIdeal> createState() => _BarisStokIdealState();
@@ -421,10 +493,12 @@ class _BarisStokIdeal extends StatefulWidget {
 
 class _BarisStokIdealState extends State<_BarisStokIdeal> {
   late final _ctrl = TextEditingController(text: '${widget.diubah ?? widget.row.stokIdeal}');
+  late final _ctrlMin = TextEditingController(text: '${widget.diubahMin ?? widget.row.stokIdealMinimal}');
 
   @override
   void dispose() {
     _ctrl.dispose();
+    _ctrlMin.dispose();
     super.dispose();
   }
 
@@ -434,21 +508,24 @@ class _BarisStokIdealState extends State<_BarisStokIdeal> {
     final ideal = widget.diubah ?? r.stokIdeal;
     final kurang = ideal > r.totalStok ? ideal - r.totalStok : 0;
     final persen = ideal <= 0 ? 100 : (r.totalStok * 100 / ideal).round().clamp(0, 100);
-    final (status, warna) = ideal <= 0
-        ? ('Belum diatur', AppColors.textMuted)
-        : persen >= 100
-            ? ('Stok Aman', _hijau)
-            : persen >= 75
-                ? ('Stok Stabil (-$kurang)', AppColors.accent)
-                : persen >= 50
-                    ? ('Menipis (-$kurang)', _oranye)
-                    : ('Kritis Defisit (-$kurang)', _merah);
-    final warnaStok = ideal <= 0 ? AppColors.textPrimary : (persen >= 100 ? _hijau : persen >= 50 ? _oranye : _merah);
+    final warnaStok = ideal <= 0
+        ? AppColors.textPrimary
+        : (persen >= 100
+            ? _hijau
+            : persen >= 50
+                ? _oranye
+                : _merah);
     final diubah = widget.diubah != null;
+    final diubahMin = widget.diubahMin != null;
+    final minimal = widget.diubahMin ?? r.stokIdealMinimal;
+    // Stok ideal di bawah minimal: kedua kotak merah (otomatis yang tidak diubah dinaikkan server).
+    final salah = ideal < minimal && !(r.otomatis && widget.diubah == null);
+    Color garis(bool ubah) => salah ? _merah : (ubah ? const Color(0xFFF59E0B) : const Color(0xFF94A3B8));
 
     Widget sel(int i, Widget child, {Alignment align = Alignment.centerLeft}) => Expanded(
           flex: _flex[i],
-          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: Align(alignment: align, child: child)),
+          child:
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: Align(alignment: align, child: child)),
         );
 
     return Container(
@@ -459,8 +536,10 @@ class _BarisStokIdealState extends State<_BarisStokIdeal> {
       ),
       child: Row(
         children: [
-          sel(0, Text(widget.nomor.toString().padLeft(2, '0'),
-              style: const TextStyle(fontSize: 13, color: AppColors.textMuted, fontFamily: 'Consolas'))),
+          sel(
+              0,
+              Text(widget.nomor.toString().padLeft(2, '0'),
+                  style: const TextStyle(fontSize: 13, color: AppColors.textMuted, fontFamily: 'Consolas'))),
           sel(
             1,
             Column(
@@ -494,7 +573,8 @@ class _BarisStokIdealState extends State<_BarisStokIdeal> {
                           child: Text(r.mobil,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+                              style: const TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
                         ),
                       ],
                     ),
@@ -507,11 +587,7 @@ class _BarisStokIdealState extends State<_BarisStokIdeal> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(r.merk, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 13.5)),
-                if (r.isKelompok)
-                  TeksKecil(r.otomatis ? 'kelompok merk • otomatis' : 'kelompok merk',
-                      warna: r.otomatis ? AppColors.accent : null)
-                else if (r.otomatis)
-                  const TeksKecil('otomatis', warna: AppColors.accent),
+                if (r.isKelompok) const TeksKecil('kelompok merk'),
               ],
             ),
           ),
@@ -519,7 +595,8 @@ class _BarisStokIdealState extends State<_BarisStokIdeal> {
             4,
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-              decoration: BoxDecoration(color: warnaStok.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(6)),
+              decoration:
+                  BoxDecoration(color: warnaStok.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(6)),
               child: Text('${r.totalStok}',
                   style: TextStyle(
                       fontSize: 16,
@@ -534,29 +611,43 @@ class _BarisStokIdealState extends State<_BarisStokIdeal> {
             Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-            SizedBox(
-              width: 92,
-              child: TextField(
-                controller: _ctrl,
-                textAlign: TextAlign.center,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.accent),
-                onChanged: (s) => widget.onUbah(int.tryParse(s)),
-                decoration: InputDecoration(
-                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                  fillColor: diubah ? const Color(0xFFFFFBEB) : AppColors.surface,
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    borderSide: BorderSide(color: diubah ? const Color(0xFFF59E0B) : const Color(0xFF94A3B8)),
+                SizedBox(
+                  width: 92,
+                  child: TextField(
+                    controller: _ctrl,
+                    textAlign: TextAlign.center,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.accent),
+                    onChanged: (s) => widget.onUbah(int.tryParse(s)),
+                    decoration: InputDecoration(
+                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                      fillColor: diubah ? const Color(0xFFFFFBEB) : AppColors.surface,
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        borderSide: BorderSide(color: garis(diubah), width: salah ? 1.5 : 1),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-                if (r.stokIdealTanggal != null)
-                  Padding(
+                // Tinggi baris keterangan tetap (_tinggiKet) supaya kotak Stok Ideal & Stok Ideal Minimal sejajar.
+                SizedBox(
+                  height: _tinggiKet,
+                  child: Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: TeksKecil('update ${tanggal(r.stokIdealTanggal)}'),
+                    // FittedBox: kolom sempit → tulisan mengecil, tidak meluber (overflow).
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (r.stokIdealTanggal != null) TeksKecil(tanggal(r.stokIdealTanggal)),
+                          if (r.stokIdealTanggal != null && r.otomatis) const TeksKecil(' · '),
+                          if (r.otomatis) const TeksKecil('otomatis', warna: AppColors.accent),
+                        ],
+                      ),
+                    ),
                   ),
+                ),
               ],
             ),
             align: Alignment.center,
@@ -564,46 +655,64 @@ class _BarisStokIdealState extends State<_BarisStokIdeal> {
           sel(
             6,
             Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
-                  children: [
-                    Container(width: 7, height: 7, decoration: BoxDecoration(color: warna, shape: BoxShape.circle)),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(status,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: warna)),
+                SizedBox(
+                  width: 92,
+                  child: TextField(
+                    controller: _ctrlMin,
+                    textAlign: TextAlign.center,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
+                    onChanged: (s) => widget.onUbahMin(int.tryParse(s)),
+                    decoration: InputDecoration(
+                      contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                      fillColor: diubahMin ? const Color(0xFFFFFBEB) : AppColors.surface,
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        borderSide: BorderSide(color: garis(diubahMin), width: salah ? 1.5 : 1),
+                      ),
                     ),
-                    if (ideal > 0) Text('$persen%', style: TextStyle(fontSize: 12, color: warna)),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: ideal <= 0 ? 0 : persen / 100,
-                    minHeight: 6,
-                    color: warna,
-                    backgroundColor: AppColors.border,
                   ),
                 ),
+                const SizedBox(height: _tinggiKet),
               ],
             ),
+            align: Alignment.center,
           ),
           sel(
             7,
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-              decoration: BoxDecoration(
+            // Perlu order → klik untuk langsung ke Order Produk (dicari nama produknya).
+            Tooltip(
+              message: kurang > 0 ? 'Order ${r.produk}' : '',
+              child: Material(
                 color: kurang > 0 ? const Color(0xFFFEE2E2) : AppColors.accentLight,
                 borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                kurang > 0 ? '+$kurang Pcs' : 'Cukup',
-                style: TextStyle(
-                    fontSize: 13, fontWeight: FontWeight.w700, color: kurang > 0 ? _merah : AppColors.textSecondary),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: kurang > 0
+                      ? () => context.go(Uri(path: '/order-produk', queryParameters: {'q': r.produk}).toString())
+                      : null,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          kurang > 0 ? '+$kurang Pcs' : 'Cukup',
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: kurang > 0 ? _merah : AppColors.textSecondary),
+                        ),
+                        if (kurang > 0) ...[
+                          const SizedBox(width: 4),
+                          const Icon(Icons.shopping_cart_outlined, size: 14, color: _merah),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
             align: Alignment.center,
@@ -653,12 +762,16 @@ class _FooterTabel extends StatelessWidget {
         children: [
           Text.rich(TextSpan(style: label, children: [
             const TextSpan(text: 'Total item: '),
-            TextSpan(text: '${rows.length}', style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
+            TextSpan(
+                text: '${rows.length}',
+                style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
           ])),
           titik,
           Text.rich(TextSpan(style: label, children: [
             const TextSpan(text: 'Total stok riil: '),
-            TextSpan(text: '${angka(stok)} unit', style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.accent)),
+            TextSpan(
+                text: '${angka(stok)} unit',
+                style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.accent)),
           ])),
           titik,
           Text.rich(TextSpan(style: label, children: [
@@ -715,6 +828,12 @@ class _DialogOtomatisState extends State<_DialogOtomatis> {
   final _periode = TextEditingController();
   final _persen = TextEditingController();
   final _perbarui = TextEditingController();
+  String _satuanPeriode = 'bulan';
+  String _satuanPerbarui = 'bulan';
+
+  /// Tanggal mulai jadwal pembaruan (null = dihitung dari terakhir disimpan/dihitung).
+  DateTime? _mulai;
+  String? _berikut;
   String? _terakhir;
   bool _siap = false;
   bool _loading = false;
@@ -734,6 +853,10 @@ class _DialogOtomatisState extends State<_DialogOtomatis> {
         _periode.text = '${s.periodeBulan}';
         _persen.text = '${s.persenCadangan}';
         _perbarui.text = '${s.perbaruiBulan}';
+        _satuanPeriode = s.periodeSatuan;
+        _satuanPerbarui = s.perbaruiSatuan;
+        _mulai = s.perbaruiMulai == null ? null : DateTime.tryParse(s.perbaruiMulai!);
+        _berikut = s.jadwalBerikut;
         _terakhir = s.terakhirDihitung;
         _siap = true;
       });
@@ -751,9 +874,11 @@ class _DialogOtomatisState extends State<_DialogOtomatis> {
   }
 
   Future<void> _simpan() async {
-    final periode = parseRupiah(_periode.text), persen = parseRupiah(_persen.text), perbarui = parseRupiah(_perbarui.text);
+    final periode = parseRupiah(_periode.text),
+        persen = parseRupiah(_persen.text),
+        perbarui = parseRupiah(_perbarui.text);
     if (periode < 1 || perbarui < 1) {
-      setState(() => _error = 'Periode dan jadwal pembaruan minimal 1 bulan');
+      setState(() => _error = 'Periode dan jadwal pembaruan minimal 1');
       return;
     }
     setState(() {
@@ -763,8 +888,13 @@ class _DialogOtomatisState extends State<_DialogOtomatis> {
     try {
       final r = await widget.api.put('/setting/stok-ideal', {
         'periode_bulan': periode,
+        'periode_satuan': _satuanPeriode,
         'persen_cadangan': persen,
         'perbarui_bulan': perbarui,
+        'perbarui_satuan': _satuanPerbarui,
+        'perbarui_mulai': _mulai == null
+            ? null
+            : '${_mulai!.year.toString().padLeft(4, '0')}-${_mulai!.month.toString().padLeft(2, '0')}-${_mulai!.day.toString().padLeft(2, '0')}',
       }) as Map<String, dynamic>;
       if (mounted) Navigator.pop(context, (r['diperbarui'] as num?)?.toInt() ?? 0);
     } on ApiException catch (e) {
@@ -774,6 +904,38 @@ class _DialogOtomatisState extends State<_DialogOtomatis> {
     }
   }
 
+  Future<void> _pilihMulai() async {
+    final t = await showDatePicker(
+      context: context,
+      initialDate: _mulai ?? DateTime.now(),
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now().add(const Duration(days: 365 * 3)),
+      helpText: 'Pembaruan stok ideal mulai tanggal',
+    );
+    if (t != null) setState(() => _mulai = t);
+  }
+
+  Widget _isianMulai() => FieldBaris(
+        label: '    Mulai tanggal',
+        lebarLabel: 230,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _pilihMulai,
+              icon: const Icon(Icons.event_outlined, size: 18),
+              label: Text(_mulai == null ? 'Pilih tanggal' : tanggal(_mulai!.toIso8601String())),
+            ),
+            if (_mulai != null)
+              IconButton(
+                tooltip: 'Hapus tanggal mulai',
+                onPressed: () => setState(() => _mulai = null),
+                icon: const Icon(Icons.close, size: 18, color: AppColors.textMuted),
+              ),
+          ],
+        ),
+      );
+
   Widget _contoh() {
     final periode = parseRupiah(_periode.text).clamp(1, 120);
     final persen = parseRupiah(_persen.text);
@@ -781,9 +943,10 @@ class _DialogOtomatisState extends State<_DialogOtomatis> {
     final total = terjual.fold<int>(0, (s, x) => s + x);
     final rata = total / terjual.length;
     final ideal = (rata * (100 + persen) / 100).ceil();
+    final s = _satuanPeriode;
     return Text(
-      'Contoh: terjual ${terjual.join(' + ')} = $total pcs dalam ${terjual.length} bulan → '
-      'rata-rata ${rata.toStringAsFixed(rata == rata.roundToDouble() ? 0 : 1)} pcs/bulan. '
+      'Contoh: terjual ${terjual.join(' + ')} = $total pcs dalam ${terjual.length} $s → '
+      'rata-rata ${rata.toStringAsFixed(rata == rata.roundToDouble() ? 0 : 1)} pcs/$s. '
       'Ditambah $persen% cadangan → stok ideal $ideal pcs.',
       style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary, height: 1.4),
     );
@@ -803,6 +966,40 @@ class _DialogOtomatisState extends State<_DialogOtomatis> {
               inputFormatters: [RibuanFormatter()],
               decoration: InputDecoration(suffixText: suffix),
             ),
+          ),
+        );
+
+    // Jumlah + pilihan satuan (minggu / bulan / tahun).
+    Widget isianSatuan(String label, TextEditingController c, String satuan, ValueChanged<String> ubah) => FieldBaris(
+          label: label,
+          lebarLabel: 230,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 80,
+                child: TextField(
+                  controller: c,
+                  textAlign: TextAlign.right,
+                  onChanged: (_) => setState(() {}),
+                  inputFormatters: [RibuanFormatter()],
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 120,
+                child: DropdownButtonFormField<String>(
+                  initialValue: satuan,
+                  isDense: true,
+                  items: const [
+                    DropdownMenuItem(value: 'minggu', child: Text('minggu')),
+                    DropdownMenuItem(value: 'bulan', child: Text('bulan')),
+                    DropdownMenuItem(value: 'tahun', child: Text('tahun')),
+                  ],
+                  onChanged: (v) => setState(() => ubah(v ?? 'bulan')),
+                ),
+              ),
+            ],
           ),
         );
 
@@ -829,15 +1026,22 @@ class _DialogOtomatisState extends State<_DialogOtomatis> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          isian('1. Periode rata-rata penjualan setiap', _periode, 'bulan'),
+                          isianSatuan('1. Periode rata-rata penjualan setiap', _periode, _satuanPeriode,
+                              (v) => _satuanPeriode = v),
                           isian('2. Persentase stok cadangan', _persen, '%'),
-                          isian('3. Perbarui jumlah stok ideal setiap', _perbarui, 'bulan'),
+                          isianSatuan('3. Perbarui jumlah stok ideal setiap', _perbarui, _satuanPerbarui,
+                              (v) => _satuanPerbarui = v),
+                          _isianMulai(),
+                          TeksKecil(_mulai == null
+                              ? 'Tanpa tanggal mulai: dihitung ulang tiap ${_perbarui.text.isEmpty ? '1' : _perbarui.text} $_satuanPerbarui sejak terakhir dihitung.'
+                              : 'Dihitung ulang tiap ${_perbarui.text.isEmpty ? '1' : _perbarui.text} $_satuanPerbarui mulai ${tanggal(_mulai!.toIso8601String())}.'),
                           const SizedBox(height: 8),
                           _contoh(),
                           if (_terakhir != null) ...[
                             const SizedBox(height: 10),
                             TeksKecil('Terakhir dihitung: ${waktu(_terakhir)}'),
                           ],
+                          if (_berikut != null) TeksKecil('Pembaruan berikutnya: ${tanggal(_berikut)}'),
                         ],
                       ),
                     ),
@@ -854,9 +1058,12 @@ class _DialogOtomatisState extends State<_DialogOtomatis> {
                           children: [
                             Text('Penjelasan', style: TextStyle(fontWeight: FontWeight.w600)),
                             SizedBox(height: 8),
-                            _Poin('1.', 'Sistem menghitung rata-rata penjualan sesuai periode yang Anda pilih (misal 3 bulan).'),
-                            _Poin('2.', 'Menambahkan stok cadangan sesuai persentase yang dipilih (misal 40% untuk berjaga-jaga).'),
-                            _Poin('3.', 'Sistem menghitung ulang stok ideal secara otomatis sesuai jadwal pembaruan yang dipilih.'),
+                            _Poin('1.',
+                                'Sistem menghitung rata-rata penjualan per minggu / bulan / tahun sesuai periode yang Anda pilih (misal 3 bulan).'),
+                            _Poin('2.',
+                                'Menambahkan stok cadangan sesuai persentase yang dipilih (misal 40% untuk berjaga-jaga).'),
+                            _Poin('3.',
+                                'Sistem menghitung ulang stok ideal secara otomatis sesuai jadwal pembaruan yang dipilih.'),
                             SizedBox(height: 6),
                             Text(
                               'Hanya berlaku untuk merk dan kelompok merk yang stok idealnya diset otomatis. Kelompok dihitung dari penjualan semua merk di dalamnya.',

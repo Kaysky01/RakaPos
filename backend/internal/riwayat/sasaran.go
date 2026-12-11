@@ -104,6 +104,8 @@ var (
 				return "sales", "Sales"
 			case "rak":
 				return "rak", "Rak"
+			case "pasaran":
+				return "nama_pasaran", "Nama pasaran"
 			}
 			return "", ""
 		},
@@ -289,6 +291,7 @@ var dilewati = map[string]string{
 	"POST /api/v1/retur-customer/minta":            "transaksi (menunggu ACC kasir)",
 	"POST /api/v1/kasir/retur/:id/setujui":         "transaksi",
 	"POST /api/v1/kasir/retur/:id/tolak":           "transaksi",
+	"POST /api/v1/kasir/bayar-bon/:id/selesai":     "transaksi (pengesahan bayar bon di kasir)",
 	"POST /api/v1/retur-sales":                     "transaksi",
 	"POST /api/v1/nota-sales/:id/bayar":            "transaksi",
 	"POST /api/v1/order/:id/terima":                "transaksi",
@@ -308,11 +311,12 @@ var label = map[string]string{
 	"no_member": "No member", "note": "Catatan", "mobil": "Mobil", "kata_kunci": "Kata kunci",
 	"kode_barcode": "Kode barcode", "nama_layar": "Nama di layar", "nama_barcode": "Nama di barcode", "kode": "Kode",
 	"harga_pasaran": "Harga pasaran", "harga_pasaran_otomatis": "Harga pasaran otomatis",
-	"harga_pasaran_tanggal": "Tanggal harga pasaran", "harga_bengkel": "Harga bengkel", "stok_ideal": "Stok ideal",
-	"stok_ideal_otomatis": "Stok ideal otomatis", "sku": "SKU", "rak": "Rak", "merk_id": "Merk", "kelompok_id": "Kelompok merk",
+	"harga_pasaran_tanggal": "Tanggal harga pasaran", "modal_manual": "Harga modal manual",
+	"modal_manual_tanggal": "Tanggal harga modal manual", "harga_bengkel": "Harga bengkel", "stok_ideal": "Stok ideal",
+	"stok_ideal_otomatis": "Stok ideal otomatis", "stok_ideal_minimal": "Stok ideal minimal", "sku": "SKU", "rak": "Rak", "merk_id": "Merk", "kelompok_id": "Kelompok merk",
 	"harga_modal": "Harga modal", "jumlah": "Jumlah", "sisa": "Sisa stok", "tanggal_masuk": "Tanggal masuk",
-	"barcode": "Barcode", "sales_id": "Sales", "periode_bulan": "Periode (bulan)", "pembulatan": "Pembulatan",
-	"persen_cadangan": "Persen cadangan", "perbarui_bulan": "Perbarui tiap (bulan)", "huruf": "Huruf", "angka": "Angka",
+	"barcode": "Barcode", "sales_id": "Sales", "periode_bulan": "Periode", "periode_satuan": "Satuan periode", "perbarui_satuan": "Satuan perbarui", "perbarui_mulai": "Perbarui mulai tanggal", "pembulatan": "Pembulatan",
+	"persen_cadangan": "Persen cadangan", "perbarui_bulan": "Perbarui tiap", "huruf": "Huruf", "angka": "Angka",
 	"kode_acak_modal": "Kode acak modal", "jumlah_komputer": "Jumlah komputer penjualan", "kunci_pcs": "Kunci edit Pcs", "suara_total": "Suara total transaksi", "suara_retur": "Suara total retur",
 	"batas_bon": "Batas bon customer", "batas_nota_bon": "Batas nota bon customer",
 	"tampil_nilai_katalog": "Total nilai di katalog", "pelanggan_gabung": "Daftar pelanggan gabung se-regional",
@@ -321,7 +325,7 @@ var label = map[string]string{
 	"logo_versi": "Logo", "sembunyikan_modal": "Sembunyikan modal", "poin_per_nominal": "Poin per nominal",
 	"panjang_kode_produk": "Panjang kode produk", "panjang_kode_mobil": "Panjang kode mobil",
 	"panjang_kode_merk": "Panjang kode merk", "panjang_kode_sales": "Panjang kode sales",
-	"panjang_kode_acak": "Panjang kode acak", "gaji_bulanan": "Gaji bulanan", "uang_harian": "Uang harian",
+	"panjang_kode_acak": "Panjang kode acak", "huruf_kode_asli": "Kode awal merk asli/ori", "gaji_bulanan": "Gaji bulanan", "uang_harian": "Uang harian",
 	"username": "Username", "role": "Peran", "is_active": "Aktif", "password": "Password", "pemilik": "Pemilik",
 	"aktif": "Aktif", "tipe": "Jenis toko", "qty": "Jumlah", "harga_satuan": "Harga satuan", "keterangan": "Keterangan",
 	"metode": "Metode", "deleted_at": "Dihapus",

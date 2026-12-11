@@ -64,7 +64,8 @@ class _DialogReturState extends State<_DialogRetur> {
   Future<void> _cari({bool pilihSatu = false}) async {
     setState(() => _loading = true);
     try {
-      final d = (await widget.api.get('/retur-sales', query: {'q': _q.text.trim()}) as List).cast<Map<String, dynamic>>();
+      final d =
+          (await widget.api.get('/retur-sales', query: {'q': _q.text.trim()}) as List).cast<Map<String, dynamic>>();
       if (!mounted) return;
       setState(() {
         // Batch yang sudah diceklis tetap dipakai objeknya supaya jumlah retur yang diketik tidak hilang.
@@ -102,7 +103,9 @@ class _DialogReturState extends State<_DialogRetur> {
       'transfer' => 'Uang kembali lewat transfer',
       _ => 'Uang kembali cash ke kas toko',
     };
-    if (!await konfirmasi(context, judul: 'Apakah Sudah Benar?', ya: 'Ya, Retur',
+    if (!await konfirmasi(context,
+        judul: 'Apakah Sudah Benar?',
+        ya: 'Ya, Retur',
         pesan: '${pilih.length} barang · ${rupiah(_total)}\n$ket. Stok barang berkurang.')) {
       return;
     }
@@ -110,7 +113,9 @@ class _DialogReturState extends State<_DialogRetur> {
     try {
       await widget.api.post('/retur-sales', {
         'metode': _metode,
-        'items': [for (final b in pilih) {'stok_masuk_id': b.id, 'qty': b.jumlah}],
+        'items': [
+          for (final b in pilih) {'stok_masuk_id': b.id, 'qty': b.jumlah}
+        ],
       });
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -151,7 +156,9 @@ class _DialogReturState extends State<_DialogRetur> {
                   hintText: 'Pencarian: barcode, sales, nama barang, mobil, merk, no nota',
                   prefixIcon: const Icon(Icons.search, size: 20),
                   suffixIcon: _loading
-                      ? const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)))
+                      ? const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)))
                       : null,
                 ),
               ),
@@ -202,14 +209,16 @@ class _DialogReturState extends State<_DialogRetur> {
                         textAlign: TextAlign.center,
                         inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                         onChanged: (_) => setState(() {}),
-                        decoration: const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 8)),
+                        decoration:
+                            const InputDecoration(contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 8)),
                       ),
                     ),
                   ],
                 ),
               ),
               const SizedBox(height: 14),
-              Text('Total Harga Retur : ${rupiah(_total)}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              Text('Total Harga Retur : ${rupiah(_total)}',
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
               const SizedBox(height: 10),
               Row(
                 children: [
@@ -230,7 +239,10 @@ class _DialogReturState extends State<_DialogRetur> {
                   FilledButton(
                     onPressed: _simpan ? null : _retur,
                     child: _simpan
-                        ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                         : const Text('Retur'),
                   ),
                 ],

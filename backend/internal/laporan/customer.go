@@ -398,6 +398,8 @@ func (h *Handler) bayarHutang(c *gin.Context) {
 	var b struct {
 		Jumlah int64  `json:"jumlah"`
 		Metode string `json:"metode"`
+		// Terminal: komputer penjualan yang mencatat; pembayaran masuk antrian kasir di kotak komputer itu.
+		Terminal *string `json:"terminal"`
 	}
 	if !api.Bind(c, &b) {
 		return
@@ -432,11 +434,15 @@ func (h *Handler) bayarHutang(c *gin.Context) {
 			return err
 		}
 		sisa -= b.Jumlah
-		// dicetak_at NULL: struknya diambil & dicetak komputer kasir (GET /kasir/cetak-bon).
+		// dicetak_at NULL: menunggu Enter di kasir (GET /kasir/bayar-bon), lalu ditandai selesai.
+		var terminal any
+		if b.Terminal != nil && strings.TrimSpace(*b.Terminal) != "" {
+			terminal = strings.TrimSpace(*b.Terminal)
+		}
 		_, err = tx.ExecContext(c, `
-			INSERT INTO bayar_bon (id, store_id, penjualan_id, jumlah, metode, user_id, sisa_sesudah)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			uuid.NewString(), storeID, id, b.Jumlah, b.Metode, api.UserID(c), sisa)
+			INSERT INTO bayar_bon (id, store_id, penjualan_id, jumlah, metode, user_id, terminal, sisa_sesudah)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			uuid.NewString(), storeID, id, b.Jumlah, b.Metode, api.UserID(c), terminal, sisa)
 		return err
 	})
 	if err != nil {
@@ -473,14 +479,15 @@ func (h *Handler) listBayarBon(ctx context.Context, storeID string, dari, sampai
 	return out, rows.Err()
 }
 
-// cetakBon: struk pembayaran bon yang belum dicetak, untuk dicetak komputer kasir (dipanggil berkala).
-// Pembayaran langsung ditandai milik pemanggil ini (cetak_token) supaya dua komputer kasir tidak mencetak
-// struk yang sama. Hanya pembayaran 1 hari terakhir supaya struk lama tidak tiba-tiba keluar.
+// cetakBon (aplikasi kasir versi lama): struk pembayaran bon yang belum dicetak, langsung ditandai milik pemanggil
+// Bayar bon dari penjualan baru (ada terminal) tidak diambil di sini: harus lewat antrian + Enter di kasir.
+// (cetak_token) supaya dua komputer kasir tidak mencetak struk yang sama. Hanya 1 hari terakhir.
 func (h *Handler) cetakBon(c *gin.Context) {
 	storeID, token := api.StoreID(c), uuid.NewString()
 	res, err := h.db.ExecContext(c, `
 		UPDATE bayar_bon SET dicetak_at = NOW(), cetak_token = ?
-		WHERE store_id = ? AND dicetak_at IS NULL AND created_at >= NOW() - INTERVAL 1 DAY`, token, storeID)
+		WHERE store_id = ? AND dicetak_at IS NULL AND terminal IS NULL
+		  AND created_at >= NOW() - INTERVAL 1 DAY`, token, storeID)
 	if err != nil {
 		api.Error(c, err)
 		return
@@ -489,18 +496,53 @@ func (h *Handler) cetakBon(c *gin.Context) {
 		api.OK(c, []gin.H{})
 		return
 	}
+	out, err := h.strukBon(c, `b.cetak_token = ?`, storeID, token)
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	api.OK(c, out)
+}
+
+// antrianBayarBon: bayar bon dari layar penjualan yang menunggu Enter di kasir (tampil di kotak komputernya).
+func (h *Handler) antrianBayarBon(c *gin.Context) {
+	out, err := h.strukBon(c, `b.dicetak_at IS NULL AND b.created_at >= NOW() - INTERVAL 1 DAY`, api.StoreID(c))
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	api.OK(c, out)
+}
+
+// selesaiBayarBon: Enter di kasir. Hanya sekali (dua komputer kasir tidak memproses / mencetak yang sama).
+func (h *Handler) selesaiBayarBon(c *gin.Context) {
+	res, err := h.db.ExecContext(c, `
+		UPDATE bayar_bon SET dicetak_at = NOW(), cetak_token = ?
+		WHERE id = ? AND store_id = ? AND dicetak_at IS NULL`, uuid.NewString(), c.Param("id"), api.StoreID(c))
+	if err != nil {
+		api.Error(c, err)
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		api.Fail(c, 409, "Pembayaran bon ini sudah diproses kasir lain")
+		return
+	}
+	api.OK(c, gin.H{"ok": true})
+}
+
+// strukBon: data struk bayar bon (customer, nota bon, DP, jumlah, sisa, barang) untuk kasir.
+func (h *Handler) strukBon(c *gin.Context, where string, storeID string, args ...any) ([]gin.H, error) {
 	rows, err := h.db.QueryContext(c, `
-		SELECT b.id, b.penjualan_id, COALESCE(cu.nama, 'Reguler'), pj.created_at, pj.total,
-		       COALESCE(b.sisa_sesudah, pj.sisa_hutang), b.jumlah, b.metode, u.nama, b.created_at
+		SELECT b.id, b.penjualan_id, pj.no_nota, COALESCE(cu.nama, 'Reguler'), pj.created_at, pj.total, pj.bayar,
+		       COALESCE(b.sisa_sesudah, pj.sisa_hutang), b.jumlah, b.metode, u.nama, b.created_at, b.terminal
 		FROM bayar_bon b
 		JOIN penjualan pj ON pj.id = b.penjualan_id
 		LEFT JOIN customer cu ON cu.id = pj.customer_id
 		JOIN users u ON u.id = b.user_id
-		WHERE b.store_id = ? AND b.cetak_token = ?
-		ORDER BY b.created_at`, storeID, token)
+		WHERE b.store_id = ? AND `+where+`
+		ORDER BY b.created_at`, append([]any{storeID}, args...)...)
 	if err != nil {
-		api.Error(c, err)
-		return
+		return nil, err
 	}
 	type struk struct {
 		data  gin.H
@@ -509,48 +551,51 @@ func (h *Handler) cetakBon(c *gin.Context) {
 	}
 	var list []*struk
 	for rows.Next() {
-		var id, pjID, customer, metode, petugas string
+		var id, pjID, noNota, customer, metode, petugas string
 		var tglBon, waktu time.Time
-		var total, sisa, jumlah int64
-		if err := rows.Scan(&id, &pjID, &customer, &tglBon, &total, &sisa, &jumlah, &metode, &petugas, &waktu); err != nil {
+		var total, dp, sisa, jumlah int64
+		var terminal sql.NullString
+		if err := rows.Scan(&id, &pjID, &noNota, &customer, &tglBon, &total, &dp, &sisa, &jumlah, &metode, &petugas,
+			&waktu, &terminal); err != nil {
 			rows.Close()
-			api.Error(c, err)
-			return
+			return nil, err
+		}
+		var term any
+		if terminal.Valid {
+			term = terminal.String
 		}
 		list = append(list, &struk{pjID: pjID, items: []gin.H{}, data: gin.H{
-			"id": id, "customer": customer, "tanggal_bon": tglBon.Format(time.RFC3339), "total": total,
-			"sisa_hutang": sisa, "jumlah": jumlah, "metode": metode, "karyawan": petugas, "waktu": waktu.Format(time.RFC3339),
+			"id": id, "jenis": "bayar_bon", "no_nota": noNota, "customer": customer,
+			"tanggal_bon": tglBon.Format(time.RFC3339), "total": total, "dp": dp, "sisa_hutang": sisa,
+			"jumlah": jumlah, "metode": metode, "karyawan": petugas, "waktu": waktu.Format(time.RFC3339), "terminal": term,
 		}})
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		api.Error(c, err)
-		return
+		return nil, err
 	}
 	out := make([]gin.H, 0, len(list))
 	for _, s := range list {
 		itemRows, err := h.db.QueryContext(c, `
-			SELECT nama_produk, merk, qty, total FROM penjualan_item
+			SELECT nama_produk, merk, qty, harga_satuan, total FROM penjualan_item
 			WHERE penjualan_id = ? AND deleted_at IS NULL ORDER BY nama_produk`, s.pjID)
 		if err != nil {
-			api.Error(c, err)
-			return
+			return nil, err
 		}
 		for itemRows.Next() {
 			var nama, merk string
 			var qty int
-			var total int64
-			if err := itemRows.Scan(&nama, &merk, &qty, &total); err != nil {
+			var harga, total int64
+			if err := itemRows.Scan(&nama, &merk, &qty, &harga, &total); err != nil {
 				itemRows.Close()
-				api.Error(c, err)
-				return
+				return nil, err
 			}
-			s.items = append(s.items, gin.H{"nama": nama, "merk": merk, "qty": qty, "total": total})
+			s.items = append(s.items, gin.H{"nama": nama, "merk": merk, "qty": qty, "harga_satuan": harga, "total": total})
 		}
 		itemRows.Close()
 		s.data["items"] = s.items
 		out = append(out, s.data)
 	}
-	api.OK(c, out)
+	return out, nil
 }
