@@ -155,12 +155,18 @@ func TestLabaKotorRetur(t *testing.T) {
 
 	t.Run("jual dan retur hari ini: laba 100.000", func(t *testing.T) {
 		r, sisa := kasus(t, time.Now(), true)
-		// Omset 420.000 − 120.000 = 300.000; Modal 300.000 − 100.000 = 200.000; Laba 100.000.
+		// Pendapatan 300.000 − Modal Barang 300.000 + Modal Barang Retur 100.000 = 100.000.
 		if o := angka(r, "pendapatan"); o != 300000 {
-			t.Errorf("omset = %d, mau 300000", o)
+			t.Errorf("pendapatan = %d, mau 300000", o)
 		}
-		if m := angka(r, "modal") - angka(r, "modal_retur"); m != 200000 {
-			t.Errorf("modal barang = %d, mau 200000", m)
+		if m := angka(r, "modal"); m != 300000 {
+			t.Errorf("modal barang = %d, mau 300000", m)
+		}
+		if m := angka(r, "modal_retur"); m != 100000 {
+			t.Errorf("modal barang retur = %d, mau 100000", m)
+		}
+		if angka(r, "pendapatan")-angka(r, "modal")+angka(r, "modal_retur") != angka(r, "laba_kotor") {
+			t.Errorf("baris popup tidak sama dengan laba kotor")
 		}
 		if l := angka(r, "laba_kotor"); l != 100000 {
 			t.Errorf("laba kotor = %d, mau 100000", l)
@@ -171,30 +177,19 @@ func TestLabaKotorRetur(t *testing.T) {
 		if sisa != 8 {
 			t.Errorf("barang retur tidak masuk stok lagi: sisa batch %d, mau 8", sisa)
 		}
-		// Retur di hari yang sama: tidak ada baris Laba Barang Retur.
-		if b, m := angka(r, "retur_beda_hari"), angka(r, "modal_retur_beda_hari"); b != 0 || m != 0 {
-			t.Errorf("retur hari yang sama terhitung beda hari: %d / %d", b, m)
-		}
 	})
 
 	t.Run("hanya retur dari penjualan kemarin: laba -20.000", func(t *testing.T) {
 		r, sisa := kasus(t, kemarin, false)
-		// Hari ini: Omset −120.000; Modal 0 − 100.000 = −100.000; Laba −20.000.
+		// Hari ini: Pendapatan −120.000 − Modal Barang 0 + Modal Barang Retur 100.000 = −20.000.
 		if o := angka(r, "pendapatan"); o != -120000 {
-			t.Errorf("omset = %d, mau -120000", o)
+			t.Errorf("pendapatan = %d, mau -120000", o)
+		}
+		if m, mr := angka(r, "modal"), angka(r, "modal_retur"); m != 0 || mr != 100000 {
+			t.Errorf("modal barang = %d / modal retur %d, mau 0 / 100000", m, mr)
 		}
 		if l := angka(r, "laba_kotor"); l != -20000 {
 			t.Errorf("laba kotor = %d, mau -20000", l)
-		}
-		// Popup: Omset 0, Modal Barang 0, Laba Barang Retur −20.000.
-		beda, modalBeda := angka(r, "retur_beda_hari"), angka(r, "modal_retur_beda_hari")
-		if beda != 120000 || modalBeda != 100000 {
-			t.Errorf("retur beda hari = %d / modal %d, mau 120000 / 100000", beda, modalBeda)
-		}
-		omsetLK := angka(r, "pendapatan") + beda
-		modalLK := angka(r, "modal") - (angka(r, "modal_retur") - modalBeda)
-		if omsetLK != 0 || modalLK != 0 || -(beda-modalBeda) != -20000 || omsetLK-modalLK-(beda-modalBeda) != angka(r, "laba_kotor") {
-			t.Errorf("baris popup: omset %d, modal %d, laba retur %d", omsetLK, modalLK, -(beda - modalBeda))
 		}
 		if sisa != 8 {
 			t.Errorf("barang retur tidak masuk stok lagi: sisa batch %d, mau 8", sisa)
