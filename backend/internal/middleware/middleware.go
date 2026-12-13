@@ -54,8 +54,8 @@ func AuthMiddleware(db *sql.DB) gin.HandlerFunc {
 			       EXISTS (SELECT 1 FROM akses_toko a WHERE a.user_id = u.id AND a.store_id = s.id),
 			       COALESCE((SELECT GROUP_CONCAT(ap.panel) FROM akses_panel ap
 			                 WHERE ap.user_id = u.id AND ap.store_id = s.id), '')
-			FROM users u JOIN stores s ON s.id = ? AND s.aktif = 1
-			WHERE u.id = ? AND u.is_active = 1 AND u.deleted_at IS NULL
+			FROM users u JOIN stores s ON s.id = ?
+			WHERE u.id = ? AND (s.aktif = 1 OR u.pemilik = 1) AND u.is_active = 1 AND u.deleted_at IS NULL
 			  AND (u.sesi_mulai IS NULL OR u.sesi_mulai <= FROM_UNIXTIME(?))`,
 			claims.StoreID, claims.UserID, claims.IssuedAt.Unix()).
 			Scan(&role, &nama, &pemilik, &tipe, &katalogID, &punyaAkses, &panel)

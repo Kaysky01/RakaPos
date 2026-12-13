@@ -243,10 +243,39 @@ func TestAksesPanel(t *testing.T) {
 	if code, _ := call("PUT", "/api/v1/kelola-toko/"+cabang, tPemilik, map[string]any{"nama": "Cabang Uji", "aktif": false}); code != 200 {
 		t.Errorf("nonaktifkan cabang: %d", code)
 	}
-	if code, _ := call("GET", "/api/v1/toko", tPemilikCabang, nil); code != 401 {
-		t.Errorf("toko nonaktif masih bisa dibuka: %d", code)
+	if code, _ := call("GET", "/api/v1/toko", tPemilikCabang, nil); code != 200 {
+		t.Errorf("pemilik harus tetap bisa membuka toko nonaktif: %d", code)
+	}
+	if code, out := call("POST", "/api/v1/auth/toko", tPemilik, map[string]string{"store_id": cabang, "aplikasi": "admin"}); code != 200 {
+		t.Errorf("pemilik pindah ke toko nonaktif: %d %v", code, out)
 	}
 	db.Exec(`UPDATE stores SET aktif = 1 WHERE id = ?`, cabang)
+
+	// Hapus toko: toko kosong boleh dihapus pemilik; toko yang sedang dibuka ditolak.
+	kosong := uuid.NewString()
+	if _, err := db.Exec(`
+		INSERT INTO stores (id, kode, nama, kelompok_id, tipe)
+		SELECT ?, ?, 'Kosong Uji', kelompok_id, 'cabang' FROM stores WHERE id = ?`, kosong, "KSG"+kosong[:6], pusat); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Exec(`DELETE FROM stores WHERE id = ?`, kosong) })
+	if code, _ := call("DELETE", "/api/v1/kelola-toko/"+kosong, tok["admin/admin"], nil); code != 403 {
+		t.Errorf("admin bukan pemilik menghapus toko: %d", code)
+	}
+	if code, _ := call("DELETE", "/api/v1/kelola-toko/"+cabang, tPemilikCabang, nil); code != 400 {
+		t.Errorf("menghapus toko yang sedang dibuka: %d", code)
+	}
+	if code, out := call("DELETE", "/api/v1/kelola-toko/"+kosong, tPemilik, nil); code != 200 {
+		t.Errorf("pemilik menghapus toko kosong: %d %v", code, out)
+	}
+	var sisa int
+	db.QueryRow(`SELECT COUNT(*) FROM stores WHERE id = ?`, kosong).Scan(&sisa)
+	if sisa != 0 {
+		t.Errorf("toko kosong belum terhapus")
+	}
+	if code, _ := call("DELETE", "/api/v1/kelola-toko/"+pusat, tPemilikCabang, nil); code != 400 {
+		t.Errorf("pusat yang masih punya cabang harus ditolak: %d", code)
+	}
 
 	// Kelola akses: admin toko tidak bisa memberi akses toko lain; pemilik bisa.
 	tAdmin := tok["admin/admin"]

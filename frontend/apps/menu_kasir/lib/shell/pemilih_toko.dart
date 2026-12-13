@@ -166,10 +166,10 @@ class _PemilihTokoState extends ConsumerState<PemilihToko> {
                   size: 16, color: ini ? AppColors.accent : AppColors.textSecondary),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(t.nama,
+                child: Text(t.aktif ? t.nama : '${t.nama}  (nonaktif)',
                     style: TextStyle(
                         fontWeight: ini ? FontWeight.w700 : FontWeight.w500,
-                        color: ini ? AppColors.accent : AppColors.textPrimary)),
+                        color: ini ? AppColors.accent : (t.aktif ? AppColors.textPrimary : AppColors.textMuted))),
               ),
               _LabelTipe(t.tipe),
               if (ini) ...[

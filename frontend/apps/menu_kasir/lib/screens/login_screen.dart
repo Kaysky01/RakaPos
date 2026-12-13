@@ -210,9 +210,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   size: 20, color: AppColors.accent),
                               const SizedBox(width: 12),
                               Expanded(
-                                child: Text(t.nama,
-                                    style: const TextStyle(
-                                        fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+                                child: Text(t.aktif ? t.nama : '${t.nama}  (nonaktif)',
+                                    style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w600,
+                                        color: t.aktif ? AppColors.textPrimary : AppColors.textMuted)),
                               ),
                               Text(t.pusat ? 'Pusat' : 'Cabang',
                                   style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),

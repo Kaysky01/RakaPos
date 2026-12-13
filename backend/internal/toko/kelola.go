@@ -15,6 +15,7 @@ func (h *Handler) RegisterKelola(r gin.IRouter) {
 	r.GET("/kelola-toko", h.daftarSemua)
 	r.POST("/kelola-toko", h.tambahToko)
 	r.PUT("/kelola-toko/:id", h.ubahToko)
+	r.DELETE("/kelola-toko/:id", h.hapusToko)
 	r.PUT("/kelola-toko/regional/:id", h.ubahRegional)
 }
 

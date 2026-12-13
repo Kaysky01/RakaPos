@@ -17,28 +17,30 @@ type TokoAkses struct {
 	KelompokNama string   `json:"kelompok_nama"`
 	Peran        string   `json:"peran"` // admin | kasir | penjualan | khusus | pemilik
 	Panel        []string `json:"panel"`
+	// Aktif: false hanya muncul untuk pemilik (pemilik tetap bisa membuka toko nonaktif).
+	Aktif bool `json:"aktif"`
 }
 
 type queryer interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 }
 
-// DaftarTokoAkses: semua toko aktif yang boleh dibuka akun. Pemilik: seluruh toko dengan semua panel.
+// DaftarTokoAkses: semua toko aktif yang boleh dibuka akun. Pemilik: seluruh toko (termasuk nonaktif) dengan semua
+// panel.
 // Urut per kelompok (regional), pusat dulu baru cabang.
 func DaftarTokoAkses(ctx context.Context, db queryer, userID string, pemilik bool) ([]TokoAkses, error) {
 	var rows *sql.Rows
 	var err error
 	if pemilik {
 		rows, err = db.QueryContext(ctx, `
-			SELECT s.id, s.kode, s.nama, s.tipe, COALESCE(k.id, ''), COALESCE(k.nama, ''), 'pemilik', ''
+			SELECT s.id, s.kode, s.nama, s.tipe, COALESCE(k.id, ''), COALESCE(k.nama, ''), 'pemilik', '', s.aktif
 			FROM stores s LEFT JOIN kelompok_toko k ON k.id = s.kelompok_id
-			WHERE s.aktif = 1
 			ORDER BY COALESCE(k.nama, s.nama), s.tipe = 'cabang', s.nama`)
 	} else {
 		rows, err = db.QueryContext(ctx, `
 			SELECT s.id, s.kode, s.nama, s.tipe, COALESCE(k.id, ''), COALESCE(k.nama, ''), a.peran,
 			       COALESCE((SELECT GROUP_CONCAT(ap.panel) FROM akses_panel ap
-			                 WHERE ap.user_id = a.user_id AND ap.store_id = a.store_id), '')
+			                 WHERE ap.user_id = a.user_id AND ap.store_id = a.store_id), ''), s.aktif
 			FROM akses_toko a
 			JOIN stores s ON s.id = a.store_id AND s.aktif = 1
 			LEFT JOIN kelompok_toko k ON k.id = s.kelompok_id
@@ -53,7 +55,8 @@ func DaftarTokoAkses(ctx context.Context, db queryer, userID string, pemilik boo
 	for rows.Next() {
 		var t TokoAkses
 		var panel string
-		if err := rows.Scan(&t.ID, &t.Kode, &t.Nama, &t.Tipe, &t.KelompokID, &t.KelompokNama, &t.Peran, &panel); err != nil {
+		if err := rows.Scan(&t.ID, &t.Kode, &t.Nama, &t.Tipe, &t.KelompokID, &t.KelompokNama, &t.Peran, &panel,
+			&t.Aktif); err != nil {
 			return nil, err
 		}
 		if pemilik {

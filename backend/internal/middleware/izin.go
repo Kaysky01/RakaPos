@@ -255,6 +255,7 @@ var hanyaPemilik = []string{
 	"GET /api/v1/kelola-toko",
 	"POST /api/v1/kelola-toko",
 	"PUT /api/v1/kelola-toko/:id",
+	"DELETE /api/v1/kelola-toko/:id",
 	"PUT /api/v1/kelola-toko/regional/:id",
 	// Halaman Semua Toko: data seluruh toko & regional.
 	"GET /api/v1/semua-toko/ringkasan",

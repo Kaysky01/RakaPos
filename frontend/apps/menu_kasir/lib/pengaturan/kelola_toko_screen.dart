@@ -132,6 +132,26 @@ class _KelolaTokoScreenState extends ConsumerState<KelolaTokoScreen> {
     }
   }
 
+  /// Hapus permanen: hanya toko yang belum punya data (server menolak toko yang sudah dipakai — cukup dinonaktifkan).
+  Future<void> _hapus(TokoKelola t) async {
+    if (!await konfirmasiHapus(context,
+        judul: 'Apakah yakin menghapus toko ${t.nama}?',
+        pesan: 'Toko dihapus permanen dan tidak bisa dipulihkan. Hanya toko yang belum punya data '
+            '(transaksi, stok, produk, pelanggan, akun) yang bisa dihapus.'
+            '${t.pusat ? '\nToko pusat: hapus dulu semua cabangnya.' : ''}')) {
+      return;
+    }
+    try {
+      final d = await _api.delete('/kelola-toko/${t.id}');
+      if (!mounted) return;
+      setState(() => _isi(d));
+      ref.read(authProvider.notifier).segarkan();
+      tampilkanInfo(context, 'Toko ${t.nama} dihapus');
+    } catch (e) {
+      if (mounted) tampilkanError(context, e);
+    }
+  }
+
   Future<void> _pelanggan(TokoKelola t, bool gabung) async {
     final ok = await konfirmasi(
       context,
@@ -278,7 +298,12 @@ class _KelolaTokoScreenState extends ConsumerState<KelolaTokoScreen> {
                                     icon: const Icon(Icons.add, size: 16),
                                     label: const Text('Cabang'),
                                   ),
-                                TombolAksi(onEdit: () => _form(toko: t), kecil: true),
+                                TombolAksi(
+                                  onEdit: () => _form(toko: t),
+                                  // Toko yang sedang dibuka tidak bisa dihapus.
+                                  onHapus: t.tokoIni ? null : () => _hapus(t),
+                                  kecil: true,
+                                ),
                               ],
                             ),
                           ],

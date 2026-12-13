@@ -259,6 +259,7 @@ var dilewati = map[string]string{
 	"POST /api/v1/sinkron-masalah/:id/coba":        "transaksi offline (diputar ulang)",
 	"POST /api/v1/server-lokal":                    "data baru (kunci server lokal)",
 	"POST /api/v1/kelola-toko":                     "data baru",
+	"DELETE /api/v1/kelola-toko/:id":               "toko kosong (belum ada data) dihapus permanen",
 	"POST /api/v1/kelompok-toko/cabang":            "data baru",
 	"PUT /api/v1/kelompok-toko":                    "ganti nama regional",
 	"POST /api/v1/order":                           "data baru",

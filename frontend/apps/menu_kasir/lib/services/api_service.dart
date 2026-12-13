@@ -409,6 +409,9 @@ class TokoAkses {
   final String peran; // admin | kasir | penjualan | khusus | pemilik
   final List<String> panel;
 
+  /// false: toko nonaktif (hanya muncul untuk pemilik, yang tetap bisa membukanya).
+  final bool aktif;
+
   const TokoAkses({
     required this.id,
     required this.kode,
@@ -418,6 +421,7 @@ class TokoAkses {
     required this.kelompokNama,
     required this.peran,
     required this.panel,
+    this.aktif = true,
   });
 
   bool get pusat => tipe == 'pusat';
@@ -431,6 +435,7 @@ class TokoAkses {
         kelompokNama: j['kelompok_nama'] as String? ?? '',
         peran: j['peran'] as String? ?? '',
         panel: [for (final p in (j['panel'] as List? ?? const [])) p as String],
+        aktif: j['aktif'] as bool? ?? true,
       );
 }
 
