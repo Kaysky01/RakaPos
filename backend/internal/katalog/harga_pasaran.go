@@ -21,14 +21,29 @@ type Pembulatan struct {
 	Bulat  int64 `json:"bulat"`
 }
 
-// bulatkan: dibulatkan ke ATAS (harga jual tidak turun karena pembulatan). Di luar semua rentang = apa adanya.
+// bulatkan: dibulatkan ke ATAS (harga jual tidak turun karena pembulatan).
+// Celah antar rentang (mis. 20.001–20.999 pada 0–20.000 & 21.000–100.000) ikut rentang di bawahnya, supaya tidak
+// ada harga yang lolos tanpa pembulatan. Di bawah rentang pertama / di atas rentang terakhir = apa adanya.
 func bulatkan(harga int64, aturan []Pembulatan) int64 {
-	for _, p := range aturan {
-		if harga >= p.Dari && harga <= p.Sampai && p.Bulat > 0 {
-			return (harga + p.Bulat - 1) / p.Bulat * p.Bulat
+	var pakai *Pembulatan
+	var atasTerakhir int64 = -1
+	for i := range aturan {
+		p := &aturan[i]
+		if p.Bulat <= 0 {
+			continue
+		}
+		// Rentang dengan "dari" terbesar yang ≤ harga.
+		if p.Dari <= harga && (pakai == nil || p.Dari > pakai.Dari) {
+			pakai = p
+		}
+		if p.Sampai > atasTerakhir {
+			atasTerakhir = p.Sampai
 		}
 	}
-	return harga
+	if pakai == nil || harga > atasTerakhir {
+		return harga
+	}
+	return (harga + pakai.Bulat - 1) / pakai.Bulat * pakai.Bulat
 }
 
 func validasiPembulatan(list []Pembulatan) error {

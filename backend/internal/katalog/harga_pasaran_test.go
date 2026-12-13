@@ -11,7 +11,9 @@ func TestBulatkan(t *testing.T) {
 		{21000, 25000}, // ke atas ke kelipatan 5.000
 		{62100, 65000},
 		{100000, 100000},
-		{20500, 20500},   // di luar semua rentang: apa adanya
+		{20300, 20500},   // celah antar rentang ikut rentang bawah (kelipatan 500)
+		{20900, 21000},   // celah: tetap kelipatan 500
+		{100001, 100001}, // di atas rentang terakhir: apa adanya
 		{150000, 150000}, // di atas rentang terakhir: apa adanya
 	}
 	for _, c := range cases {

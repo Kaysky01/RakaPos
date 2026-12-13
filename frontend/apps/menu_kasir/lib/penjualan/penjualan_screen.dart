@@ -542,6 +542,7 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
               'produk_merk_id': b.item.produkMerkId,
               'qty': b.qty,
               'harga_satuan': b.harga,
+              'total': b.total,
               if (b.qtyBarcode.isNotEmpty)
                 'barcode_qty': [
                   for (final e in b.qtyBarcode.entries) {'barcode': e.key, 'qty': e.value},
@@ -765,6 +766,7 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
                         jasa: k.jasa[j],
                         onQty: (q) => _notifier.ubahJasa(j, qty: q),
                         onHarga: (h) => _notifier.ubahJasa(j, harga: h),
+                        onTotal: (t) => _notifier.ubahJasa(j, total: t),
                         onHapus: () async {
                           if (await konfirmasiHapus(context,
                               judul: 'Apakah yakin menghapus jasa ini?', pesan: k.jasa[j].keterangan)) {
@@ -791,6 +793,10 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
                       },
                       onHarga: (h) {
                         _notifier.ubahHarga(b.uid, h);
+                        if (_errorBaris.containsKey(b.uid)) setState(() => _errorBaris.remove(b.uid));
+                      },
+                      onTotal: (t) {
+                        _notifier.ubahTotal(b.uid, t);
                         if (_errorBaris.containsKey(b.uid)) setState(() => _errorBaris.remove(b.uid));
                       },
                       hargaFocus: _fokusHarga(b.uid),
@@ -1452,6 +1458,9 @@ class _BarisKeranjangWidget extends StatefulWidget {
   final String? error;
   final ValueChanged<int> onQty;
   final ValueChanged<int> onHarga;
+
+  /// Total Harga diketik (harga satuan dihitung ulang, total dipakai apa adanya).
+  final ValueChanged<int> onTotal;
   final FocusNode hargaFocus;
 
   /// Harga yang pernah dibayar customer ini untuk barang yang sama (harga, pcs, tanggal), terbaru dulu.
@@ -1476,6 +1485,7 @@ class _BarisKeranjangWidget extends StatefulWidget {
     required this.error,
     required this.onQty,
     required this.onHarga,
+    required this.onTotal,
     required this.hargaFocus,
     this.hargaLalu = const [],
     required this.onHargaSelesai,
@@ -1703,7 +1713,8 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
     if (t == widget.baris.total || widget.baris.qty <= 0) return;
     final h = (t / widget.baris.qty).round();
     _harga.text = h == 0 ? '' : angka(h);
-    if (h != widget.baris.harga) widget.onHarga(h);
+    // Total tetap persis seperti diketik (tidak bergeser karena pembulatan harga satuan).
+    widget.onTotal(t);
   }
 
   void _totalFokusBerubah() {
@@ -2032,6 +2043,7 @@ class _BarisJasa extends StatefulWidget {
   final Jasa jasa;
   final ValueChanged<int> onQty;
   final ValueChanged<int> onHarga;
+  final ValueChanged<int> onTotal;
   final VoidCallback onHapus;
 
   const _BarisJasa(
@@ -2040,6 +2052,7 @@ class _BarisJasa extends StatefulWidget {
       required this.jasa,
       required this.onQty,
       required this.onHarga,
+      required this.onTotal,
       required this.onHapus});
 
   @override
@@ -2119,8 +2132,7 @@ class _BarisJasaState extends State<_BarisJasa> {
       return;
     }
     if (t == widget.jasa.nominal) return;
-    final h = (t / widget.jasa.qty).round();
-    if (h > 0 && h != widget.jasa.harga) widget.onHarga(h);
+    widget.onTotal(t);
   }
 
   Widget _isianRp(TextEditingController c, FocusNode f, VoidCallback simpan) => Row(

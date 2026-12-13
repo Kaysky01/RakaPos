@@ -94,6 +94,12 @@ class KeranjangNotifier extends StateNotifier<KeranjangState> {
 
   void ubahHarga(int uid, int harga) => _ubahBaris(uid, (b) => b.copyWith(harga: harga));
 
+  /// Total Harga diketik: harga satuan = total ÷ pcs (dibulatkan), totalnya tetap persis seperti diketik.
+  void ubahTotal(int uid, int total) => _ubahBaris(uid, (b) {
+        if (b.qty <= 0) return b;
+        return b.copyWith(harga: (total / b.qty).round(), totalDiketik: total);
+      });
+
   void hapusBaris(int uid) => _ubah((k) => k.copyWith(baris: k.baris.where((b) => b.uid != uid).toList()));
 
   void _ubahBaris(int uid, BarisKeranjang Function(BarisKeranjang b) f) =>
@@ -113,11 +119,16 @@ class KeranjangNotifier extends StateNotifier<KeranjangState> {
   void tambahJasa(Jasa j) => _ubah((k) => k.copyWith(jasa: [...k.jasa, j]));
 
   /// Pcs / harga satuan jasa diubah langsung di baris keranjang.
-  void ubahJasa(int i, {int? qty, int? harga}) => _ubah((k) {
+  /// total: Total jasa diketik (harga = total ÷ pcs dibulatkan, total tetap seperti diketik).
+  void ubahJasa(int i, {int? qty, int? harga, int? total}) => _ubah((k) {
         if (i < 0 || i >= k.jasa.length) return k;
         final jasa = [...k.jasa];
         final j = jasa[i];
-        jasa[i] = Jasa(j.keterangan, harga ?? j.harga, qty: qty ?? j.qty);
+        if (total != null) {
+          jasa[i] = Jasa(j.keterangan, (total / j.qty).round(), qty: j.qty, totalDiketik: total);
+        } else {
+          jasa[i] = Jasa(j.keterangan, harga ?? j.harga, qty: qty ?? j.qty);
+        }
         return k.copyWith(jasa: jasa);
       });
 

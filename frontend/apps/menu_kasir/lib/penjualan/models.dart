@@ -211,6 +211,13 @@ class Customer {
       );
 }
 
+/// pcs × harga, atau total yang diketik kalau selisihnya kurang dari 1 rupiah per pcs (sama dengan server).
+int totalSesuai(int qty, int harga, int? diketik) {
+  final hitung = qty * harga;
+  if (diketik == null || diketik <= 0 || qty <= 0) return hitung;
+  return (diketik - hitung).abs() < qty ? diketik : hitung;
+}
+
 class Jasa {
   final String keterangan;
 
@@ -218,9 +225,12 @@ class Jasa {
   final int harga;
   final int qty;
 
-  const Jasa(this.keterangan, this.harga, {this.qty = 1});
+  /// Total jasa yang diketik sendiri; null = harga × pcs.
+  final int? totalDiketik;
 
-  int get nominal => harga * qty;
+  const Jasa(this.keterangan, this.harga, {this.qty = 1, this.totalDiketik});
+
+  int get nominal => totalSesuai(qty, harga, totalDiketik);
 
   /// Keterangan di nota: "Pasang ban (2 pcs)" kalau lebih dari 1.
   String get keteranganNota => qty > 1 ? '$keterangan ($qty pcs)' : keterangan;
@@ -245,17 +255,32 @@ class BarisKeranjang {
   /// Pcs per barcode yang dipilih (popup jumlah per barcode), urut pilihan; kosong = FIFO.
   final Map<String, int> qtyBarcode;
 
+  /// Total Harga yang diketik sendiri (harga satuan = total ÷ pcs dibulatkan); null = pcs × harga.
+  final int? totalDiketik;
+
   const BarisKeranjang(
-      {required this.uid, required this.item, required this.qty, required this.harga, this.qtyBarcode = const {}});
+      {required this.uid,
+      required this.item,
+      required this.qty,
+      required this.harga,
+      this.qtyBarcode = const {},
+      this.totalDiketik});
 
-  int get total => qty * harga;
+  /// Total diketik dipakai apa adanya selama masih cocok dengan pembulatan harga satuannya
+  /// (mis. 100.000 untuk 3 pcs → harga 33.333, total tetap 100.000, bukan 99.999).
+  int get total => totalSesuai(qty, harga, totalDiketik);
 
-  BarisKeranjang copyWith({int? qty, int? harga, Map<String, int>? qtyBarcode}) => BarisKeranjang(
-      uid: uid,
-      item: item,
-      qty: qty ?? this.qty,
-      harga: harga ?? this.harga,
-      qtyBarcode: qtyBarcode ?? this.qtyBarcode);
+  BarisKeranjang copyWith({int? qty, int? harga, Map<String, int>? qtyBarcode, int? totalDiketik}) {
+    final q = qty ?? this.qty, h = harga ?? this.harga;
+    return BarisKeranjang(
+        uid: uid,
+        item: item,
+        qty: q,
+        harga: h,
+        qtyBarcode: qtyBarcode ?? this.qtyBarcode,
+        // Pcs / harga diubah = total diketik tidak berlaku lagi.
+        totalDiketik: totalDiketik ?? (q == this.qty && h == this.harga ? this.totalDiketik : null));
+  }
 
   /// Pcs diketik manual: selisihnya ditambahkan ke / dikurangi dari barcode terakhir (mundur kalau habis).
   static Map<String, int> sesuaikanQty(Map<String, int> asal, int qtyBaru) {

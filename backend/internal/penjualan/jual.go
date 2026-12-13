@@ -29,6 +29,9 @@ type jualBody struct {
 		ProdukMerkID string `json:"produk_merk_id"`
 		Qty          int    `json:"qty"`
 		HargaSatuan  int64  `json:"harga_satuan"`
+		// Total: total baris yang diketik di penjualan (Total Harga). Harga satuan = total ÷ pcs dibulatkan, jadi
+		// total yang diketik dipakai apa adanya selama selisihnya dari pcs × harga kurang dari 1 rupiah per pcs.
+		Total *int64 `json:"total"`
 		// BarcodeBatch: barcode stok yang dipilih di penjualan (barang dengan beberapa barcode); kosong = FIFO.
 		BarcodeBatch *string `json:"barcode_batch"`
 		// BarcodeBatchList: beberapa barcode identik yang dipilih untuk satu baris (stok diambil FIFO di antaranya).
@@ -36,6 +39,23 @@ type jualBody struct {
 		// BarcodeQty: Pcs per barcode yang dipilih (popup jumlah per barcode); jumlahnya harus = Qty.
 		BarcodeQty []barcodeQty `json:"barcode_qty"`
 	} `json:"items"`
+}
+
+// totalBaris: pcs × harga satuan, kecuali total yang diketik di penjualan masih sesuai pembulatan harga satuannya
+// (mis. total 100.000 untuk 3 pcs → harga 33.333, total tetap 100.000, bukan 99.999).
+func totalBaris(qty int, harga int64, total *int64) int64 {
+	hitung := int64(qty) * harga
+	if total == nil || *total <= 0 || qty <= 0 {
+		return hitung
+	}
+	selisih := *total - hitung
+	if selisih < 0 {
+		selisih = -selisih
+	}
+	if selisih < int64(qty) {
+		return *total
+	}
+	return hitung
 }
 
 // kirim=true: nota dikirim ke kasir; uang belum diterima sehingga cek pembayaran ditunda ke kasir.
@@ -50,7 +70,7 @@ func (b *jualBody) validasi(kirim bool) (subtotal, total int64, err error) {
 		if it.HargaSatuan < 1 {
 			return 0, 0, api.BadRequest("Harga satuan semua barang wajib diisi")
 		}
-		subtotal += int64(it.Qty) * it.HargaSatuan
+		subtotal += totalBaris(it.Qty, it.HargaSatuan, it.Total)
 	}
 	if b.Jasa < 0 || b.Bayar < 0 {
 		return 0, 0, api.BadRequest("Jasa dan uang bayar tidak boleh negatif")
@@ -392,7 +412,7 @@ func (h *Handler) buatNota(c *gin.Context, kirim bool) {
 			                            qty, harga_satuan, total, modal_total, harga_pasaran)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			itemID, id, it.ProdukMerkID, nama, mobil[produkID], merk, katalog.BarcodeNota(dipakai[0].bt.barcode, aturan),
-			it.Qty, it.HargaSatuan, int64(it.Qty)*it.HargaSatuan, modalTotal, positifOrNil(hargaPasaran)); err != nil {
+			it.Qty, it.HargaSatuan, totalBaris(it.Qty, it.HargaSatuan, it.Total), modalTotal, positifOrNil(hargaPasaran)); err != nil {
 			api.Error(c, err)
 			return
 		}

@@ -41,13 +41,19 @@ class DaftarPembulatan {
           {'dari': parseRupiah(b.$1.text), 'sampai': parseRupiah(b.$2.text), 'bulat': parseRupiah(b.$3.text)},
       ];
 
-  /// Sama dengan bulatkan() di server: ke atas, di luar semua rentang apa adanya.
+  /// Sama dengan bulatkan() di server: ke atas; celah antar rentang ikut rentang di bawahnya;
+  /// di bawah rentang pertama / di atas rentang terakhir apa adanya.
   int bulatkan(int n) {
+    Map<String, int>? pakai;
+    var atas = -1;
     for (final b in json) {
-      final (dari, sampai, bulat) = (b['dari']!, b['sampai']!, b['bulat']!);
-      if (n >= dari && n <= sampai && bulat > 0) return (n + bulat - 1) ~/ bulat * bulat;
+      if (b['bulat']! <= 0) continue;
+      if (b['dari']! <= n && (pakai == null || b['dari']! > pakai['dari']!)) pakai = b;
+      if (b['sampai']! > atas) atas = b['sampai']!;
     }
-    return n;
+    if (pakai == null || n > atas) return n;
+    final bulat = pakai['bulat']!;
+    return (n + bulat - 1) ~/ bulat * bulat;
   }
 
   void dispose() {
