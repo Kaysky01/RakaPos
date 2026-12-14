@@ -16,19 +16,20 @@ import 'ui.dart';
 /// Kolom template import (urutan dipakai kalau file tidak punya baris judul yang dikenali).
 /// Semua boleh kosong kecuali Nama Produk.
 const _kolom = [
-  'Nama Produk', 'Mobil', 'Merk', 'Jumlah Stok', 'Sales', 'Modal', //
-  'Harga Pasaran Umum', 'Harga Pasaran Lainnya', 'Harga Pasaran Per Mobil', 'Stok Ideal', 'Stok Ideal Minimal',
+  'Nama Produk', 'Kata Kunci', 'Mobil', 'Tahun', 'Type', 'Merk', 'Jumlah Stok', 'Stok Ideal', 'Stok Ideal Minimal', //
+  'Sales', 'Modal', 'Harga Pasaran Umum', 'Harga Pasaran Lainnya', 'Harga Pasaran Per Mobil',
   'Kode Barcode', 'SKU', 'No Rak', 'Note',
 ];
-
-/// Kolom template lama yang sekarang jadi satu dengan Mobil; file lama tetap bisa di-import.
-const _kolomTahun = 'Tahun Mobil';
 
 /// Judul kolom lain yang juga dikenali (template versi lama / ketikan bebas).
 const _alias = {
   'nama': 'Nama Produk',
+  'nama barang': 'Nama Produk',
   'produk': 'Nama Produk',
-  'tahun': 'Tahun Mobil',
+  'kata kunci produk': 'Kata Kunci',
+  'tahun mobil': 'Tahun',
+  'tipe': 'Type',
+  'tipe mobil': 'Type',
   'jumlah': 'Jumlah Stok',
   'stok': 'Jumlah Stok',
   'harga modal': 'Modal',
@@ -48,7 +49,7 @@ const _alias = {
 Future<String> unduhTemplateImport() => unduhTemplateImportRapi();
 
 class _Baris {
-  final String namaProduk, mobil, tahunMobil, merk, sales, rak, kodeBarcode, sku, note;
+  final String namaProduk, kataKunci, mobil, tahunMobil, tipeMobil, merk, sales, rak, kodeBarcode, sku, note;
   final int hargaModal, jumlah, hargaPasaran, barisExcel;
   final int? stokIdeal, stokIdealMinimal;
   final List<({String nama, int harga})> hargaLain, hargaMobil;
@@ -58,6 +59,8 @@ class _Baris {
     required this.namaProduk,
     required this.mobil,
     required this.tahunMobil,
+    required this.tipeMobil,
+    required this.kataKunci,
     required this.merk,
     required this.sales,
     required this.rak,
@@ -84,6 +87,8 @@ class _Baris {
         'nama_produk': namaProduk,
         'mobil': mobil,
         'tahun_mobil': tahunMobil,
+        'tipe_mobil': tipeMobil,
+        'kata_kunci': kataKunci,
         'merk': merk,
         'sales': sales,
         'harga_modal': hargaModal,
@@ -133,7 +138,7 @@ List<_Baris> _baca(List<int> bytes) {
       }).toList();
   // Baris judul kolom dicari di 10 baris pertama: template baru punya judul & pita grup di atasnya.
   // Dipilih baris yang paling banyak cocok dengan nama kolom (pita grup "PRODUK" juga cocok ke Nama Produk).
-  final dikenal = {for (final k in _kolom) normal(k), normal(_kolomTahun)};
+  final dikenal = {for (final k in _kolom) normal(k)};
   var barisJudul = -1, skorTerbaik = 0;
   for (var i = 0; i < rows.length && i < 10; i++) {
     final j = judulBaris(rows[i]);
@@ -148,9 +153,10 @@ List<_Baris> _baca(List<int> bytes) {
   final judul = adaJudul ? judulBaris(rows[barisJudul]) : const <String>[];
   int posisi(String nama) => adaJudul ? judul.indexOf(normal(nama)) : _kolom.indexOf(nama);
 
-  final idx = {for (final k in _kolom) k: posisi(k), _kolomTahun: posisi(_kolomTahun)};
+  final idx = {for (final k in _kolom) k: posisi(k)};
 
   final out = <_Baris>[];
+  var namaAtas = '';
   for (var i = adaJudul ? barisJudul + 1 : 0; i < rows.length; i++) {
     final r = rows[i];
     AngkaExcel? asli(String k) =>
@@ -160,6 +166,15 @@ List<_Baris> _baca(List<int> bytes) {
       if (a != null) return a == a.roundToDouble() ? '${a.round()}' : '$a';
       final c = idx[k]!;
       return c < 0 || c >= r.length ? '' : _teks(r[c]);
+    }
+
+    /// Kolom Tahun / Type: ditolak kalau Excel sudah mengubah ketikannya jadi tanggal (isi aslinya hilang).
+    String bukanTanggal(String k) {
+      if (asli(k)?.tanggal ?? false) {
+        throw _SalahIsi('Baris ${i + 1}, kolom $k: Excel mengubah isinya menjadi tanggal. Ubah format selnya ke Teks '
+            'lalu ketik ulang, atau pakai template terbaru.');
+      }
+      return teks(k);
     }
 
     int? jumlah(String k) => asli(k)?.nilai.round() ?? angkaDariTeks(teks(k));
@@ -180,12 +195,18 @@ List<_Baris> _baca(List<int> bytes) {
           (throw _SalahIsi('Baris ${i + 1}, kolom $k: "$t" tidak bisa dibaca. Tulis nama lalu harganya, mis. $contoh'));
     }
 
-    final nama = teks('Nama Produk');
+    var nama = teks('Nama Produk');
     if (nama.isEmpty && r.every((c) => _teks(c).isEmpty)) continue; // baris kosong
+    // Nama dikosongkan = sama dengan barang di atasnya. Hanya kalau ada mobil / merk, supaya baris lain yang
+    // kebetulan terisi (mis. jumlah total) tidak ikut jadi barang.
+    if (nama.isEmpty && (teks('Mobil').isNotEmpty || teks('Merk').isNotEmpty)) nama = namaAtas;
+    if (nama.isNotEmpty) namaAtas = nama;
     out.add(_Baris(
       namaProduk: nama,
       mobil: teks('Mobil'),
-      tahunMobil: teks('Tahun Mobil'),
+      tahunMobil: bukanTanggal('Tahun'),
+      tipeMobil: bukanTanggal('Type'),
+      kataKunci: teks('Kata Kunci'),
       merk: teks('Merk'),
       sales: teks('Sales'),
       rak: teks('No Rak').toUpperCase(),
@@ -349,7 +370,21 @@ class _DialogImportState extends State<_DialogImport> {
           b.stokIdeal == null ? 'otomatis' : '${b.stokIdeal}',
           if (b.stokIdealMinimal != null) '(min ${b.stokIdealMinimal})',
         ].join(' ');
-    String mobil(_Baris b) => [b.mobil, b.tahunMobil].where((x) => x.isNotEmpty).join(' · ');
+    // "Panther New, Avanza" + "0, 2015" + "2.5, 0" → "Panther New 2.5, Avanza 2015" (0 = tidak ada).
+    String mobil(_Baris b) {
+      final nama = b.mobil.split(RegExp(r',(?!\d)')).map((x) => x.trim()).where((x) => x.isNotEmpty).toList();
+      String isi(String kolom, int i) {
+        final v = kolom.split(',').map((x) => x.trim()).toList();
+        final x = v.length == nama.length ? v[i] : kolom.trim();
+        return x == '0' || x == '-' ? '' : x;
+      }
+
+      return [
+        for (var i = 0; i < nama.length; i++)
+          [nama[i], isi(b.tahunMobil, i), isi(b.tipeMobil, i)].where((x) => x.isNotEmpty).join(' '),
+      ].join(', ');
+    }
+
     return Dialog(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: 1280, maxHeight: MediaQuery.of(context).size.height * 0.92),

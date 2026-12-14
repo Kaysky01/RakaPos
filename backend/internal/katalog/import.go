@@ -17,9 +17,10 @@ import (
 )
 
 // Import Excel di Katalog Produk. Kolom (boleh kosong kecuali Nama Produk):
-// Nama Produk | Mobil (pisah koma, tahun & tipe di belakang nama: "Sigra 10-15, Avanza 12 G") | Merk | Jumlah Stok | Sales |
-// Modal | Harga Pasaran Umum | Harga Pasaran Lainnya | Harga Pasaran Per Mobil | Stok Ideal | Stok Ideal Minimal |
-// Kode Barcode | SKU | No Rak | Note. Kolom Tahun Mobil terpisah hanya ada di template lama (tetap diterima).
+// Nama | Kata Kunci | Mobil | Tahun | Type | Merk | Jumlah Stok | Stok Ideal | Stok Ideal Minimal | Sales | Modal |
+// Harga Pasaran Umum | Harga Pasaran Lainnya | Harga Pasaran Per Mobil | Kode Barcode | SKU | No Rak | Note.
+// Mobil, Tahun, Type dipisah koma dengan urutan yang sama; 0 = tidak ada. Template lama yang menulis tahun & tipe di
+// belakang nama mobil ("Sigra 10-15, Avanza 12 G") tetap diterima.
 // Nama produk / mobil / merk / sales / rak yang belum ada di Setting Nama dibuat otomatis.
 // Merk kosong = hanya produk + mobil; Jumlah Stok kosong/0 = masuk katalog tanpa stok (tidak ada label dicetak).
 
@@ -27,6 +28,8 @@ type barisImport struct {
 	NamaProduk   string `json:"nama_produk"`
 	Mobil        string `json:"mobil"`
 	TahunMobil   string `json:"tahun_mobil"`
+	TipeMobil    string `json:"tipe_mobil"`
+	KataKunci    string `json:"kata_kunci"`
 	Merk         string `json:"merk"`
 	Sales        string `json:"sales"`
 	HargaModal   int64  `json:"harga_modal"`
@@ -69,33 +72,61 @@ func (r barisImport) cekHarga() error {
 	if _, err := rapikanHargaLain(lain); err != nil {
 		return err
 	}
-	punya := map[string]bool{}
-	for _, m := range parseMobil(gabungTahun(r.Mobil, r.TahunMobil)) {
+	mobil, err := r.daftarMobil()
+	if err != nil {
+		return err
+	}
+	for _, m := range mobil {
 		if len([]rune(m.tipe)) > maksTipeMobil {
 			return api.BadRequest(fmt.Sprintf("tipe mobil %q terlalu panjang (pisahkan tiap mobil dengan koma)", m.tipe))
 		}
 		if m.dari != nil && m.sampai != nil && *m.sampai < *m.dari {
 			return api.BadRequest(fmt.Sprintf("tahun mobil %s terbalik (%d-%d)", m.nama, *m.dari, *m.sampai))
 		}
-		punya[strings.ToLower(m.nama)] = true
 	}
 	for _, h := range r.HargaMobil {
 		if h.Harga < 0 {
 			return api.BadRequest("harga per mobil tidak boleh negatif")
 		}
-		if !punya[kunciNamaMobil(h.Nama)] {
-			return api.BadRequest(fmt.Sprintf("mobil %q di Harga Pasaran Per Mobil tidak ada di kolom Mobil", h.Nama))
+		if _, err := cariMobilBaris(mobil, h.Nama); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// kunciNamaMobil: nama mobil tanpa tahun, huruf kecil ("Sigra 10-15" → "sigra").
-func kunciNamaMobil(teks string) string {
-	if m := parseMobil(teks); len(m) == 1 {
-		return strings.ToLower(m[0].nama)
+// cariMobilBaris: nama mobil di kolom Mobil baris yang dimaksud teks (dari Harga Pasaran Per Mobil). Boleh memakai
+// tahun ("Sigra 10-15") atau sebagian nama ("Panther" untuk "Panther New") asal hanya cocok ke satu mobil.
+func cariMobilBaris(mobil []mobilImport, teks string) (string, error) {
+	teks = strings.Join(strings.Fields(teks), " ")
+	coba := []string{teks}
+	if m := parseMobil(teks); len(m) == 1 && m[0].nama != teks {
+		coba = append(coba, m[0].nama)
 	}
-	return ""
+	for _, t := range coba {
+		for _, m := range mobil {
+			if strings.EqualFold(m.nama, t) {
+				return m.nama, nil
+			}
+		}
+	}
+	for _, t := range coba {
+		cari := strings.Fields(strings.ToLower(t))
+		ketemu := map[string]string{}
+		for _, m := range mobil {
+			punya := strings.Fields(strings.ToLower(m.nama))
+			if len(cari) > 0 && !slices.ContainsFunc(cari, func(k string) bool { return !slices.Contains(punya, k) }) {
+				ketemu[strings.ToLower(m.nama)] = m.nama
+			}
+		}
+		if len(ketemu) > 1 {
+			return "", api.BadRequest(fmt.Sprintf("mobil %q di Harga Pasaran Per Mobil cocok ke lebih dari satu mobil, tulis nama lengkapnya", teks))
+		}
+		for _, nama := range ketemu {
+			return nama, nil
+		}
+	}
+	return "", api.BadRequest(fmt.Sprintf("mobil %q di Harga Pasaran Per Mobil tidak ada di kolom Mobil", teks))
 }
 
 // pisahMobil memecah kolom Mobil per koma. Koma di antara dua angka adalah desimal, bukan pemisah:
@@ -113,29 +144,72 @@ func pisahMobil(teks string) []string {
 	return append(out, teks[mulai:])
 }
 
-// gabungTahun menempelkan kolom Tahun Mobil ke kolom Mobil: satu tahun per mobil (urutan sama),
-// atau satu tahun untuk semua mobil. "Sigra, Avanza" + "10-15, 12" -> "Sigra 10-15, Avanza 12".
-func gabungTahun(mobil, tahun string) string {
-	tahun = strings.TrimSpace(tahun)
-	if tahun == "" || strings.TrimSpace(mobil) == "" {
-		return mobil
+// isiPerMobil memecah kolom Tahun / Type menjadi satu isi per mobil. Satu isi = berlaku untuk semua mobil;
+// kosong, "0", atau "-" = tidak ada.
+func isiPerMobil(kolom, teks string, n int) ([]string, error) {
+	out := make([]string, n)
+	if strings.TrimSpace(teks) == "" || n == 0 {
+		return out, nil
 	}
-	var tt []string
-	for _, t := range strings.Split(tahun, ",") {
-		tt = append(tt, strings.ReplaceAll(strings.TrimSpace(t), " ", ""))
+	isi := strings.Split(teks, ",")
+	if len(isi) != n {
+		isi = pisahMobil(teks) // "2,5" = desimal, bukan dua isi
 	}
-	mm := pisahMobil(mobil)
-	for i := range mm {
-		t := tt[0]
-		if len(tt) == len(mm) {
-			t = tt[i]
+	if len(isi) != n && len(isi) != 1 {
+		return nil, api.BadRequest(fmt.Sprintf("kolom %s berisi %d, kolom Mobil berisi %d. Samakan urutannya, isi 0 untuk mobil yang tidak punya %s",
+			kolom, len(isi), n, strings.ToLower(kolom)))
+	}
+	for i := range out {
+		v := isi[0]
+		if len(isi) == n {
+			v = isi[i]
 		}
-		if t != "" {
-			mm[i] += " " + t
+		if v = strings.Join(strings.Fields(v), " "); v != "0" && v != "-" {
+			out[i] = v
 		}
-		mm[i] = strings.TrimSpace(mm[i])
 	}
-	return strings.Join(mm, ", ")
+	return out, nil
+}
+
+// daftarMobil membaca kolom Mobil + Tahun + Type. Kalau kolom Tahun kosong, tahun & tipe di belakang nama mobil
+// ("Avanza 10-25 G") tetap dikenali.
+func (r barisImport) daftarMobil() ([]mobilImport, error) {
+	var nama []string
+	for _, m := range pisahMobil(r.Mobil) {
+		if m = strings.Join(strings.Fields(m), " "); m != "" {
+			nama = append(nama, m)
+		}
+	}
+	tahun, err := isiPerMobil("Tahun", r.TahunMobil, len(nama))
+	if err != nil {
+		return nil, err
+	}
+	tipe, err := isiPerMobil("Type", r.TipeMobil, len(nama))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]mobilImport, len(nama))
+	for i, n := range nama {
+		out[i].nama = n
+		if strings.TrimSpace(r.TahunMobil) == "" {
+			out[i] = parseMobil(n)[0]
+		} else if tahun[i] != "" {
+			g := polaTahun.FindStringSubmatch(tahun[i])
+			if g == nil {
+				return nil, api.BadRequest(fmt.Sprintf("tahun %q tidak dikenali. Tulis seperti 2015, 16-20, atau 2016-2020", tahun[i]))
+			}
+			d := tahunPenuh(g[1])
+			out[i].dari = &d
+			if g[2] != "" {
+				s := tahunPenuh(g[2])
+				out[i].sampai = &s
+			}
+		}
+		if tipe[i] != "" {
+			out[i].tipe = tipe[i]
+		}
+	}
+	return out, nil
 }
 
 // mobilImport: satu mobil dari kolom Mobil, mis. "Sigra 10-15 G" → Sigra, 2010, 2015, G.
@@ -346,7 +420,7 @@ func (h *Handler) cariAtauBuatProduk(ctx context.Context, storeID, namaProdukID 
 // simpanTambahanImport menyimpan stok ideal minimal, harga pasaran lainnya, dan harga per mobil dari satu baris.
 // Harga yang tidak disebut di file dibiarkan seperti semula. idMobil: nama mobil (huruf kecil) → id.
 func (h *Handler) simpanTambahanImport(ctx context.Context, katalogID, pmID string, r barisImport,
-	idMobil map[string]string, dibuat map[string]int) error {
+	mobil []mobilImport, idMobil map[string]string, dibuat map[string]int) error {
 	if r.StokIdealMinimal == nil && len(r.HargaLain) == 0 && len(r.HargaMobil) == 0 {
 		return nil
 	}
@@ -400,10 +474,14 @@ func (h *Handler) simpanTambahanImport(ctx context.Context, katalogID, pmID stri
 			if x.Harga == 0 {
 				continue
 			}
+			nama, err := cariMobilBaris(mobil, x.Nama)
+			if err != nil {
+				return err
+			}
 			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO produk_merk_harga_mobil (produk_merk_id, mobil_id, harga, diubah) VALUES (?, ?, ?, NOW())
 				ON DUPLICATE KEY UPDATE diubah = IF(harga <> VALUES(harga), NOW(), diubah), harga = VALUES(harga)`,
-				pmID, idMobil[kunciNamaMobil(x.Nama)], x.Harga); err != nil {
+				pmID, idMobil[strings.ToLower(nama)], x.Harga); err != nil {
 				return err
 			}
 		}
@@ -476,9 +554,25 @@ func (h *Handler) importKatalog(c *gin.Context) {
 			gagal(i, err)
 			return
 		}
+		if strings.TrimSpace(r.KataKunci) != "" {
+			var lama sql.NullString
+			err := h.db.QueryRowContext(c, `SELECT kata_kunci FROM nama_produk WHERE id = ?`, namaID).Scan(&lama)
+			if baru := gabungKataKunci(lama.String, r.KataKunci); err == nil && baru != lama.String {
+				_, err = h.db.ExecContext(c, `UPDATE nama_produk SET kata_kunci = ? WHERE id = ?`, baru, namaID)
+			}
+			if err != nil {
+				gagal(i, err)
+				return
+			}
+		}
 		var mobil []mobilProduk
 		idMobil := map[string]string{}
-		for _, m := range parseMobil(gabungTahun(r.Mobil, r.TahunMobil)) {
+		mobilFile, err := r.daftarMobil()
+		if err != nil {
+			gagal(i, err)
+			return
+		}
+		for _, m := range mobilFile {
 			mid, err := h.cariAtauBuatMaster(c, "mobil", m.nama, katalogID, dibuat)
 			if err != nil {
 				gagal(i, err)
@@ -569,7 +663,7 @@ func (h *Handler) importKatalog(c *gin.Context) {
 			gagal(i, err)
 			return
 		}
-		if err := h.simpanTambahanImport(c, katalogID, pmID, r, idMobil, dibuat); err != nil {
+		if err := h.simpanTambahanImport(c, katalogID, pmID, r, mobilFile, idMobil, dibuat); err != nil {
 			gagal(i, err)
 			return
 		}

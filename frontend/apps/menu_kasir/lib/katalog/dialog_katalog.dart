@@ -261,7 +261,11 @@ class _DialogMasterState extends _FormState<_DialogMaster> {
               keyboardType: TextInputType.text,
               textInputAction: TextInputAction.done,
               onSubmitted: (_) => _enter(_fKunci),
-              decoration: const InputDecoration(hintText: 'Pisahkan dengan koma, mis. Brake Pad, Sepatu Rem'),
+              decoration: const InputDecoration(
+                hintText: 'Pisahkan dengan koma, mis. Brake Pad, (Sepatu Rem)',
+                helperText: 'Dalam kurung = hanya ketemu kalau dicari sendiri, tidak bisa digabung dengan kata lain.',
+                helperMaxLines: 2,
+              ),
             ),
           ],
         ],

@@ -1,5 +1,6 @@
 import 'package:excel/excel.dart';
 
+import '../util/angka_excel.dart';
 import '../util/export_excel.dart';
 
 /// Satu kolom template: judul (harus sama dengan yang dibaca import), lebar, grup warna, dan panduan.
@@ -22,32 +23,54 @@ const _grup = [
 ];
 
 const _kolom = [
-  _Kolom('Nama Produk', 26, 0, 'WAJIB. Nama barang. Kalau belum ada di Daftar Nama, dibuat otomatis.', 'Kampas Rem'),
   _Kolom(
-      'Mobil',
-      30,
+      'Nama',
+      26,
       0,
-      'Nama mobil, lalu tahun (10-15 atau 2012), lalu tipe. Lebih dari satu mobil: pisahkan koma.',
-      'Sigra 10-15, Avanza 12 G'),
+      'WAJIB di baris pertama. Boleh dikosongkan kalau sama dengan nama barang di baris atasnya. Nama yang belum ada '
+          'di Daftar Nama dibuat otomatis.',
+      'Kampas Rem'),
+  _Kolom(
+      'Kata Kunci',
+      34,
+      0,
+      'Nama lain untuk pencarian, pisahkan koma. Cukup diisi sekali per nama barang. Yang ditulis dalam kurung hanya ketemu kalau dicari sendiri, tidak '
+          'bisa digabung dengan kata lain (mobil, merk, dll).',
+      'Brake Pad, (Sepatu Rem), Kampas Ban'),
+  _Kolom('Mobil', 28, 0, 'Nama mobil. Lebih dari satu: pisahkan koma.', 'Panther New, Avanza, Innova'),
+  _Kolom(
+      'Tahun',
+      16,
+      0,
+      'Urut sesuai kolom Mobil, pisahkan koma. Bentuk 2015, 16-20, atau 2016-2020. Isi 0 kalau mobilnya tanpa tahun. '
+          'Satu isi saja = berlaku untuk semua mobil.',
+      '0, 2015, 16-20'),
+  _Kolom(
+      'Type',
+      14,
+      0,
+      'Urut sesuai kolom Mobil, pisahkan koma. Isi 0 kalau mobilnya tanpa type. Satu isi saja = berlaku untuk semua '
+          'mobil.',
+      '2.5, 0, G'),
   _Kolom('Merk', 14, 0, 'Merk barang. Kosong = produk tanpa merk.', 'RCA'),
   _Kolom('Jumlah Stok', 13, 1, 'Jumlah barang masuk (pcs). Kosong = 0, tidak ada stok masuk.', '7'),
-  _Kolom('Sales', 16, 1, 'Nama sales / supplier.', 'Andika'),
-  _Kolom('Modal', 13, 1, 'Harga modal per pcs. Ketik angka penuh tanpa titik/koma.', '45000'),
-  _Kolom('Harga Pasaran Umum', 21, 1, 'Harga jual pasaran umum per pcs. Ketik angka penuh tanpa titik/koma.', '80000'),
-  _Kolom(
-      'Harga Pasaran Lainnya',
-      30,
-      1,
-      'Nama pasaran lalu harganya, pisahkan koma. Nama yang belum ada di Setting Nama dibuat otomatis.',
-      'Bengkel 75000, Grosir 70000'),
-  _Kolom(
-      'Harga Pasaran Per Mobil',
-      30,
-      1,
-      'Nama mobil lalu harganya, pisahkan koma. Mobilnya harus ada di kolom Mobil baris yang sama.',
-      'Sigra 80000, Avanza 85000'),
   _Kolom('Stok Ideal', 12, 1, 'Kosong = dihitung otomatis.', '10'),
   _Kolom('Stok Ideal Minimal', 19, 1, 'Batas bawah stok ideal. Kosong = tidak diubah.', '4'),
+  _Kolom('Sales', 16, 1, 'Nama sales / supplier.', 'Andika'),
+  _Kolom('Modal', 13, 1, 'Harga modal per pcs. Ketik angka penuh tanpa titik/koma.', '15000'),
+  _Kolom('Harga Pasaran Umum', 21, 1, 'Harga jual pasaran umum per pcs. Ketik angka penuh tanpa titik/koma.', '25000'),
+  _Kolom(
+      'Harga Pasaran Lainnya',
+      32,
+      1,
+      'Nama pasaran lalu harganya, pisahkan koma. Nama yang belum ada di Setting Nama dibuat otomatis.',
+      'Bengkel 20000, Oper Toko 15000'),
+  _Kolom(
+      'Harga Pasaran Per Mobil',
+      32,
+      1,
+      'Nama mobil lalu harganya, pisahkan koma. Mobilnya harus ada di kolom Mobil baris yang sama.',
+      'Panther 35000, Innova 30000'),
   _Kolom('Kode Barcode', 15, 2, 'Kosong = dibuat otomatis.', ''),
   _Kolom('SKU', 13, 2, 'Kode SKU / part number.', '323235'),
   _Kolom('No Rak', 10, 2, 'Lokasi rak barang.', 'A1'),
@@ -57,11 +80,32 @@ const _kolom = [
 /// Contoh pengisian (ada di sheet Panduan, bukan di sheet isian, supaya tidak ikut ter-import).
 const _contoh = [
   [
-    'Kampas Rem', 'Sigra 10-15, Avanza 12 G', 'RCA', 7, 'Andika', 45000, 80000, 'Bengkel 75000, Grosir 70000', //
-    'Sigra 80000, Avanza 85000', 10, 4, '', '323235', 'A1', 'Depan',
+    'Kampas Rem', 'Brake Pad, (Sepatu Rem), Kampas Ban', 'Panther New, Avanza, Innova', '0, 2015, 16-20', //
+    '2.5, 0, G', 'RCA', 7, 10, 4, 'Andika', 15000, 25000, 'Bengkel 20000, Oper Toko 15000', //
+    'Panther 35000, Innova 30000', '', '323235', 'A1', 'Depan',
   ],
-  ['Lampu', 'Inova', 'YB', 5, 'KTB', 30000, '', '', '', '', '', '', '', 'EW', ''],
-  ['Filter Oli', 'Avanza 2012-2018', '', '', '', '', '', '', '', '', '', '', '', '', 'Belum ada stok'],
+  [
+    '',
+    '',
+    'Sigra',
+    '2016-2020',
+    '',
+    'RCA',
+    3,
+    '',
+    '',
+    'Andika',
+    14000,
+    '',
+    '',
+    '',
+    '',
+    '',
+    'A1',
+    'Nama ikut baris atas'
+  ],
+  ['Lampu', '', 'Inova', '', '', 'YB', 5, '', '', 'KTB', 30000, '', '', '', '', '', 'EW', ''],
+  ['Filter Oli', '', 'Avanza', '2012-2018', '', '', '', '', '', '', '', '', '', '', '', '', '', 'Belum ada stok'],
 ];
 
 /// Jumlah baris isian kosong bergaris yang disiapkan di template.
@@ -105,7 +149,10 @@ void _judul(Sheet s, int baris, int lebarKolom, String teks, CellStyle gaya) {
 /// Template import katalog yang rapi: judul, pita grup berwarna, judul kolom berwarna per grup, tabel isian
 /// bergaris dengan baris belang, plus sheet "Panduan" berisi arti tiap kolom dan contoh pengisian.
 /// Import membaca sheet pertama dan mencari baris judul kolom sendiri, jadi judul/pita di atas tidak mengganggu.
-Future<String> unduhTemplateImportRapi() => simpanExcel(buatTemplateImport(), 'Template Import Katalog');
+Future<String> unduhTemplateImportRapi() => simpanBerkasExcel(isiTemplateImport(), 'Template Import Katalog');
+
+/// Isi file template: kolom Tahun & Type (D, E) berformat Teks supaya "10-15" tidak diubah Excel jadi tanggal.
+List<int> isiTemplateImport() => kolomFormatTeks(buatTemplateImport().encode()!, const {'D', 'E'}, 5);
 
 /// Workbook template (tanpa disimpan) — dipisah supaya bisa dites.
 Excel buatTemplateImport() {
@@ -130,7 +177,7 @@ Excel buatTemplateImport() {
       s,
       1,
       n,
-      'Isi mulai baris 5 (di bawah judul kolom). Hanya Nama Produk yang wajib, kolom lain boleh kosong. '
+      'Isi mulai baris 5 (di bawah judul kolom). Hanya Nama yang wajib (kosong = sama dengan baris atasnya). '
       'Lihat sheet "Panduan" untuk arti tiap kolom & contoh.',
       _gaya(latar: 'FFDBEAFE', warnaTeks: 'FF1E3A8A', miring: true, rata: HorizontalAlign.Center, bergaris: false));
 
@@ -148,7 +195,7 @@ Excel buatTemplateImport() {
     mulai += jumlah;
   }
 
-  // Baris 4: judul kolom (teksnya dibaca import — jangan diubah). Nama Produk merah = wajib.
+  // Baris 4: judul kolom (teksnya dibaca import — jangan diubah). Nama merah = wajib.
   for (var c = 0; c < n; c++) {
     final k = _kolom[c];
     final latar = c == 0 ? 'FFDC2626' : _grup[k.grup].$2;

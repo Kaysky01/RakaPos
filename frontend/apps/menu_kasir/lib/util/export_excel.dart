@@ -28,7 +28,10 @@ Future<String> exportExcel({
 }
 
 /// Simpan workbook ke Downloads\<nama>_<tanggal-jam>.xlsx lalu tampilkan di Explorer. Mengembalikan path file.
-Future<String> simpanExcel(Excel excel, String nama) async {
+Future<String> simpanExcel(Excel excel, String nama) => simpanBerkasExcel(excel.encode()!, nama);
+
+/// Sama dengan [simpanExcel] untuk isi .xlsx yang sudah jadi.
+Future<String> simpanBerkasExcel(List<int> isi, String nama) async {
   final now = DateTime.now();
   String two(int n) => n.toString().padLeft(2, '0');
   final stamp = '${now.year}${two(now.month)}${two(now.day)}_${two(now.hour)}${two(now.minute)}';
@@ -37,7 +40,7 @@ Future<String> simpanExcel(Excel excel, String nama) async {
   if (!dir.existsSync()) dir.createSync(recursive: true);
   final path = '${dir.path}\\${nama.replaceAll(' ', '_')}_$stamp.xlsx';
 
-  await File(path).writeAsBytes(excel.encode()!, flush: true);
+  await File(path).writeAsBytes(isi, flush: true);
   await Process.run('explorer.exe', ['/select,', path]);
   return path;
 }

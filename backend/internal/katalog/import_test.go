@@ -1,6 +1,10 @@
 package katalog
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
 func TestParseMobil(t *testing.T) {
 	got := parseMobil("Sigra 10-15, Avanza,  All New Avanza 2012 , Xenia 99, , Grand Max 2015-2020")
@@ -101,22 +105,68 @@ func TestPilihProduk(t *testing.T) {
 	}
 }
 
-func TestGabungTahun(t *testing.T) {
-	cases := []struct{ mobil, tahun, want string }{
-		{"Sigra", "10-15", "Sigra 10-15"},
-		{"Sigra, Avanza", "10-15, 12", "Sigra 10-15, Avanza 12"},
-		{"Sigra, Avanza", "2010 - 2015", "Sigra 2010-2015, Avanza 2010-2015"},
-		{"Sigra", "", "Sigra"},
-		{"", "10", ""},
+func TestDaftarMobil(t *testing.T) {
+	teks := func(r barisImport) string {
+		list, err := r.daftarMobil()
+		if err != nil {
+			return "error: " + err.Error()
+		}
+		var out []string
+		for _, m := range list {
+			s := m.nama
+			if m.dari != nil {
+				s += fmt.Sprintf(" [%d", *m.dari)
+				if m.sampai != nil {
+					s += fmt.Sprintf("-%d", *m.sampai)
+				}
+				s += "]"
+			}
+			if m.tipe != "" {
+				s += " <" + m.tipe + ">"
+			}
+			out = append(out, s)
+		}
+		return strings.Join(out, ", ")
 	}
-	for _, c := range cases {
-		if got := gabungTahun(c.mobil, c.tahun); got != c.want {
-			t.Errorf("gabungTahun(%q, %q) = %q, mau %q", c.mobil, c.tahun, got, c.want)
+	for _, c := range []struct{ mobil, tahun, tipe, want string }{
+		{"Panther New, Avanza, Innova", "0, 2015, 16-20", "2.5, 0, G", "Panther New <2.5>, Avanza [2015], Innova [2016-2020] <G>"},
+		{"Panther New,Avanza,Innova", "0,2015,16-20", "2.5,0,G", "Panther New <2.5>, Avanza [2015], Innova [2016-2020] <G>"},
+		{"Panther", "0", "2,5", "Panther <2,5>"},
+		{"Sigra, Avanza", "2010 - 2015", "", "Sigra [2010-2015], Avanza [2010-2015]"},
+		{"Sigra 10-15, Avanza 12 G", "", "", "Sigra [2010-2015], Avanza [2012] <G>"},
+		{"Colt 86 Long", "0", "", "Colt 86 Long"},
+		{"", "10", "", ""},
+	} {
+		if got := teks(barisImport{Mobil: c.mobil, TahunMobil: c.tahun, TipeMobil: c.tipe}); got != c.want {
+			t.Errorf("%+v = %q", c, got)
 		}
 	}
-	// Hasilnya terbaca benar oleh parseMobil.
-	m := parseMobil(gabungTahun("Sigra, Avanza", "2010 - 2015, 12"))
-	if len(m) != 2 || m[0].nama != "Sigra" || *m[0].dari != 2010 || *m[0].sampai != 2015 || m[1].nama != "Avanza" || *m[1].dari != 2012 {
-		t.Errorf("parseMobil hasil gabung salah: %+v", m)
+	for _, r := range []barisImport{
+		{Mobil: "A, B, C", TahunMobil: "10, 12"}, {Mobil: "A, B, C", TipeMobil: "G, E"}, {Mobil: "A", TahunMobil: "lama"},
+	} {
+		if _, err := r.daftarMobil(); err == nil {
+			t.Errorf("%+v harus ditolak", r)
+		}
+	}
+}
+
+func TestCariMobilBaris(t *testing.T) {
+	m := []mobilImport{{nama: "Panther New"}, {nama: "Avanza"}, {nama: "Avanza Veloz"}, {nama: "Kijang Super"}, {nama: "Kijang Kapsul"}}
+	for teks, want := range map[string]string{"Panther": "Panther New", "avanza": "Avanza", "Avanza 10-15": "Avanza", "kijang": "", "Innova": ""} {
+		if got, _ := cariMobilBaris(m, teks); got != want {
+			t.Errorf("%q = %q, mau %q", teks, got, want)
+		}
+	}
+}
+
+func TestGabungKataKunci(t *testing.T) {
+	for _, c := range [][3]string{
+		{"", "Brake Pad, (Sepatu Rem), Kampas Ban", "Brake Pad, (Sepatu Rem), Kampas Ban"},
+		{"Brake Pad, Sepatu Rem", "(sepatu rem), Kampas", "Brake Pad, (sepatu rem), Kampas"},
+		{"", "(a, b), c,, ", "(a, b), c"},
+	} {
+		if got := gabungKataKunci(c[0], c[1]); got != c[2] {
+			t.Errorf("%q + %q = %q", c[0], c[1], got)
+		}
 	}
 }

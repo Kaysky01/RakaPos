@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -136,6 +138,31 @@ func TestImportKatalogKolomBaru(t *testing.T) {
 	cek("produk lampu kanan", `SELECT COUNT(*) FROM produk p JOIN nama_produk n ON n.id = p.nama_produk_id WHERE n.nama = 'Lampu Kanan' AND p.store_id = ?`, 2)
 	cek("tipe G", `SELECT COUNT(*) FROM produk_mobil x JOIN produk p ON p.id = x.produk_id WHERE x.tipe = 'G' AND x.tahun_sampai = 2020 AND p.store_id = ?`, 1)
 	cek("mobil tanpa tahun di namanya", `SELECT COUNT(*) FROM mobil WHERE store_id = ?`, 4)
+
+	// Template dengan kolom Kata Kunci, Tahun, Type terpisah (contoh dari pemilik).
+	if code, out := impor(m{"nama_produk": "Kampas Rem", "kata_kunci": "Brake Pad, (Sepatu Rem), Kampas Ban",
+		"mobil": "Panther New, Avanza, Innova", "tahun_mobil": "0, 2015, 16-20", "tipe_mobil": "2.5, 0, G", "merk": "RCA",
+		"harga_pasaran": 25000, "harga_lain": []m{{"nama": "Bengkel", "harga": 20000}, {"nama": "Oper Toko", "harga": 15000}},
+		"harga_mobil": []m{{"nama": "Panther", "harga": 35000}, {"nama": "Innova", "harga": 30000}}}); code != 200 {
+		t.Fatalf("import kata kunci: %d %v", code, out)
+	}
+	cek("harga Panther New", `SELECT x.harga`+mobil+`AND mo.nama = 'Panther New'`, 35000)
+	// Kata biasa bisa digabung; yang dalam kurung hanya ketemu kalau dicari sendiri.
+	for q, ada := range map[string]bool{
+		"brake pad": true, "brake pad avanza": true, "avanza BRAKE rca": true, "kampas rem innova": true, "kampas ban": true,
+		"sepatu rem": true, "Sepatu": true, "sepatu rem avanza": false, "brake sepatu": false,
+		"kampas pad": true, "brake ban": true, "sepatu pad": false, "kampas sepatu": false,
+		"innova 2018": true, "kampas innova 18 g": true, "innova 2021": false, "innova 17-19": true, "avanza 2015 brake": true,
+		"avanza 2018 brake": false, "panther new 2.5": true, "brake xenia": false,
+	} {
+		for _, path := range []string{"/api/v1/katalog?q=", "/api/v1/penjualan/cari?q="} {
+			code, out := call("GET", path+url.QueryEscape(q), token, nil)
+			b, _ := json.Marshal(out["data"])
+			if got := strings.Contains(string(b), "Kampas Rem"); code != 200 || got != ada {
+				t.Errorf("%s%s: ketemu=%v, mau %v", path, q, got, ada)
+			}
+		}
+	}
 
 	// Mobil yang tidak ada di kolom Mobil & ideal di bawah minimal ditolak, dengan nomor baris Excel.
 	b = dasar()

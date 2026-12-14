@@ -377,13 +377,13 @@ func (h *Handler) itemJual(ctx context.Context, storeID, tokoID, where string, l
 func (h *Handler) cariItem(c *gin.Context) {
 	where, args := "", []any{}
 	if q := strings.TrimSpace(c.Query("q")); q != "" {
-		like := "%" + q + "%"
-		where = `AND (np.nama LIKE ? OR np.kata_kunci LIKE ? OR m.nama LIKE ? OR pm.sku LIKE ?
+		where, args = katalog.KondisiCari(q, `np.nama LIKE ? OR `+katalog.KataKunciGabung("np.kata_kunci")+` LIKE ? OR m.nama LIKE ? OR pm.sku LIKE ?
 			OR CONCAT(np.kode_barcode, m.kode_barcode) LIKE ?
 			OR EXISTS (SELECT 1 FROM produk_mobil pmo JOIN mobil mo ON mo.id = pmo.mobil_id
-			           WHERE pmo.produk_id = p.id AND (mo.nama LIKE ? OR mo.nama_layar LIKE ?))
-			OR EXISTS (SELECT 1 FROM stok_masuk s WHERE s.produk_merk_id = pm.id AND s.barcode LIKE ?))`
-		args = []any{like, like, like, like, like, like, like, like}
+			           WHERE pmo.produk_id = p.id AND (mo.nama LIKE ? OR mo.nama_layar LIKE ? OR pmo.tipe LIKE ?))
+			OR EXISTS (SELECT 1 FROM stok_masuk s WHERE s.produk_merk_id = pm.id AND s.barcode LIKE ?)`,
+			katalog.KataKunciSendiri("np.kata_kunci")+` LIKE ?`)
+		where = "AND " + where
 	}
 	items, err := h.itemJual(c, api.KatalogID(c), api.StoreID(c), where, 50, args...)
 	if err != nil {

@@ -239,8 +239,7 @@ func cariProduk(q string) (string, []any) {
 	if q == "" {
 		return "", nil
 	}
-	like := "%" + q + "%"
-	return ` AND p.id IN (
+	const isi = `p.id IN (
 		SELECT p2.id FROM produk p2
 		JOIN nama_produk np2 ON np2.id = p2.nama_produk_id
 		LEFT JOIN produk_mobil pmo ON pmo.produk_id = p2.id
@@ -248,10 +247,16 @@ func cariProduk(q string) (string, []any) {
 		LEFT JOIN produk_merk pm2 ON pm2.produk_id = p2.id
 		LEFT JOIN merk mk2 ON mk2.id = pm2.merk_id
 		LEFT JOIN stok_masuk sm2 ON sm2.produk_merk_id = pm2.id
-		WHERE np2.nama LIKE ? OR np2.kata_kunci LIKE ? OR np2.kode_barcode LIKE ?
-		   OR mo2.nama LIKE ? OR mo2.nama_layar LIKE ? OR mk2.nama LIKE ?
-		   OR pm2.sku LIKE ? OR sm2.barcode LIKE ?)`,
-		[]any{like, like, like, like, like, like, like, like}
+		WHERE np2.nama LIKE ? OR np2.kode_barcode LIKE ?
+		   OR mo2.nama LIKE ? OR mo2.nama_layar LIKE ? OR pmo.tipe LIKE ? OR mk2.nama LIKE ?
+		   OR pm2.sku LIKE ? OR sm2.barcode LIKE ?)`
+	sql, args := KondisiCari(q,
+		isi+` OR EXISTS (SELECT 1 FROM nama_produk nk WHERE nk.id = p.nama_produk_id AND `+KataKunciGabung("nk.kata_kunci")+` LIKE ?)`,
+		`EXISTS (SELECT 1 FROM nama_produk nk WHERE nk.id = p.nama_produk_id AND `+KataKunciSendiri("nk.kata_kunci")+` LIKE ?)`)
+	if sql == "" {
+		return "", nil
+	}
+	return " AND " + sql, args
 }
 
 func persenKosong(ideal, stok int) int {
