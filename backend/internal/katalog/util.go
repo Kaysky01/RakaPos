@@ -50,7 +50,7 @@ func (m mobilRow) teksLengkap() string {
 	return s
 }
 
-// teksLabel: teks mobil di stiker barcode = nama dicetak barcode + tahun awal saja ("SGR 10").
+// teksLabel: teks mobil di stiker barcode = nama dicetak barcode + tahun awal + tipe ("SGR 10 G").
 func (m mobilRow) teksLabel() string {
 	s := m.NamaBarcode
 	if s == "" {
@@ -61,6 +61,9 @@ func (m mobilRow) teksLabel() string {
 	}
 	if m.TahunDari != nil {
 		s += fmt.Sprintf(" %02d", *m.TahunDari%100)
+	}
+	if m.Tipe != nil && *m.Tipe != "" {
+		s += " " + strings.ToUpper(*m.Tipe)
 	}
 	return s
 }
@@ -102,7 +105,7 @@ func loadMobil(ctx context.Context, db *sql.DB, storeID string) (map[string][]mo
 	return out, rows.Err()
 }
 
-// MobilLabelMap: teks mobil per produk untuk stiker barcode, mis. "SGR 10, AVZ".
+// MobilLabelMap: teks mobil per produk untuk stiker barcode, mis. "SGR 10 G, AVZ".
 func MobilLabelMap(ctx context.Context, db *sql.DB, storeID string) (map[string]string, error) {
 	all, err := loadMobil(ctx, db, storeID)
 	if err != nil {

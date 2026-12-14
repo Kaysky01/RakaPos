@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,7 +17,7 @@ import (
 )
 
 // Import Excel di Katalog Produk. Kolom (boleh kosong kecuali Nama Produk):
-// Nama Produk | Mobil (pisah koma, tahun di belakang nama: "Sigra 10-15, Avanza 12") | Merk | Jumlah Stok | Sales |
+// Nama Produk | Mobil (pisah koma, tahun & tipe di belakang nama: "Sigra 10-15, Avanza 12 G") | Merk | Jumlah Stok | Sales |
 // Modal | Harga Pasaran Umum | Harga Pasaran Lainnya | Harga Pasaran Per Mobil | Stok Ideal | Stok Ideal Minimal |
 // Kode Barcode | SKU | No Rak | Note. Kolom Tahun Mobil terpisah hanya ada di template lama (tetap diterima).
 // Nama produk / mobil / merk / sales / rak yang belum ada di Setting Nama dibuat otomatis.
@@ -70,6 +71,12 @@ func (r barisImport) cekHarga() error {
 	}
 	punya := map[string]bool{}
 	for _, m := range parseMobil(gabungTahun(r.Mobil, r.TahunMobil)) {
+		if len([]rune(m.tipe)) > maksTipeMobil {
+			return api.BadRequest(fmt.Sprintf("tipe mobil %q terlalu panjang (pisahkan tiap mobil dengan koma)", m.tipe))
+		}
+		if m.dari != nil && m.sampai != nil && *m.sampai < *m.dari {
+			return api.BadRequest(fmt.Sprintf("tahun mobil %s terbalik (%d-%d)", m.nama, *m.dari, *m.sampai))
+		}
 		punya[strings.ToLower(m.nama)] = true
 	}
 	for _, h := range r.HargaMobil {
@@ -131,11 +138,16 @@ func gabungTahun(mobil, tahun string) string {
 	return strings.Join(mm, ", ")
 }
 
-// mobilImport: satu mobil dari kolom Mobil, mis. "Sigra 10-15" → Sigra, 2010, 2015.
+// mobilImport: satu mobil dari kolom Mobil, mis. "Sigra 10-15 G" → Sigra, 2010, 2015, G.
 type mobilImport struct {
-	nama         string
+	nama, tipe   string
 	dari, sampai *int
 }
+
+// polaRentang: "2010 - 2015" ditulis dengan spasi.
+var polaRentang = regexp.MustCompile(`\b(\d{2}|\d{4})\s*-\s*(\d{2}|\d{4})\b`)
+
+const maksTipeMobil = 30
 
 var polaTahun = regexp.MustCompile(`^(\d{2}|\d{4})(?:\s*-\s*(\d{2}|\d{4}))?$`)
 
@@ -151,24 +163,27 @@ func tahunPenuh(s string) int {
 	}
 }
 
-// parseMobil: "Sigra 10-15, Avanza" → [{Sigra 2010 2015} {Avanza}]. Tahun = kata terakhir berbentuk 10, 10-15, 2010-2015.
+// parseMobil: "Sigra 10-15 G, Avanza" → [{Sigra 2010 2015 G} {Avanza}]. Tahun = kata terakhir berbentuk 10, 10-15,
+// 2012, atau 2010-2015; kata-kata sesudahnya = tipe.
 func parseMobil(teks string) []mobilImport {
 	var out []mobilImport
 	for _, bagian := range pisahMobil(teks) {
-		kata := strings.Fields(bagian)
+		kata := strings.Fields(polaRentang.ReplaceAllString(bagian, "$1-$2"))
 		if len(kata) == 0 {
 			continue
 		}
 		m := mobilImport{}
-		if len(kata) > 1 {
-			if g := polaTahun.FindStringSubmatch(kata[len(kata)-1]); g != nil {
+		for i := len(kata) - 1; i > 0; i-- {
+			if g := polaTahun.FindStringSubmatch(kata[i]); g != nil {
 				d := tahunPenuh(g[1])
 				m.dari = &d
 				if g[2] != "" {
 					s := tahunPenuh(g[2])
 					m.sampai = &s
 				}
-				kata = kata[:len(kata)-1]
+				m.tipe = strings.Join(kata[i+1:], " ")
+				kata = kata[:i]
+				break
 			}
 		}
 		m.nama = strings.Join(kata, " ")
@@ -205,8 +220,54 @@ func (h *Handler) cariAtauBuatMaster(ctx context.Context, jenis, nama, storeID s
 }
 
 type mobilProduk struct {
-	mobilID      string
-	dari, sampai *int
+	mobilID, tipe string
+	dari, sampai  *int
+}
+
+// mencakup: m (di katalog) sudah meliputi x (dari file): mobil & tipe sama, tahun x di dalam rentang m.
+// "Panther 2015-2020" mencakup "Panther 2017". Tanpa tahun hanya cocok dengan tanpa tahun.
+func (m mobilProduk) mencakup(x mobilProduk) bool {
+	if m.mobilID != x.mobilID || !strings.EqualFold(m.tipe, x.tipe) {
+		return false
+	}
+	if m.dari == nil || x.dari == nil {
+		return m.dari == nil && x.dari == nil
+	}
+	akhir := func(p mobilProduk) int {
+		if p.sampai != nil {
+			return *p.sampai
+		}
+		return *p.dari
+	}
+	return *m.dari <= *x.dari && akhir(x) <= akhir(m)
+}
+
+// pilihProduk: indeks daftar mobil di ada yang cocok untuk mobil: yang sama persis dulu, lalu yang mencakup semua
+// mobilnya (yang daftar mobilnya paling sedikit). -1 = belum ada.
+func pilihProduk(ada [][]mobilProduk, mobil []mobilProduk) int {
+	kunci := kunciMobil(mobil)
+	for i, list := range ada {
+		if kunciMobil(list) == kunci {
+			return i
+		}
+	}
+	if len(mobil) == 0 {
+		return -1
+	}
+	pilih := -1
+	for i, list := range ada {
+		semua := true
+		for _, x := range mobil {
+			if !slices.ContainsFunc(list, func(m mobilProduk) bool { return m.mencakup(x) }) {
+				semua = false
+				break
+			}
+		}
+		if semua && (pilih < 0 || len(list) < len(ada[pilih])) {
+			pilih = i
+		}
+	}
+	return pilih
 }
 
 func kunciMobil(list []mobilProduk) string {
@@ -219,16 +280,17 @@ func kunciMobil(list []mobilProduk) string {
 		if m.sampai != nil {
 			s = strconv.Itoa(*m.sampai)
 		}
-		parts[i] = m.mobilID + ":" + d + ":" + s
+		parts[i] = m.mobilID + ":" + d + ":" + s + ":" + strings.ToLower(m.tipe)
 	}
 	sort.Strings(parts)
 	return strings.Join(parts, "|")
 }
 
-// cariAtauBuatProduk: produk dengan nama sama dan daftar mobil (termasuk tahun) sama persis; dibuat kalau belum ada.
+// cariAtauBuatProduk: produk dengan nama sama yang mobilnya (termasuk tahun & tipe) sama atau sudah mencakup mobil
+// di file (lihat pilihProduk); dibuat kalau belum ada.
 func (h *Handler) cariAtauBuatProduk(ctx context.Context, storeID, namaProdukID string, mobil []mobilProduk) (string, bool, error) {
 	rows, err := h.db.QueryContext(ctx, `
-		SELECT p.id, pm.mobil_id, pm.tahun_dari, pm.tahun_sampai
+		SELECT p.id, pm.mobil_id, pm.tahun_dari, pm.tahun_sampai, COALESCE(pm.tipe, '')
 		FROM produk p LEFT JOIN produk_mobil pm ON pm.produk_id = p.id
 		WHERE p.store_id = ? AND p.nama_produk_id = ?`, storeID, namaProdukID)
 	if err != nil {
@@ -237,10 +299,10 @@ func (h *Handler) cariAtauBuatProduk(ctx context.Context, storeID, namaProdukID 
 	per := map[string][]mobilProduk{}
 	var urut []string
 	for rows.Next() {
-		var pid string
+		var pid, tipe string
 		var mid sql.NullString
 		var dari, sampai sql.NullInt64
-		if err := rows.Scan(&pid, &mid, &dari, &sampai); err != nil {
+		if err := rows.Scan(&pid, &mid, &dari, &sampai, &tipe); err != nil {
 			rows.Close()
 			return "", false, err
 		}
@@ -249,18 +311,19 @@ func (h *Handler) cariAtauBuatProduk(ctx context.Context, storeID, namaProdukID 
 			urut = append(urut, pid)
 		}
 		if mid.Valid {
-			per[pid] = append(per[pid], mobilProduk{mobilID: mid.String, dari: nullInt(dari), sampai: nullInt(sampai)})
+			per[pid] = append(per[pid], mobilProduk{mobilID: mid.String, dari: nullInt(dari), sampai: nullInt(sampai), tipe: strings.TrimSpace(tipe)})
 		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return "", false, err
 	}
-	kunci := kunciMobil(mobil)
-	for _, pid := range urut {
-		if kunciMobil(per[pid]) == kunci {
-			return pid, false, nil
-		}
+	daftar := make([][]mobilProduk, len(urut))
+	for i, pid := range urut {
+		daftar[i] = per[pid]
+	}
+	if i := pilihProduk(daftar, mobil); i >= 0 {
+		return urut[i], false, nil
 	}
 
 	id := uuid.NewString()
@@ -270,8 +333,8 @@ func (h *Handler) cariAtauBuatProduk(ctx context.Context, storeID, namaProdukID 
 		}
 		for i, m := range mobil {
 			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO produk_mobil (id, produk_id, mobil_id, tahun_dari, tahun_sampai, urutan) VALUES (?, ?, ?, ?, ?, ?)`,
-				uuid.NewString(), id, m.mobilID, m.dari, m.sampai, i); err != nil {
+				INSERT INTO produk_mobil (id, produk_id, mobil_id, tahun_dari, tahun_sampai, tipe, urutan) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				uuid.NewString(), id, m.mobilID, m.dari, m.sampai, nilaiAtauNil(m.tipe), i); err != nil {
 				return err
 			}
 		}
@@ -422,7 +485,7 @@ func (h *Handler) importKatalog(c *gin.Context) {
 				return
 			}
 			idMobil[strings.ToLower(m.nama)] = mid
-			mobil = append(mobil, mobilProduk{mobilID: mid, dari: m.dari, sampai: m.sampai})
+			mobil = append(mobil, mobilProduk{mobilID: mid, dari: m.dari, sampai: m.sampai, tipe: m.tipe})
 		}
 		produkID, baru, err := h.cariAtauBuatProduk(c, katalogID, namaID, mobil)
 		if err != nil {

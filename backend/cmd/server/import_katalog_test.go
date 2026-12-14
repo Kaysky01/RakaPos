@@ -122,6 +122,21 @@ func TestImportKatalogKolomBaru(t *testing.T) {
 	cek("grosir tetap", `SELECT x.harga`+lain+`AND x.nama = 'Grosir'`, 350000)
 	cek("harga mobil", `SELECT COUNT(*)`+mobil, 2)
 
+	// Tahun di dalam rentang yang sudah ada masuk ke produk yang sama; tipe tersimpan; nama stiker lengkap.
+	for _, x := range []string{"Avanza 2022, Panther 2.5 2015-2020", "Panther 2.5 2017", "Avanza 2016-2020 G"} {
+		if code, out := impor(m{"nama_produk": "Lampu Kanan", "mobil": x, "merk": "DNY", "jumlah": 1, "harga_modal": 300000}); code != 200 {
+			t.Fatalf("import %s: %d %v", x, code, out)
+		} else if x == "Panther 2.5 2017" {
+			l := out["data"].(map[string]any)["label"].([]any)[0].(map[string]any)
+			if l["mobil"] != "AVANZA 22, PANTHER 2.5 15" {
+				t.Errorf("stiker: %v", l["mobil"])
+			}
+		}
+	}
+	cek("produk lampu kanan", `SELECT COUNT(*) FROM produk p JOIN nama_produk n ON n.id = p.nama_produk_id WHERE n.nama = 'Lampu Kanan' AND p.store_id = ?`, 2)
+	cek("tipe G", `SELECT COUNT(*) FROM produk_mobil x JOIN produk p ON p.id = x.produk_id WHERE x.tipe = 'G' AND x.tahun_sampai = 2020 AND p.store_id = ?`, 1)
+	cek("mobil tanpa tahun di namanya", `SELECT COUNT(*) FROM mobil WHERE store_id = ?`, 4)
+
 	// Mobil yang tidak ada di kolom Mobil & ideal di bawah minimal ditolak, dengan nomor baris Excel.
 	b = dasar()
 	b["harga_mobil"] = []m{{"nama": "Avanza", "harga": 1000}}

@@ -619,7 +619,7 @@ Future<Uint8List> pdfLabel(List<LabelBarcode> labels, KalibrasiLabel k, {bool te
   final tinggiKotak = miring ? k.lebar : k.tinggi;
   final lebarIsi = (lebarKotak - 2 * k.tepi).clamp(5, 200) * mm;
 
-  // Nama produk boleh 2 baris (rata tengah) kalau kepanjangan; bagian lain tetap 1 baris.
+  // Nama produk & mobil boleh 2 baris (rata tengah) kalau kepanjangan; bagian lain tetap 1 baris.
   pw.Widget teks(String s, double ukuran, {bool tebal = false, double spasi = 0, int baris = 1}) => pw.Text(s,
       maxLines: baris,
       textAlign: pw.TextAlign.center,
@@ -641,7 +641,7 @@ Future<Uint8List> pdfLabel(List<LabelBarcode> labels, KalibrasiLabel k, {bool te
         'nama' => teks(l.nama, k.ukuranNama, tebal: true, baris: 2),
         'kode' => teks(barcodeTerbaca(l.barcode), k.ukuranKode, tebal: true, spasi: 0.5),
         'barcode' => otomatis ? pw.Expanded(child: pw.Center(child: garis)) : garis,
-        'mobil' => l.mobil.isEmpty ? null : teks(l.mobil, k.ukuranMobil),
+        'mobil' => l.mobil.isEmpty ? null : teks(l.mobil, k.ukuranMobil, baris: 2),
         _ => null,
       };
       if (w == null) continue;

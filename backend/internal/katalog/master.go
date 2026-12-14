@@ -215,9 +215,10 @@ func (h *Handler) isiMaster(ctx context.Context, def masterDef, body map[string]
 		case col == "nama_layar":
 			vals[i] = utama
 		case col == "nama_barcode":
-			s := strings.ToUpper(strings.ReplaceAll(utama, " ", ""))
-			if r := []rune(s); len(r) > 8 {
-				s = string(r[:8])
+			// Nama lengkap dengan spasi: "Panther 2.5" → "PANTHER 2.5".
+			s := strings.ToUpper(strings.Join(strings.Fields(utama), " "))
+			if r := []rune(s); len(r) > 30 {
+				s = strings.TrimSpace(string(r[:30]))
 			}
 			vals[i] = s
 		default:

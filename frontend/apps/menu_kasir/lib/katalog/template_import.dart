@@ -27,8 +27,8 @@ const _kolom = [
       'Mobil',
       30,
       0,
-      'Tahun ditulis di belakang nama mobil (10-15 atau 2012). Lebih dari satu mobil: pisahkan koma.',
-      'Sigra 10-15, Avanza 12'),
+      'Nama mobil, lalu tahun (10-15 atau 2012), lalu tipe. Lebih dari satu mobil: pisahkan koma.',
+      'Sigra 10-15, Avanza 12 G'),
   _Kolom('Merk', 14, 0, 'Merk barang. Kosong = produk tanpa merk.', 'RCA'),
   _Kolom('Jumlah Stok', 13, 1, 'Jumlah barang masuk (pcs). Kosong = 0, tidak ada stok masuk.', '7'),
   _Kolom('Sales', 16, 1, 'Nama sales / supplier.', 'Andika'),
@@ -57,7 +57,7 @@ const _kolom = [
 /// Contoh pengisian (ada di sheet Panduan, bukan di sheet isian, supaya tidak ikut ter-import).
 const _contoh = [
   [
-    'Kampas Rem', 'Sigra 10-15, Avanza 12', 'RCA', 7, 'Andika', 45000, 80000, 'Bengkel 75000, Grosir 70000', //
+    'Kampas Rem', 'Sigra 10-15, Avanza 12 G', 'RCA', 7, 'Andika', 45000, 80000, 'Bengkel 75000, Grosir 70000', //
     'Sigra 80000, Avanza 85000', 10, 4, '', '323235', 'A1', 'Depan',
   ],
   ['Lampu', 'Inova', 'YB', 5, 'KTB', 30000, '', '', '', '', '', '', '', 'EW', ''],
