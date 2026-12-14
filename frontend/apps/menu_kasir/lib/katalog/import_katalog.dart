@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../util/angka_excel.dart';
 import '../util/cetak.dart';
 import '../util/format.dart';
 import '../widgets/app_table.dart';
@@ -15,9 +16,13 @@ import 'ui.dart';
 /// Kolom template import (urutan dipakai kalau file tidak punya baris judul yang dikenali).
 /// Semua boleh kosong kecuali Nama Produk.
 const _kolom = [
-  'Nama Produk', 'Mobil', 'Tahun Mobil', 'Merk', 'Jumlah Stok', 'Sales', 'Modal', //
-  'Harga Pasaran', 'Stok Ideal', 'Kode Barcode', 'SKU', 'No Rak', 'Note',
+  'Nama Produk', 'Mobil', 'Merk', 'Jumlah Stok', 'Sales', 'Modal', //
+  'Harga Pasaran Umum', 'Harga Pasaran Lainnya', 'Harga Pasaran Per Mobil', 'Stok Ideal', 'Stok Ideal Minimal',
+  'Kode Barcode', 'SKU', 'No Rak', 'Note',
 ];
+
+/// Kolom template lama yang sekarang jadi satu dengan Mobil; file lama tetap bisa di-import.
+const _kolomTahun = 'Tahun Mobil';
 
 /// Judul kolom lain yang juga dikenali (template versi lama / ketikan bebas).
 const _alias = {
@@ -27,6 +32,12 @@ const _alias = {
   'jumlah': 'Jumlah Stok',
   'stok': 'Jumlah Stok',
   'harga modal': 'Modal',
+  'harga pasaran': 'Harga Pasaran Umum',
+  'pasaran': 'Harga Pasaran Umum',
+  'pasaran umum': 'Harga Pasaran Umum',
+  'pasaran lainnya': 'Harga Pasaran Lainnya',
+  'pasaran per mobil': 'Harga Pasaran Per Mobil',
+  'stok minimal': 'Stok Ideal Minimal',
   'rak': 'No Rak',
   'barcode': 'Kode Barcode',
   'catatan': 'Note',
@@ -38,8 +49,9 @@ Future<String> unduhTemplateImport() => unduhTemplateImportRapi();
 
 class _Baris {
   final String namaProduk, mobil, tahunMobil, merk, sales, rak, kodeBarcode, sku, note;
-  final int hargaModal, jumlah, hargaPasaran;
-  final int? stokIdeal;
+  final int hargaModal, jumlah, hargaPasaran, barisExcel;
+  final int? stokIdeal, stokIdealMinimal;
+  final List<({String nama, int harga})> hargaLain, hargaMobil;
   final TextEditingController cetak;
 
   _Baris({
@@ -56,7 +68,17 @@ class _Baris {
     required this.jumlah,
     required this.hargaPasaran,
     required this.stokIdeal,
+    required this.stokIdealMinimal,
+    required this.hargaLain,
+    required this.hargaMobil,
+    required this.barisExcel,
   }) : cetak = TextEditingController(text: jumlah > 0 ? '$jumlah' : '');
+
+  /// Ada harga 1-999 rupiah: hampir pasti kurang tiga nol.
+  bool get hargaJanggal =>
+      [hargaModal, hargaPasaran, for (final h in hargaLain) h.harga, for (final h in hargaMobil) h.harga].any(_janggal);
+
+  static bool _janggal(int h) => h > 0 && h < 1000;
 
   Map<String, dynamic> get json => {
         'nama_produk': namaProduk,
@@ -68,7 +90,15 @@ class _Baris {
         'jumlah': jumlah,
         'rak': rak,
         'harga_pasaran': hargaPasaran,
+        'harga_lain': [
+          for (final h in hargaLain) {'nama': h.nama, 'harga': h.harga}
+        ],
+        'harga_mobil': [
+          for (final h in hargaMobil) {'nama': h.nama, 'harga': h.harga}
+        ],
         'stok_ideal': stokIdeal,
+        'stok_ideal_minimal': stokIdealMinimal,
+        'baris_excel': barisExcel,
         'kode_barcode': kodeBarcode,
         'sku': sku,
         'note': note,
@@ -82,12 +112,10 @@ String _teks(Data? d) {
   return v.toString().trim();
 }
 
-/// Angka dari sel: angka asli Excel, atau teks seperti "Rp 45.000" / "45,000". Kosong → null.
-int? _angkaAtauNull(Data? d) {
-  final v = d?.value;
-  if (v is num) return v.round();
-  final t = _teks(d).replaceAll(RegExp(r'[^0-9]'), '');
-  return t.isEmpty ? null : int.tryParse(t);
+/// Isi file yang salah (pesannya langsung ditampilkan ke user).
+class _SalahIsi implements Exception {
+  final String pesan;
+  const _SalahIsi(this.pesan);
 }
 
 /// Baca file .xlsx: sheet pertama, baris judul dicocokkan dengan nama kolom template (tidak peka huruf besar/kecil).
@@ -96,6 +124,7 @@ List<_Baris> _baca(List<int> bytes) {
   if (excel.tables.isEmpty) return [];
   final rows = excel.tables.values.first.rows;
   if (rows.isEmpty) return [];
+  final angka = bacaAngkaExcel(bytes);
 
   String normal(String s) => s.toLowerCase().replaceAll(RegExp(r'\s+'), ' ').trim();
   List<String> judulBaris(List<Data?> r) => r.map((c) {
@@ -104,7 +133,7 @@ List<_Baris> _baca(List<int> bytes) {
       }).toList();
   // Baris judul kolom dicari di 10 baris pertama: template baru punya judul & pita grup di atasnya.
   // Dipilih baris yang paling banyak cocok dengan nama kolom (pita grup "PRODUK" juga cocok ke Nama Produk).
-  final dikenal = {for (final k in _kolom) normal(k)};
+  final dikenal = {for (final k in _kolom) normal(k), normal(_kolomTahun)};
   var barisJudul = -1, skorTerbaik = 0;
   for (var i = 0; i < rows.length && i < 10; i++) {
     final j = judulBaris(rows[i]);
@@ -119,30 +148,58 @@ List<_Baris> _baca(List<int> bytes) {
   final judul = adaJudul ? judulBaris(rows[barisJudul]) : const <String>[];
   int posisi(String nama) => adaJudul ? judul.indexOf(normal(nama)) : _kolom.indexOf(nama);
 
-  final idx = {for (final k in _kolom) k: posisi(k)};
-  Data? sel(List<Data?> r, String k) {
-    final i = idx[k]!;
-    return i < 0 || i >= r.length ? null : r[i];
-  }
+  final idx = {for (final k in _kolom) k: posisi(k), _kolomTahun: posisi(_kolomTahun)};
 
   final out = <_Baris>[];
-  for (final r in rows.skip(adaJudul ? barisJudul + 1 : 0)) {
-    final nama = _teks(sel(r, 'Nama Produk'));
+  for (var i = adaJudul ? barisJudul + 1 : 0; i < rows.length; i++) {
+    final r = rows[i];
+    AngkaExcel? asli(String k) =>
+        idx[k]! < 0 ? null : angka[CellIndex.indexByColumnRow(columnIndex: idx[k]!, rowIndex: i).cellId];
+    String teks(String k) {
+      final a = asli(k)?.nilai;
+      if (a != null) return a == a.roundToDouble() ? '${a.round()}' : '$a';
+      final c = idx[k]!;
+      return c < 0 || c >= r.length ? '' : _teks(r[c]);
+    }
+
+    int? jumlah(String k) => asli(k)?.nilai.round() ?? angkaDariTeks(teks(k));
+    int harga(String k) {
+      final a = asli(k);
+      if (a == null) return angkaDariTeks(teks(k)) ?? 0;
+      return (a.ribuan ? a.nilai * 1000 : a.nilai).round();
+    }
+
+    /// Kolom "nama harga, nama harga". [tanpaNama]: nama yang dipakai kalau selnya hanya berisi satu angka.
+    List<({String nama, int harga})> daftar(String k, String contoh, [String tanpaNama = '']) {
+      final t = teks(k);
+      if (t.isEmpty) return const [];
+      if (tanpaNama.isNotEmpty && RegExp(r'^(rp\.?\s*)?\d[\d.,]*$', caseSensitive: false).hasMatch(t)) {
+        return [(nama: tanpaNama, harga: harga(k))];
+      }
+      return bacaNamaHarga(t) ??
+          (throw _SalahIsi('Baris ${i + 1}, kolom $k: "$t" tidak bisa dibaca. Tulis nama lalu harganya, mis. $contoh'));
+    }
+
+    final nama = teks('Nama Produk');
     if (nama.isEmpty && r.every((c) => _teks(c).isEmpty)) continue; // baris kosong
     out.add(_Baris(
       namaProduk: nama,
-      mobil: _teks(sel(r, 'Mobil')),
-      tahunMobil: _teks(sel(r, 'Tahun Mobil')),
-      merk: _teks(sel(r, 'Merk')),
-      sales: _teks(sel(r, 'Sales')),
-      rak: _teks(sel(r, 'No Rak')).toUpperCase(),
-      kodeBarcode: _teks(sel(r, 'Kode Barcode')).toUpperCase(),
-      sku: _teks(sel(r, 'SKU')),
-      note: _teks(sel(r, 'Note')),
-      hargaModal: _angkaAtauNull(sel(r, 'Modal')) ?? 0,
-      jumlah: _angkaAtauNull(sel(r, 'Jumlah Stok')) ?? 0,
-      hargaPasaran: _angkaAtauNull(sel(r, 'Harga Pasaran')) ?? 0,
-      stokIdeal: _angkaAtauNull(sel(r, 'Stok Ideal')),
+      mobil: teks('Mobil'),
+      tahunMobil: teks('Tahun Mobil'),
+      merk: teks('Merk'),
+      sales: teks('Sales'),
+      rak: teks('No Rak').toUpperCase(),
+      kodeBarcode: teks('Kode Barcode').toUpperCase(),
+      sku: teks('SKU'),
+      note: teks('Note'),
+      hargaModal: harga('Modal'),
+      jumlah: jumlah('Jumlah Stok') ?? 0,
+      hargaPasaran: harga('Harga Pasaran Umum'),
+      stokIdeal: jumlah('Stok Ideal'),
+      stokIdealMinimal: jumlah('Stok Ideal Minimal'),
+      hargaLain: daftar('Harga Pasaran Lainnya', '"Bengkel 75000, Grosir 70000"'),
+      hargaMobil: daftar('Harga Pasaran Per Mobil', '"Sigra 80000, Avanza 85000"', teks('Mobil')),
+      barisExcel: i + 1,
     ));
   }
   return out;
@@ -151,6 +208,10 @@ List<_Baris> _baca(List<int> bytes) {
 /// Untuk tes: nama produk yang terbaca dari file import.
 @visibleForTesting
 List<String> namaTerbacaImport(List<int> bytes) => [for (final b in _baca(bytes)) b.namaProduk];
+
+/// Untuk tes: isi tiap baris seperti yang dikirim ke server.
+@visibleForTesting
+List<Map<String, dynamic>> barisTerbacaImport(List<int> bytes) => [for (final b in _baca(bytes)) b.json];
 
 /// Pilih file Excel → "Input barang & Cetak Barcode" → konfirmasi → masuk katalog/stok & cetak → "Lokasi Barang" → Selesai.
 /// Mengembalikan true kalau ada data yang masuk.
@@ -162,6 +223,9 @@ Future<bool> importKatalog(BuildContext context, ApiService api) async {
   List<_Baris> baris;
   try {
     baris = _baca(await file.readAsBytes());
+  } on _SalahIsi catch (e) {
+    if (context.mounted) tampilkanError(context, e.pesan);
+    return false;
   } catch (e) {
     if (context.mounted) {
       tampilkanError(context, 'File tidak bisa dibaca. Pastikan formatnya .xlsx sesuai template. ($e)');
@@ -277,6 +341,14 @@ class _DialogImportState extends State<_DialogImport> {
   Widget build(BuildContext context) {
     final baris = widget.baris;
     final totalModal = baris.fold<int>(0, (s, b) => s + b.hargaModal * b.jumlah);
+    final janggal = baris.where((b) => b.hargaJanggal).map((b) => b.barisExcel).toList();
+    Color? warnaHarga(int h) => _Baris._janggal(h) ? const Color(0xFFDC2626) : null;
+    String tambahan(_Baris b) =>
+        [...b.hargaLain, ...b.hargaMobil].map((h) => '${h.nama} ${rupiah(h.harga)}').join(', ');
+    String ideal(_Baris b) => [
+          b.stokIdeal == null ? 'otomatis' : '${b.stokIdeal}',
+          if (b.stokIdealMinimal != null) '(min ${b.stokIdealMinimal})',
+        ].join(' ');
     String mobil(_Baris b) => [b.mobil, b.tahunMobil].where((x) => x.isNotEmpty).join(' · ');
     return Dialog(
       child: ConstrainedBox(
@@ -306,6 +378,16 @@ class _DialogImportState extends State<_DialogImport> {
                   color: const Color(0xFFFEE2E2),
                   child: Text(_error!, style: const TextStyle(color: Color(0xFFB91C1C))),
                 ),
+              if (janggal.isNotEmpty)
+                Container(
+                  margin: const EdgeInsets.only(top: 12),
+                  padding: const EdgeInsets.all(10),
+                  color: const Color(0xFFFEF3C7),
+                  child: Text(
+                      'Ada harga di bawah Rp 1.000 (baris Excel ${janggal.take(10).join(', ')}${janggal.length > 10 ? ', ...' : ''}). '
+                      'Cek lagi, mungkin kurang tiga nol.',
+                      style: const TextStyle(color: Color(0xFF92400E))),
+                ),
               const SizedBox(height: 12),
               Flexible(
                 child: AppTable<_Baris>(
@@ -316,9 +398,10 @@ class _DialogImportState extends State<_DialogImport> {
                     Kolom('Merk', flex: 2),
                     Kolom('Sales', flex: 2),
                     Kolom('Modal', flex: 2, align: TextAlign.right),
-                    Kolom('Pasaran', flex: 2, align: TextAlign.right),
+                    Kolom('Pasaran Umum', flex: 2, align: TextAlign.right),
+                    Kolom('Lainnya / Per Mobil', flex: 3),
                     Kolom('Stok', flex: 1, align: TextAlign.center),
-                    Kolom('Ideal', flex: 1, align: TextAlign.center),
+                    Kolom('Ideal', flex: 2, align: TextAlign.center),
                     Kolom('Kode Barcode', flex: 2),
                     Kolom('Dicetak', flex: 2, align: TextAlign.center),
                     Kolom('Rak', flex: 1, align: TextAlign.center),
@@ -330,11 +413,11 @@ class _DialogImportState extends State<_DialogImport> {
                     Sel(mobil(b).isEmpty ? '-' : mobil(b)),
                     Sel(b.merk.isEmpty ? '-' : b.merk),
                     Sel(b.sales.isEmpty ? '-' : b.sales),
-                    Sel(b.hargaModal == 0 ? '-' : rupiah(b.hargaModal)),
-                    Sel(b.hargaPasaran == 0 ? '-' : rupiah(b.hargaPasaran)),
+                    Sel(b.hargaModal == 0 ? '-' : rupiah(b.hargaModal), warna: warnaHarga(b.hargaModal)),
+                    Sel(b.hargaPasaran == 0 ? '-' : rupiah(b.hargaPasaran), warna: warnaHarga(b.hargaPasaran)),
+                    Sel(tambahan(b).isEmpty ? '-' : tambahan(b)),
                     Sel(b.jumlah == 0 ? '-' : '${b.jumlah}'),
-                    Sel(b.stokIdeal == null ? 'otomatis' : '${b.stokIdeal}',
-                        warna: b.stokIdeal == null ? AppColors.textMuted : null),
+                    Sel(ideal(b), warna: b.stokIdeal == null ? AppColors.textMuted : null),
                     Sel(b.jumlah == 0 ? '-' : (b.kodeBarcode.isEmpty ? 'otomatis' : b.kodeBarcode),
                         warna: b.kodeBarcode.isEmpty ? AppColors.textMuted : AppColors.accent),
                     b.jumlah == 0

@@ -460,7 +460,7 @@ class _KartuKalibrasiLabelState extends State<KartuKalibrasiLabel> {
                             const SizedBox(height: 10),
                             const JudulKecil('Besar tulisan'),
                             InputAngka(
-                                label: 'Nama produk + merk',
+                                label: 'Nama produk',
                                 nilai: k.ukuranNama,
                                 satuan: 'pt',
                                 langkah: 0.5,

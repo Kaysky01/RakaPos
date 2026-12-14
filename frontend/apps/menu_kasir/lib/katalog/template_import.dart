@@ -23,14 +23,31 @@ const _grup = [
 
 const _kolom = [
   _Kolom('Nama Produk', 26, 0, 'WAJIB. Nama barang. Kalau belum ada di Daftar Nama, dibuat otomatis.', 'Kampas Rem'),
-  _Kolom('Mobil', 22, 0, 'Boleh lebih dari satu, pisahkan dengan koma.', 'Sigra, Avanza'),
-  _Kolom('Tahun Mobil', 14, 0, 'Urut sesuai kolom Mobil, pisahkan koma. Bentuk 10-15 atau 2012.', '10-15, 12'),
+  _Kolom(
+      'Mobil',
+      30,
+      0,
+      'Tahun ditulis di belakang nama mobil (10-15 atau 2012). Lebih dari satu mobil: pisahkan koma.',
+      'Sigra 10-15, Avanza 12'),
   _Kolom('Merk', 14, 0, 'Merk barang. Kosong = produk tanpa merk.', 'RCA'),
   _Kolom('Jumlah Stok', 13, 1, 'Jumlah barang masuk (pcs). Kosong = 0, tidak ada stok masuk.', '7'),
   _Kolom('Sales', 16, 1, 'Nama sales / supplier.', 'Andika'),
-  _Kolom('Modal', 13, 1, 'Harga modal per pcs (angka saja).', '45000'),
-  _Kolom('Harga Pasaran', 15, 1, 'Harga jual pasaran per pcs.', '80000'),
+  _Kolom('Modal', 13, 1, 'Harga modal per pcs. Ketik angka penuh tanpa titik/koma.', '45000'),
+  _Kolom('Harga Pasaran Umum', 21, 1, 'Harga jual pasaran umum per pcs. Ketik angka penuh tanpa titik/koma.', '80000'),
+  _Kolom(
+      'Harga Pasaran Lainnya',
+      30,
+      1,
+      'Nama pasaran lalu harganya, pisahkan koma. Nama yang belum ada di Setting Nama dibuat otomatis.',
+      'Bengkel 75000, Grosir 70000'),
+  _Kolom(
+      'Harga Pasaran Per Mobil',
+      30,
+      1,
+      'Nama mobil lalu harganya, pisahkan koma. Mobilnya harus ada di kolom Mobil baris yang sama.',
+      'Sigra 80000, Avanza 85000'),
   _Kolom('Stok Ideal', 12, 1, 'Kosong = dihitung otomatis.', '10'),
+  _Kolom('Stok Ideal Minimal', 19, 1, 'Batas bawah stok ideal. Kosong = tidak diubah.', '4'),
   _Kolom('Kode Barcode', 15, 2, 'Kosong = dibuat otomatis.', ''),
   _Kolom('SKU', 13, 2, 'Kode SKU / part number.', '323235'),
   _Kolom('No Rak', 10, 2, 'Lokasi rak barang.', 'A1'),
@@ -39,9 +56,12 @@ const _kolom = [
 
 /// Contoh pengisian (ada di sheet Panduan, bukan di sheet isian, supaya tidak ikut ter-import).
 const _contoh = [
-  ['Kampas Rem', 'Sigra, Avanza', '10-15, 12', 'RCA', 7, 'Andika', 45000, 80000, 10, '', '323235', 'A1', 'Depan'],
-  ['Lampu', 'Inova', '', 'YB', 5, 'KTB', 30000, '', '', '', '', 'EW', ''],
-  ['Filter Oli', 'Avanza', '2012-2018', '', '', '', '', '', '', '', '', '', 'Belum ada stok'],
+  [
+    'Kampas Rem', 'Sigra 10-15, Avanza 12', 'RCA', 7, 'Andika', 45000, 80000, 'Bengkel 75000, Grosir 70000', //
+    'Sigra 80000, Avanza 85000', 10, 4, '', '323235', 'A1', 'Depan',
+  ],
+  ['Lampu', 'Inova', 'YB', 5, 'KTB', 30000, '', '', '', '', '', '', '', 'EW', ''],
+  ['Filter Oli', 'Avanza 2012-2018', '', '', '', '', '', '', '', '', '', '', '', '', 'Belum ada stok'],
 ];
 
 /// Jumlah baris isian kosong bergaris yang disiapkan di template.
@@ -182,7 +202,7 @@ Excel buatTemplateImport() {
   p.setColWidth(0, 18);
   p.setColWidth(1, 14);
   p.setColWidth(2, 70);
-  p.setColWidth(3, 18);
+  p.setColWidth(3, 30);
 
   final barisContoh = 2 + n + 2;
   _judul(p, barisContoh, 4, 'CONTOH PENGISIAN (salin ke sheet pertama kalau perlu)',

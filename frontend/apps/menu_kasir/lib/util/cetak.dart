@@ -466,7 +466,7 @@ String barcodeTerbaca(String kode) => kode.length >= 8 && !kode.contains(' ')
 
 /// Bagian isi stiker yang bisa disusun ulang (Setting Print → Print Barcode, PDF hal. 60).
 const isiStiker = {
-  'nama': 'Nama produk + merk',
+  'nama': 'Nama produk',
   'kode': 'Kode barcode (tulisan)',
   'barcode': 'Garis barcode',
   'mobil': 'Nama mobil',
@@ -601,7 +601,7 @@ class KalibrasiLabel {
 
 /// PDF stiker barcode sesuai setingan: satu halaman = satu baris gulungan berisi [KalibrasiLabel.kolom] stiker.
 /// Urutan isi mengikuti [KalibrasiLabel.susunan] (bawaan PDF hal. 54: nama produk, kode barcode, barcode,
-/// nama mobil). No rak tidak dicetak.
+/// nama mobil). Merk dan no rak tidak dicetak.
 /// [tes] mengisi semua kolom dengan contoh dan menambahkan bingkai + tanda tengah untuk mengecek posisi.
 Future<Uint8List> pdfLabel(List<LabelBarcode> labels, KalibrasiLabel k, {bool tes = false}) async {
   const mm = PdfPageFormat.mm;
@@ -638,7 +638,7 @@ Future<Uint8List> pdfLabel(List<LabelBarcode> labels, KalibrasiLabel k, {bool te
     final bagian = <pw.Widget>[];
     for (final e in k.susunan) {
       final w = switch (e) {
-        'nama' => teks('${l.nama} ${l.merk}', k.ukuranNama, tebal: true, baris: 2),
+        'nama' => teks(l.nama, k.ukuranNama, tebal: true, baris: 2),
         'kode' => teks(barcodeTerbaca(l.barcode), k.ukuranKode, tebal: true, spasi: 0.5),
         'barcode' => otomatis ? pw.Expanded(child: pw.Center(child: garis)) : garis,
         'mobil' => l.mobil.isEmpty ? null : teks(l.mobil, k.ukuranMobil),
