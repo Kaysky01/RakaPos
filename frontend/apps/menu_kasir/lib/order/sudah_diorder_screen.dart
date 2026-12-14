@@ -597,7 +597,8 @@ class _DialogLokasi extends StatelessWidget {
                 child: Text('Stok sudah masuk, tapi barcode gagal dicetak: $gagalCetak',
                     style: const TextStyle(color: Color(0xFFB91C1C))),
               ),
-            AppTable<LabelBarcode>(
+            Flexible(
+                child: AppTable<LabelBarcode>(
               shrinkWrap: true,
               kolom: const [
                 Kolom('Nama', flex: 3),
@@ -616,7 +617,7 @@ class _DialogLokasi extends StatelessWidget {
                 Sel(l.barcode, warna: AppColors.accent),
                 Sel(l.rak.isEmpty ? '-' : l.rak, tebal: true),
               ],
-            ),
+            )),
           ],
         ),
       ),

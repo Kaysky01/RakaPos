@@ -266,6 +266,9 @@ Future<bool> importKatalog(BuildContext context, ApiService api) async {
       false;
 }
 
+/// Lebih dari ini: tabel memenuhi popup dan baris dibuat saat digulir saja, supaya import ribuan baris tetap ringan.
+const _barisRingkas = 50;
+
 class _DialogImport extends StatefulWidget {
   final ApiService api;
   final List<_Baris> baris;
@@ -426,7 +429,7 @@ class _DialogImportState extends State<_DialogImport> {
               const SizedBox(height: 12),
               Flexible(
                 child: AppTable<_Baris>(
-                  shrinkWrap: true,
+                  shrinkWrap: baris.length <= _barisRingkas,
                   kolom: const [
                     Kolom('Nama', flex: 3),
                     Kolom('Mobil', flex: 3),
@@ -435,7 +438,7 @@ class _DialogImportState extends State<_DialogImport> {
                     Kolom('Modal', flex: 2, align: TextAlign.right),
                     Kolom('Pasaran Umum', flex: 2, align: TextAlign.right),
                     Kolom('Lainnya / Per Mobil', flex: 3),
-                    Kolom('Stok', flex: 1, align: TextAlign.center),
+                    Kolom('Stok', flex: 2, align: TextAlign.center),
                     Kolom('Ideal', flex: 2, align: TextAlign.center),
                     Kolom('Kode Barcode', flex: 2),
                     Kolom('Dicetak', flex: 2, align: TextAlign.center),
@@ -581,12 +584,12 @@ class _DialogLokasiState extends State<_DialogLokasi> {
               ),
             Flexible(
               child: AppTable<_Masuk>(
-                shrinkWrap: true,
+                shrinkWrap: widget.masuk.length <= _barisRingkas,
                 kolom: const [
                   Kolom('Nama', flex: 3),
                   Kolom('Mobil', flex: 3),
                   Kolom('Merk', flex: 2),
-                  Kolom('Jumlah', flex: 1, align: TextAlign.center),
+                  Kolom('Jumlah', flex: 2, align: TextAlign.center),
                   Kolom('Kode Barcode', flex: 3),
                   Kolom('No Rak', flex: 2, align: TextAlign.center),
                 ],

@@ -81,7 +81,19 @@ class AppTable<T> extends StatelessWidget {
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [header, for (var i = 0; i < rows.length; i++) baris(i)],
+        children: [
+          header,
+          // Setinggi isinya; kalau tempatnya kurang (popup), barisnya digulir dan judul kolom tetap di atas.
+          Flexible(
+            child: _Gulir(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [for (var i = 0; i < rows.length; i++) baris(i)],
+              ),
+            ),
+          ),
+        ],
       );
     }
 
@@ -93,6 +105,36 @@ class AppTable<T> extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Area gulir dengan batang gulir yang selalu terlihat selama isinya tidak muat.
+class _Gulir extends StatefulWidget {
+  final Widget child;
+
+  const _Gulir({required this.child});
+
+  @override
+  State<_Gulir> createState() => _GulirState();
+}
+
+class _GulirState extends State<_Gulir> {
+  final _c = ScrollController();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scrollbar(
+        controller: _c,
+        thumbVisibility: true,
+        child: ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: SingleChildScrollView(controller: _c, child: widget.child),
+        ),
+      );
 }
 
 class _Baris extends StatefulWidget {
