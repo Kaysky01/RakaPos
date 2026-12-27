@@ -29,8 +29,8 @@ void main() {
       'barcode': 'GM7A7A3M5J4',
       'stok': 59,
       'batch': [
-        {'barcode': 'GM7A7A3M5J4', 'sisa': 19, 'modal_angka': 100000, 'tanggal': '2026-12-11'},
-        {'barcode': 'GM7A7A3M5Q2', 'sisa': 20, 'modal_angka': 50000, 'tanggal': '2026-12-10'},
+        {'barcode': 'GM7A7A3M5J4', 'sisa': 19, 'modal_kode': 'AM', 'tanggal': '2026-12-11'},
+        {'barcode': 'GM7A7A3M5Q2', 'sisa': 20, 'modal_kode': 'ELJ', 'tanggal': '2026-12-10'},
         {'barcode': 'GM7A7A3M5H7', 'sisa': 20},
       ],
     });
@@ -42,7 +42,7 @@ void main() {
     expect(dua.stok, 39);
     expect(dua.barcodeGabung, 'GM7A7A3 M5Q2, M5J4');
     expect(satu.modalPerBarcode, isEmpty);
-    expect(dua.modalPerBarcode, [('M5Q2', 50000, '2026-12-10'), ('M5J4', 100000, '2026-12-11')]);
+    expect(dua.modalPerBarcode, [('M5Q2', 'ELJ', '2026-12-10'), ('M5J4', 'AM', '2026-12-11')]);
   });
 
   test('popup jumlah per barcode: Pcs tiap barcode dicatat di satu baris keranjang', () {

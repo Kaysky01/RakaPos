@@ -54,6 +54,9 @@ class _HutangCustomerScreenState extends ConsumerState<HutangCustomerScreen> {
 
   ApiService get _api => ref.read(apiServiceProvider);
 
+  /// Popup Bayar Bon di penjualan: nota & jumlah hutang baru tampil setelah dicari. Menu Admin tetap langsung tampil.
+  bool get _belumCari => widget.dalamDialog && _q.length < minHurufCari;
+
   @override
   void initState() {
     super.initState();
@@ -61,13 +64,23 @@ class _HutangCustomerScreenState extends ConsumerState<HutangCustomerScreen> {
   }
 
   Future<void> _muat() async {
+    if (_belumCari) {
+      setState(() {
+        _nota = const [];
+        _jumlah = 0;
+        _loading = false;
+        _error = null;
+      });
+      return;
+    }
+    final q = _q;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final d = await _api.get('/hutang-customer', query: {'q': _q}) as Map<String, dynamic>;
-      if (mounted) {
+      final d = await _api.get('/hutang-customer', query: {'q': q}) as Map<String, dynamic>;
+      if (mounted && q == _q) {
         setState(() {
           _nota = daftar(d['nota']);
           _jumlah = nInt(d['jumlah_hutang']);
@@ -75,7 +88,7 @@ class _HutangCustomerScreenState extends ConsumerState<HutangCustomerScreen> {
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && q == _q) {
         setState(() {
           _error = e;
           _loading = false;
@@ -156,14 +169,16 @@ class _HutangCustomerScreenState extends ConsumerState<HutangCustomerScreen> {
                         KotakCari(
                           hint: 'Cari customer, no member, no telp, no nota...',
                           lebar: 360,
+                          autofocus: widget.dalamDialog,
                           onCari: (q) {
                             _q = q;
                             _muat();
                           },
                         ),
                         const Spacer(),
-                        Text('${_nota.length} nota belum lunas',
-                            style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                        if (!_belumCari)
+                          Text('${_nota.length} nota belum lunas',
+                              style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
                       ],
                     ),
                   ),
@@ -184,7 +199,9 @@ class _HutangCustomerScreenState extends ConsumerState<HutangCustomerScreen> {
                                   Kolom('Aksi', flex: 1, align: TextAlign.center),
                                 ],
                                 rows: _nota,
-                                kosong: 'Tidak ada hutang customer',
+                                kosong: _belumCari
+                                    ? 'Cari dulu customer atau no nota yang mau dibayar (minimal $minHurufCari huruf)'
+                                    : 'Tidak ada hutang customer',
                                 warnaBaris: (n) => n['lewat_tempo'] == true ? const Color(0xFFFEF2F2) : null,
                                 onTapRow: (n, _) => _bayar(n),
                                 sel: (n, _) {
@@ -209,21 +226,22 @@ class _HutangCustomerScreenState extends ConsumerState<HutangCustomerScreen> {
                                 },
                               ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    decoration: const BoxDecoration(
-                      color: AppColors.accentLight,
-                      border: Border(top: BorderSide(color: AppColors.border)),
+                  if (!_belumCari)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      decoration: const BoxDecoration(
+                        color: AppColors.accentLight,
+                        border: Border(top: BorderSide(color: AppColors.border)),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          const Text('Jumlah Hutang Customer: ', style: TextStyle(color: AppColors.textSecondary)),
+                          Text(rupiah(_jumlah),
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _merah)),
+                        ],
+                      ),
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        const Text('Jumlah Hutang Customer: ', style: TextStyle(color: AppColors.textSecondary)),
-                        Text(rupiah(_jumlah),
-                            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _merah)),
-                      ],
-                    ),
-                  ),
                 ],
               ),
             ),

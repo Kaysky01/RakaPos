@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../providers/auth_provider.dart';
+import '../services/api_service.dart';
 import '../util/perangkat.dart';
 import '../theme/app_theme.dart';
 import '../util/export_excel.dart';
@@ -38,6 +39,13 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
   int _perHalaman = 25;
   int _halaman = 0;
 
+  /// Baris yang dicentang untuk dihapus sekaligus (kunci = [_kunci]). Selalu bagian dari hasil yang sedang tampil:
+  /// barang yang tersaring pencarian ikut lepas, supaya tidak ada yang terhapus tanpa terlihat.
+  final Map<String, KatalogRow> _dipilih = {};
+
+  /// Sedang menghapus: (selesai, jumlah).
+  (int, int)? _menghapus;
+
   @override
   void initState() {
     super.initState();
@@ -55,6 +63,9 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
       if (!mounted) return;
       setState(() {
         _rows = (data['rows'] as List? ?? const []).map((e) => KatalogRow.fromJson(e as Map<String, dynamic>)).toList();
+        final ada = _perKunci(_rows);
+        _dipilih.removeWhere((k, _) => !ada.containsKey(k));
+        _dipilih.updateAll((k, _) => ada[k]!);
         _halaman = _halaman.clamp(0, Paginasi.jumlahHalaman(_rows.length, _perHalaman) - 1);
         _ringkasan = Ringkasan.fromJson(data['ringkasan'] as Map<String, dynamic>?);
         _kolomToko = [
@@ -78,10 +89,19 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
     if (mounted) _muat();
   }
 
+  /// Tombol Import Excel mati sejak ditekan sampai importnya selesai / dibatalkan.
+  bool _mengimport = false;
+
   Future<void> _import() async {
-    if (await importKatalog(context, ref.read(apiServiceProvider)) && mounted) {
-      tampilkanInfo(context, 'Import selesai, stok sudah masuk');
-      _muat();
+    if (_mengimport) return;
+    setState(() => _mengimport = true);
+    try {
+      if (await importKatalog(context, ref.read(apiServiceProvider)) && mounted) {
+        tampilkanInfo(context, 'Import selesai, stok sudah masuk');
+        _muat();
+      }
+    } finally {
+      if (mounted) setState(() => _mengimport = false);
     }
   }
 
@@ -175,6 +195,86 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
     }
   }
 
+  /// Id yang dihapus kalau baris ini dicentang; null = tidak bisa dihapus dari sini. Baris kelompok mewakili beberapa
+  /// merk; hapus dilakukan per merk dari halaman Buka.
+  String? _kunci(KatalogRow r) => switch (_tampilan) {
+        _Tampilan.ringkas => r.produkId,
+        _Tampilan.perjelas => r.isKelompok ? null : r.produkMerkId,
+      };
+
+  Map<String, KatalogRow> _perKunci(List<KatalogRow> rows) => {
+        for (final r in rows)
+          if (_kunci(r) case final k?) k: r,
+      };
+
+  List<KatalogRow> get _barisHalaman => Paginasi.potong(_rows, _perHalaman, _halaman);
+
+  void _centang(KatalogRow r) {
+    final k = _kunci(r);
+    if (k == null || _menghapus != null) return;
+    setState(() => _dipilih.remove(k) == null ? _dipilih[k] = r : null);
+  }
+
+  /// Centang di judul kolom: semua baris di halaman ini saja.
+  void _centangHalaman() {
+    if (_menghapus != null) return;
+    final halaman = _perKunci(_barisHalaman);
+    setState(() =>
+        halaman.keys.every(_dipilih.containsKey) ? halaman.keys.forEach(_dipilih.remove) : _dipilih.addAll(halaman));
+  }
+
+  Kolom get _kolomCentang {
+    final kunci = _perKunci(_barisHalaman).keys;
+    final n = kunci.where(_dipilih.containsKey).length;
+    return Kolom('',
+        lebar: 48,
+        judul: CentangSel(
+          nilai: n == 0 ? false : (n == kunci.length ? true : null),
+          onTap: kunci.isEmpty || _menghapus != null ? null : _centangHalaman,
+        ));
+  }
+
+  Future<void> _hapusDipilih() async {
+    if (_menghapus != null || _dipilih.isEmpty) return;
+    final perjelas = _tampilan == _Tampilan.perjelas;
+    final hapus = Map.of(_dipilih);
+    String teks(KatalogRow r) =>
+        '${[r.nama, if (r.mobil.isNotEmpty) r.mobil, if (perjelas) r.merk].join(' · ')} (stok ${angka(r.totalStok)})';
+    const maks = 8;
+    final ok = await konfirmasiHapus(context,
+        judul: 'Hapus ${hapus.length} ${perjelas ? 'merk' : 'produk'} yang dicentang?',
+        pesan: '${hapus.values.take(maks).map((r) => '• ${teks(r)}').join('\n')}'
+            '${hapus.length > maks ? '\n…dan ${hapus.length - maks} lainnya' : ''}\n\n'
+            '${perjelas ? 'Semua stoknya' : 'Semua merk dan stoknya'} ikut terhapus. '
+            'Bisa dikembalikan dari Recycle Bin.');
+    if (!ok || !mounted) return;
+    final api = ref.read(apiServiceProvider);
+    var selesai = 0;
+    final gagal = <String>[];
+    setState(() => _menghapus = (0, hapus.length));
+    for (final MapEntry(key: id, value: r) in hapus.entries) {
+      try {
+        await api.delete(perjelas ? '/produk-merk/$id' : '/produk/$id');
+        selesai++;
+        _dipilih.remove(id);
+      } on ApiException catch (e) {
+        gagal.add('${r.nama}: ${e.message}');
+        if (e.status == null) break; // koneksi putus: sisanya pasti gagal juga
+      }
+      if (!mounted) return;
+      setState(() => _menghapus = (selesai + gagal.length, hapus.length));
+    }
+    if (!mounted) return;
+    setState(() => _menghapus = null);
+    final sisa = hapus.length - selesai;
+    if (sisa == 0) {
+      tampilkanInfo(context, '$selesai barang dihapus');
+    } else {
+      tampilkanError(context, '$selesai barang dihapus, $sisa belum terhapus. ${gagal.first}');
+    }
+    await _muat();
+  }
+
   String? get _tokoIni => ref.read(authProvider).user?.storeId;
 
   /// Pengaturan Umum "Hilangkan semua total nilai barang di katalog produk".
@@ -193,6 +293,7 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
       : _kolomBiasa;
 
   List<Kolom> get _kolomBiasa => [
+        _kolomCentang,
         const Kolom('Nama', flex: 4),
         const Kolom('Mobil', flex: 4),
         if (_tampilan == _Tampilan.perjelas) const Kolom('Merk', flex: 2),
@@ -234,6 +335,13 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
       ];
 
   List<Widget> _selBiasa(KatalogRow r, int _) => [
+        // Baris yang tidak bisa dihapus dari sini (kelompok) tanpa kotak centang.
+        _kunci(r) == null
+            ? const SizedBox()
+            : CentangSel(
+                nilai: _dipilih.containsKey(_kunci(r)),
+                onTap: _menghapus != null ? null : () => _centang(r),
+              ),
         Sel(r.nama, tebal: true),
         Sel(r.mobil.isEmpty ? '-' : r.mobil),
         if (_tampilan == _Tampilan.perjelas) _selMerk(r),
@@ -277,7 +385,7 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
               ),
               const SizedBox(width: 4),
               OutlinedButton.icon(
-                onPressed: _import,
+                onPressed: _mengimport ? null : _import,
                 icon: const Icon(Icons.file_upload_outlined, size: 18),
                 label: const Text('Import Excel'),
               ),
@@ -316,8 +424,10 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
                           ],
                           selected: {_tampilan},
                           onSelectionChanged: (s) {
+                            if (_menghapus != null) return;
                             setState(() {
                               _tampilan = s.first;
+                              _dipilih.clear();
                               _halaman = 0;
                             });
                             _muat();
@@ -330,7 +440,11 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
                           label: const Text('Stok per toko'),
                           selected: _perToko,
                           onSelected: (v) {
-                            setState(() => _perToko = v);
+                            if (_menghapus != null) return;
+                            setState(() {
+                              _perToko = v;
+                              _dipilih.clear();
+                            });
                             _muat();
                           },
                         ),
@@ -365,12 +479,20 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
                             ? const Memuat()
                             : AppTable<KatalogRow>(
                                 kolom: _kolom,
-                                rows: Paginasi.potong(_rows, _perHalaman, _halaman),
+                                rows: _barisHalaman,
                                 sel: _sel,
                                 onTapRow: (r, _) => _aksi(r, 'buka'),
+                                warnaBaris: (r) => _dipilih.containsKey(_kunci(r)) ? AppColors.accentLight : null,
                                 kosong: _q.isEmpty ? 'Belum ada produk.' : 'Tidak ada produk yang cocok',
                               ),
                   ),
+                  if (_dipilih.isNotEmpty || _menghapus != null)
+                    _BarPilihan(
+                      jumlah: _dipilih.length,
+                      menghapus: _menghapus,
+                      onLepas: () => setState(_dipilih.clear),
+                      onHapus: _hapusDipilih,
+                    ),
                   _Footer(
                     ringkasan: _ringkasan,
                     tampilNilai: _nilai,
@@ -388,6 +510,42 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
                 ],
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Bar di bawah tabel saat ada barang dicentang: jumlah, batal pilih, hapus sekaligus.
+class _BarPilihan extends StatelessWidget {
+  final int jumlah;
+  final (int, int)? menghapus;
+  final VoidCallback onLepas, onHapus;
+
+  const _BarPilihan({required this.jumlah, required this.menghapus, required this.onLepas, required this.onHapus});
+
+  @override
+  Widget build(BuildContext context) {
+    final m = menghapus;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        border: Border(top: BorderSide(color: AppColors.border)),
+      ),
+      child: Row(
+        children: [
+          Text(m == null ? '$jumlah barang dicentang' : 'Menghapus ${m.$1} dari ${m.$2}...',
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+          const SizedBox(width: 8),
+          if (m == null) TextButton(onPressed: onLepas, child: const Text('Batal pilih')),
+          const Spacer(),
+          FilledButton.icon(
+            onPressed: m != null ? null : onHapus,
+            icon: const Icon(Icons.delete_outline, size: 18),
+            label: Text('Hapus ($jumlah)'),
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFDC2626)),
           ),
         ],
       ),

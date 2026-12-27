@@ -76,8 +76,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
       final daftar = await _daftarAplikasi();
       state = AuthState(isLoggedIn: true, user: user, isCheckingLogin: false, daftarToko: daftar);
     } catch (_) {
-      // Token tidak berlaku / akses dicabut: kembali ke login.
-      await _apiService.logout();
+      // Token tidak berlaku / akses dicabut: kembali ke login (walau penyimpanan token di komputer ini error).
+      try {
+        await _apiService.logout();
+      } catch (_) {}
       state = AuthState(isCheckingLogin: false);
     }
   }

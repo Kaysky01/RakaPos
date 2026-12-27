@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../katalog/ui.dart' show minHurufCari;
 import '../laporan/ui.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
@@ -58,11 +59,7 @@ class _DialogReturCustomerState extends State<_DialogReturCustomer> {
   bool _loading = false;
   bool _simpan = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _cari();
-  }
+  bool get _sudahCari => _q.text.trim().length >= minHurufCari;
 
   @override
   void dispose() {
@@ -75,11 +72,20 @@ class _DialogReturCustomerState extends State<_DialogReturCustomer> {
   }
 
   Future<void> _cari() async {
+    final q = _q.text.trim();
+    if (!_sudahCari) {
+      // Belum dicari: transaksi tidak ditampilkan, hanya barang yang sudah diceklis.
+      setState(() {
+        _hasil = _dipilih.values.toList();
+        _loading = false;
+      });
+      return;
+    }
     setState(() => _loading = true);
     try {
-      final d =
-          (await widget.api.get('/retur-customer', query: {'q': _q.text.trim()}) as List).cast<Map<String, dynamic>>();
-      if (!mounted) return;
+      final d = (await widget.api.get('/retur-customer', query: {'q': q}) as List).cast<Map<String, dynamic>>();
+      // Pencarian sudah diganti / dikosongkan selama menunggu jawaban.
+      if (!mounted || q != _q.text.trim()) return;
       setState(() {
         // Barang yang sudah diceklis tetap dipakai objeknya supaya jumlah retur yang diketik tidak hilang.
         _hasil = [for (final x in d) _dipilih[x['penjualan_item_id']] ?? _Item(x)];
@@ -185,7 +191,7 @@ class _DialogReturCustomerState extends State<_DialogReturCustomer> {
                 child: AppTable<_Item>(
                   shrinkWrap: true,
                   kolom: const [
-                    Kolom('Ceklis', flex: 1, align: TextAlign.center),
+                    Kolom('Ceklis', lebar: 76, align: TextAlign.center),
                     Kolom('Barang', flex: 3),
                     Kolom('Mobil', flex: 3),
                     Kolom('Merk', flex: 2),
@@ -193,11 +199,13 @@ class _DialogReturCustomerState extends State<_DialogReturCustomer> {
                     Kolom('Kode Barcode', flex: 2),
                     Kolom('Customer', flex: 2),
                     Kolom('Waktu transaksi', flex: 2),
-                    Kolom('Jumlah', flex: 1, align: TextAlign.center),
+                    Kolom('Jumlah', lebar: 76, align: TextAlign.center),
                     Kolom('Jumlah Retur', flex: 2, align: TextAlign.center),
                   ],
                   rows: _hasil,
-                  kosong: 'Tidak ada barang terjual yang cocok',
+                  kosong: _sudahCari
+                      ? (_loading ? 'Mencari...' : 'Tidak ada barang terjual yang cocok')
+                      : 'Cari dulu barang yang mau diretur (minimal $minHurufCari huruf)',
                   warnaBaris: (b) => b.cek ? const Color(0xFFF0F6FF) : null,
                   sel: (b, _) => [
                     Checkbox(

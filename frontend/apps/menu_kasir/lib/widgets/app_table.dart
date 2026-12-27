@@ -7,7 +7,46 @@ class Kolom {
   final int flex;
   final TextAlign align;
 
-  const Kolom(this.label, {this.flex = 1, this.align = TextAlign.left});
+  /// Diisi = lebar tetap tanpa jarak tepi (mis. kolom kotak centang), flex diabaikan.
+  final double? lebar;
+
+  /// Pengganti tulisan judul (mis. kotak centang "pilih semua").
+  final Widget? judul;
+
+  const Kolom(this.label, {this.flex = 1, this.align = TextAlign.left, this.lebar, this.judul});
+
+  Widget _bungkus(Widget isi, double tegak) => lebar != null
+      ? SizedBox(width: lebar, child: Center(child: isi))
+      : Expanded(
+          flex: flex, child: Padding(padding: EdgeInsets.symmetric(horizontal: 10, vertical: tegak), child: isi));
+}
+
+/// Kotak centang di sel tabel. Seluruh sel bisa diklik supaya klik yang meleset tidak membuka baris.
+class CentangSel extends StatelessWidget {
+  /// null = sebagian terpilih (hanya untuk judul kolom).
+  final bool? nilai;
+  final VoidCallback? onTap;
+
+  const CentangSel({super.key, required this.nilai, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap ?? () {},
+        child: SizedBox(
+          width: double.infinity,
+          height: 40,
+          child: Center(
+            child: Checkbox(
+              value: nilai,
+              tristate: true,
+              visualDensity: VisualDensity.compact,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              onChanged: onTap == null ? null : (_) => onTap!(),
+            ),
+          ),
+        ),
+      );
 }
 
 /// Tabel baris-per-baris dengan header gelap, baris belang, hover, dan klik
@@ -39,17 +78,18 @@ class AppTable<T> extends StatelessWidget {
       child: Row(
         children: [
           for (final k in kolom)
-            Expanded(
-              flex: k.flex,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
-                child: Text(
-                  k.label.toUpperCase(),
-                  textAlign: k.align,
-                  style: const TextStyle(
-                      fontSize: 11.5, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: AppColors.textSecondary),
-                ),
-              ),
+            k._bungkus(
+              k.judul ??
+                  Text(
+                    k.label.toUpperCase(),
+                    textAlign: k.align,
+                    style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.6,
+                        color: AppColors.textSecondary),
+                  ),
+              13,
             ),
         ],
       ),
@@ -173,19 +213,16 @@ class _BarisState extends State<_Baris> {
           child: Row(
             children: [
               for (var i = 0; i < widget.kolom.length; i++)
-                Expanded(
-                  flex: widget.kolom[i].flex,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                    child: Align(
-                      alignment: switch (widget.kolom[i].align) {
-                        TextAlign.right => Alignment.centerRight,
-                        TextAlign.center => Alignment.center,
-                        _ => Alignment.centerLeft,
-                      },
-                      child: widget.isi[i],
-                    ),
+                widget.kolom[i]._bungkus(
+                  Align(
+                    alignment: switch (widget.kolom[i].align) {
+                      TextAlign.right => Alignment.centerRight,
+                      TextAlign.center => Alignment.center,
+                      _ => Alignment.centerLeft,
+                    },
+                    child: widget.isi[i],
                   ),
+                  10,
                 ),
             ],
           ),

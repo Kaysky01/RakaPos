@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -56,6 +58,7 @@ func TestImportKatalogKolomBaru(t *testing.T) {
 			`DELETE pm FROM produk_mobil pm JOIN produk p ON p.id = pm.produk_id WHERE p.store_id = ?`,
 			`DELETE FROM produk WHERE store_id = ?`, `DELETE FROM nama_produk WHERE store_id = ?`,
 			`DELETE FROM mobil WHERE store_id = ?`, `DELETE FROM merk WHERE store_id = ?`,
+			`DELETE FROM kode_harga WHERE store_id = ?`,
 			`DELETE FROM nama_pasaran WHERE store_id = ?`, `DELETE FROM users WHERE store_id = ?`,
 			`DELETE FROM stores WHERE id = ?`,
 		} {
@@ -76,7 +79,7 @@ func TestImportKatalogKolomBaru(t *testing.T) {
 
 	type m = map[string]any
 	impor := func(baris m) (int, map[string]any) {
-		return call("POST", "/api/v1/katalog/import", token, m{"rows": []m{baris}})
+		return call("POST", "/api/v1/katalog/import", token, m{"rows": []m{baris}, "sudah_ada": "tambah"})
 	}
 	dasar := func() m {
 		return m{"nama_produk": "Lampu Depan", "mobil": "PTH 2,5 P.UP RH, Sigra 10-15", "merk": "DNY", "baris_excel": 5}
@@ -162,6 +165,121 @@ func TestImportKatalogKolomBaru(t *testing.T) {
 				t.Errorf("%s%s: ketemu=%v, mau %v", path, q, got, ada)
 			}
 		}
+	}
+
+	// Import banyak baris lalu Lokasi Barang mengisi rak tiap stok (PUT /stok/:id), seperti di toko.
+	var rows []m
+	for i := range 45 {
+		rows = append(rows, m{"nama_produk": "Lampu Uji", "mobil": fmt.Sprintf("Mobil Uji %d", i), "merk": "DNY", "jumlah": 1 + i%3, "harga_modal": 300000})
+	}
+	mulai := time.Now()
+	code, out = call("POST", "/api/v1/katalog/import", token, m{"rows": rows})
+	if code != 200 {
+		t.Fatalf("import 45 baris: %d %v", code, out)
+	}
+	t.Logf("import 45 baris: %v", time.Since(mulai))
+	for _, l := range out["data"].(map[string]any)["label"].([]any) {
+		id := l.(map[string]any)["stok_id"].(string)
+		if code, out := call("PUT", "/api/v1/stok/"+id, token, m{"rak": "D8.7"}); code != 200 {
+			t.Fatalf("isi rak: %d %v", code, out)
+		}
+	}
+	cek("rak terisi", `SELECT COUNT(*) FROM stok_masuk WHERE store_id = ? AND rak = 'D8.7'`, 45)
+
+	// File yang sama diimport lagi: tidak boleh menambah stok tanpa pilihan pengguna.
+	stok := `SELECT COUNT(*) FROM stok_masuk WHERE store_id = ?`
+	awal := angka(stok)
+	kirim := func(mode string, rows []m) (int, m) {
+		code, out := call("POST", "/api/v1/katalog/import", token, m{"rows": rows, "sudah_ada": mode})
+		d, _ := out["data"].(m)
+		return code, d
+	}
+	if code, _ := kirim("", rows); code != 409 {
+		t.Errorf("aplikasi lama, file sama: %d", code)
+	}
+	if code, d := kirim("tanya", rows); code != 200 || len(d["sudah_ada"].([]any)) != 45 {
+		t.Errorf("tanya: %d %v", code, d)
+	}
+	cek("stok setelah ditanya", stok, awal)
+	lebih := append(append([]m{}, rows...), m{"nama_produk": "Lampu Uji", "mobil": "Mobil Uji Baru", "merk": "DNY", "jumlah": 2, "harga_modal": 1000},
+		m{"nama_produk": "Lampu Uji", "mobil": "Mobil Uji 0", "merk": "DNY", "jumlah": 1, "harga_modal": 1000})
+	if code, d := kirim("lewati", lebih); code != 200 || d["dilewati"] != 45.0 || len(d["label"].([]any)) != 2 {
+		t.Errorf("lewati: %d %v", code, d)
+	} else if l := d["label"].([]any)[0].(m); l["mobil"] != "MOBIL UJI BARU" || l["baris"] != 45.0 {
+		t.Errorf("label: %v", l)
+	}
+	cek("hanya yang belum masuk", stok, awal+2)
+	if code, _ := kirim("tambah", rows[:3]); code != 200 {
+		t.Errorf("tambah: %d", code)
+	}
+	cek("barang datang lagi", stok, awal+5)
+
+	// Satu baris gagal di tengah: tidak ada yang tersimpan, termasuk nama baru.
+	panjang := strings.Repeat("x", 400)
+	if code, d := kirim("tanya", []m{{"nama_produk": "Batal Uji", "merk": "DNY", "jumlah": 1}, {"nama_produk": panjang, "merk": "DNY", "jumlah": 1}}); code == 200 {
+		t.Errorf("baris rusak diterima: %v", d)
+	}
+	cek("stok batal", stok, awal+5)
+	cek("nama batal", `SELECT COUNT(*) FROM nama_produk WHERE store_id = ? AND nama = 'Batal Uji'`, 0)
+
+	// Tombol tertekan berkali-kali / kiriman ulang bersamaan: hanya satu yang menambah stok.
+	hasil := make(chan string, 4)
+	for range 4 {
+		go func() {
+			code, out := call("POST", "/api/v1/katalog/import", token, m{"sudah_ada": "tanya",
+				"rows": []m{{"nama_produk": "Balapan", "mobil": "Mobil Balap", "merk": "DNY", "jumlah": 7}}})
+			d, _ := out["data"].(m)
+			_, ditanya := d["sudah_ada"]
+			hasil <- fmt.Sprint(code, ditanya)
+		}()
+	}
+	n := map[string]int{}
+	for range 4 {
+		n[<-hasil]++
+	}
+	if n["200 false"] != 1 || n["200 true"] != 3 {
+		t.Errorf("bersamaan: %v", n)
+	}
+	cek("stok bersamaan", `SELECT COUNT(*) FROM stok_masuk WHERE jumlah = 7 AND store_id = ?`, 1)
+
+	// Kode mobil 2 karakter habis di tengah file: panjangnya ditambah sendiri dan semua baris masuk sekali.
+	const huruf = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	var isi []string
+	var args []any
+	for i := range len(huruf) * len(huruf) {
+		k := string(huruf[i/len(huruf)]) + string(huruf[i%len(huruf)])
+		isi, args = append(isi, "(UUID(), ?, ?, ?, ?, ?)"), append(args, toko, "Penuh "+k, "Penuh "+k, "PENUH "+k, k)
+	}
+	exec(`DELETE pm FROM produk_mobil pm JOIN produk p ON p.id = pm.produk_id WHERE p.store_id = ?`, toko)
+	exec(`DELETE x FROM produk_merk_harga_mobil x JOIN mobil mo ON mo.id = x.mobil_id WHERE mo.store_id = ?`, toko)
+	exec(`DELETE FROM mobil WHERE store_id = ?`, toko)
+	exec(`INSERT INTO mobil (id, store_id, nama, nama_layar, nama_barcode, kode_barcode) VALUES `+strings.Join(isi, ", "), args...)
+	if code, out := call("GET", "/api/v1/master/mobil/kode-saran?nama=Baru", token, nil); code != 200 || out["data"].(m)["kode"] != "" {
+		t.Errorf("saran saat kode habis: %d %v", code, out)
+	}
+	awal = angka(stok)
+	code, d := kirim("tanya", []m{
+		{"nama_produk": "Kode Habis", "mobil": "Penuh AA", "merk": "DNY", "jumlah": 1, "harga_modal": 50000, "harga_pasaran": 75000},
+		{"nama_produk": "Kode Habis", "mobil": "Mobil Setelah Habis", "merk": "DNY", "jumlah": 1, "harga_modal": 50000}})
+	if code != 200 || len(d["label"].([]any)) != 2 {
+		t.Fatalf("import saat kode habis: %d %v", code, d)
+	}
+	for _, l := range d["label"].([]any) {
+		if bc := l.(m)["barcode"].(string); len(bc) != 12 {
+			t.Errorf("barcode %q, mau 12 karakter", bc)
+		}
+	}
+	cek("stok kode habis", stok, awal+2)
+	cek("panjang kode mobil", `SELECT panjang_kode_mobil FROM stores WHERE id = ?`, 3)
+	cek("kode mobil baru", `SELECT CHAR_LENGTH(kode_barcode) FROM mobil WHERE store_id = ? AND nama = 'Mobil Setelah Habis'`, 3)
+
+	// Layar penjualan menerima harga pasaran & modal per barcode dalam bentuk kode.
+	exec(`INSERT INTO kode_harga (store_id, jenis, huruf, angka) VALUES (?, 'pasaran', 'G', '7'), (?, 'pasaran', 'E', '5'), (?, 'pasaran', 'M', '000'),
+		(?, 'modal', 'E', '5'), (?, 'modal', 'J', '0'), (?, 'modal', 'L', '000')`, toko, toko, toko, toko, toko, toko)
+	exec(`UPDATE stores SET kode_acak_modal = 0 WHERE id = ?`, toko)
+	_, out = call("GET", "/api/v1/penjualan/cari?q="+url.QueryEscape("Kode Habis Penuh AA"), token, nil)
+	if x := out["data"].([]any)[0].(m); x["harga_pasaran_kode"] != "GEM" || x["modal_kode"] != "ELJ" || x["batch"].([]any)[0].(m)["modal_kode"] != "ELJ" {
+		t.Errorf("kode harga di penjualan: %v", x)
 	}
 
 	// Mobil yang tidak ada di kolom Mobil & ideal di bawah minimal ditolak, dengan nomor baris Excel.

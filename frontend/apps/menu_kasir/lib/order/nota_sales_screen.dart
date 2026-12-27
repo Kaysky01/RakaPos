@@ -11,6 +11,7 @@ import '../util/export_excel.dart';
 import '../util/format.dart';
 import '../widgets/app_table.dart';
 import '../widgets/dialogs.dart';
+import '../widgets/tombol_cetak_label.dart';
 import '../widgets/widgets.dart';
 
 const _merah = Color(0xFFDC2626);
@@ -365,8 +366,9 @@ class _DialogDetail extends StatelessWidget {
                   if (bolehCetak)
                     Align(
                       alignment: Alignment.centerRight,
-                      child: OutlinedButton.icon(
-                        onPressed: () => cetakLabel([
+                      child: TombolCetakLabel(
+                        outlined: true,
+                        label: () => [
                           for (final it in items)
                             LabelBarcode(
                               nama: '${it['nama']}',
@@ -376,11 +378,7 @@ class _DialogDetail extends StatelessWidget {
                               rak: '${it['rak']}',
                               jumlah: (it['jumlah'] as num).toInt(),
                             ),
-                        ]).catchError((Object e) {
-                          if (context.mounted) tampilkanError(context, 'Gagal cetak: $e');
-                        }),
-                        icon: const Icon(Icons.print_outlined),
-                        label: const Text('Cetak ulang barcode'),
+                        ],
                       ),
                     ),
                 ],

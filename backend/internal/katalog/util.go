@@ -76,7 +76,7 @@ func mobilTeks(list []mobilRow) string {
 	return strings.Join(parts, ", ")
 }
 
-func loadMobil(ctx context.Context, db *sql.DB, storeID string) (map[string][]mobilRow, error) {
+func loadMobil(ctx context.Context, db rowsQuerier, storeID string) (map[string][]mobilRow, error) {
 	rows, err := db.QueryContext(ctx, `
 		SELECT pm.produk_id, mo.id, mo.nama, mo.nama_layar, mo.nama_barcode, pm.tahun_dari, pm.tahun_sampai, pm.tipe
 		FROM produk_mobil pm
@@ -106,7 +106,7 @@ func loadMobil(ctx context.Context, db *sql.DB, storeID string) (map[string][]mo
 }
 
 // MobilLabelMap: teks mobil per produk untuk stiker barcode, mis. "SGR 10 G, AVZ".
-func MobilLabelMap(ctx context.Context, db *sql.DB, storeID string) (map[string]string, error) {
+func MobilLabelMap(ctx context.Context, db rowsQuerier, storeID string) (map[string]string, error) {
 	all, err := loadMobil(ctx, db, storeID)
 	if err != nil {
 		return nil, err

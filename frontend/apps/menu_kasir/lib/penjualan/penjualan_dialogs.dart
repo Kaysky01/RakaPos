@@ -154,7 +154,7 @@ class _CariItemDialogState extends State<_CariItemDialog> {
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: SizedBox(
-        width: 860,
+        width: 960,
         height: 560,
         child: Padding(
           padding: const EdgeInsets.all(20),
@@ -317,9 +317,17 @@ class _CariItemDialogState extends State<_CariItemDialog> {
                 Expanded(
                   flex: 2,
                   child: Text(
-                    rupiah(it.hargaPasaran),
+                    it.teksPasaran(it.hargaPasaran),
                     textAlign: TextAlign.right,
-                    style: const TextStyle(fontSize: 13, fontFeatures: [FontFeature.tabularFigures()]),
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ),
+                Expanded(
+                  flex: 2,
+                  child: Text(
+                    (it.rak ?? '').isEmpty ? '-' : it.rak!,
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                   ),
                 ),
               ],
@@ -365,6 +373,7 @@ class _HeaderCari extends StatelessWidget {
             child: Text('Modal', style: s, textAlign: TextAlign.right),
           ),
           const Expanded(flex: 2, child: Text('Pasaran', style: s, textAlign: TextAlign.right)),
+          const Expanded(flex: 2, child: Text('No Rak', style: s, textAlign: TextAlign.right)),
         ],
       ),
     );
@@ -666,9 +675,9 @@ Future<void> detailItemDialog(BuildContext context, ItemJual it, {required bool 
             const Divider(height: 20),
             baris('Modal terbaru', ModalTertutup(tutup: blurModal, child: modal)),
             baris('Harga pasaran',
-                teks('${rupiah(it.hargaPasaran)}  ·  ${tanggal(it.hargaPasaranTanggal)}', tebal: true)),
-            for (final h in it.hargaTambahan) baris('Harga ${h.$1}', teks(rupiah(h.$2), tebal: true)),
-            for (final h in it.hargaMobil) baris('Harga ${h.$1}', teks(rupiah(h.$2), tebal: true)),
+                teks('${it.teksPasaran(it.hargaPasaran)}  ·  ${tanggal(it.hargaPasaranTanggal)}', tebal: true)),
+            for (final h in it.hargaTambahan) baris('Harga ${h.$1}', teks(it.teksPasaran(h.$2), tebal: true)),
+            for (final h in it.hargaMobil) baris('Harga ${h.$1}', teks(it.teksPasaran(h.$2), tebal: true)),
             if ((it.note ?? '').trim().isNotEmpty) ...[
               const Divider(height: 20),
               baris('Catatan', teks(it.note!.trim())),
@@ -734,7 +743,7 @@ class _PilihKategoriCustomerState extends State<PilihKategoriCustomer> {
 
 /// Popup pilih barcode untuk barang yang punya beberapa barcode (beda kode sales & acak di belakang).
 /// Mengembalikan barcode yang dipilih, null = batal.
-/// Tiap barcode: kode, modal, tanggal masuk, sisa (modal ikut tertutup kalau disembunyikan).
+/// Tiap barcode: kode, kode modal, tanggal masuk, sisa (modal ikut tertutup kalau disembunyikan).
 Future<String?> pilihBarcodeDialog(BuildContext context, ItemJual it, {required bool blurModal}) => showDialog<String>(
       context: context,
       builder: (c) => SimpleDialog(
@@ -765,7 +774,7 @@ Future<String?> pilihBarcodeDialog(BuildContext context, ItemJual it, {required 
                     child: ModalTertutup(
                       tutup: blurModal,
                       child: Text(
-                        it.modalBarcode[b.$1]?.$1 == null ? '-' : rupiah(it.modalBarcode[b.$1]!.$1!),
+                        it.modalBarcode[b.$1]?.$1 ?? '-',
                         textAlign: TextAlign.right,
                         style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                       ),
@@ -790,8 +799,28 @@ Future<String?> pilihBarcodeDialog(BuildContext context, ItemJual it, {required 
       ),
     );
 
+/// Barcode + jumlah untuk barang yang akan masuk keranjang; null = batal.
+/// Beberapa barcode (beda kode sales / acak): pilih barcode dulu, lalu jumlahnya. Satu macam barcode: jumlahnya
+/// ditanya kalau [tanyaJumlah] (barang dari Cari Item); hasil scan langsung masuk 1.
+Future<(ItemJual, int)?> pilihJumlahBarang(BuildContext context, ItemJual item,
+    {required bool blurModal, bool tanyaJumlah = false}) async {
+  if (item.barcodeDipilih.isEmpty && item.batch.length > 1) {
+    final bc = await pilihBarcodeDialog(context, item, blurModal: blurModal);
+    if (bc == null || !context.mounted) return null;
+    item = item.denganBarcode([bc]);
+    tanyaJumlah = true;
+  } else if (item.barcodeDipilih.isNotEmpty) {
+    item = item.denganBarcode(item.barcodeDipilih);
+  }
+  if (!tanyaJumlah || item.stok <= 0) return (item, 1);
+  final barcode = item.barcodeDipilih.isEmpty && item.batch.isNotEmpty ? item.batch.first.$1 : item.barcode;
+  final n = await jumlahBarcodeDialog(context, item, barcode, item.stok);
+  return n == null ? null : (item, n);
+}
+
 /// Popup jumlah Pcs untuk barcode yang baru dipilih (1 sampai sisa barcode itu). null = batal.
 Future<int?> jumlahBarcodeDialog(BuildContext context, ItemJual it, String barcode, int sisa) {
+  // Tidak di-dispose saat popup ditutup: isian masih dipakai selama animasi tutupnya.
   final ctrl = TextEditingController(text: '1');
   ctrl.selection = const TextSelection(baseOffset: 0, extentOffset: 1);
   String? salah;
@@ -839,5 +868,5 @@ Future<int?> jumlahBarcodeDialog(BuildContext context, ItemJual it, String barco
         );
       },
     ),
-  ).whenComplete(ctrl.dispose);
+  );
 }

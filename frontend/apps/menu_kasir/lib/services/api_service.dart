@@ -86,9 +86,24 @@ class ApiService {
   static Future<void> simpanTokoTerakhir(String? id) =>
       id == null ? _storageStatic.delete(key: _tokoKey) : _storageStatic.write(key: _tokoKey, value: id);
 
+  /// Dipanggil sebelum jendela aplikasi tampil, jadi tidak boleh melempar error atau menunggu selamanya:
+  /// kalau berkas setelan di komputer ini rusak (mis. listrik mati saat menulis), aplikasi dulu berjalan tanpa
+  /// jendela ("diklik tidak terbuka"). Sekarang tetap terbuka memakai alamat server bawaan.
   static Future<void> muatServer() async {
-    server = await _storageStatic.read(key: _serverKey) ?? serverBawaan;
-    cadangan = await _storageStatic.read(key: _cadanganKey);
+    server = await _bacaAman(_serverKey) ?? serverBawaan;
+    cadangan = await _bacaAman(_cadanganKey);
+  }
+
+  static Future<String?> _bacaAman(String key) async {
+    // Berkas rusak dihapus oleh plugin saat pembacaan pertama gagal, jadi percobaan kedua biasanya berhasil.
+    for (var i = 0; i < 2; i++) {
+      try {
+        return await _storageStatic.read(key: key).timeout(const Duration(seconds: 5));
+      } catch (e) {
+        debugPrint('Gagal membaca setelan $key: $e');
+      }
+    }
+    return null;
   }
 
   static Future<void> simpanServer(String alamat) async {
@@ -202,7 +217,9 @@ class ApiService {
   Future<dynamic> get(String path, {Map<String, dynamic>? query}) =>
       _send((o) => _dio.get(path, queryParameters: _clean(query), options: o));
 
-  Future<dynamic> post(String path, [Object? body]) => _send((o) => _dio.post(path, data: body, options: o));
+  /// [batasWaktu]: lama menunggu jawaban server untuk request berat (mis. import ratusan baris); default 20 detik.
+  Future<dynamic> post(String path, [Object? body, Duration? batasWaktu]) => _send(
+      (o) => _dio.post(path, data: body, options: batasWaktu == null ? o : o.copyWith(receiveTimeout: batasWaktu)));
 
   Future<dynamic> put(String path, [Object? body]) => _send((o) => _dio.put(path, data: body, options: o));
 

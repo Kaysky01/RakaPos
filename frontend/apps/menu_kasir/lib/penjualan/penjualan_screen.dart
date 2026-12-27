@@ -382,22 +382,11 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
   }
 
   /// Barang dengan beberapa barcode (beda kode sales / acak): barcode dipilih lewat popup.
-  /// Hasil scan barcode batch langsung memakai barcode itu.
-  Future<void> _tambahKeKeranjang(ItemJual item) async {
-    var jumlah = 1;
-    if (item.barcodeDipilih.isNotEmpty) {
-      item = item.denganBarcode(item.barcodeDipilih);
-    } else if (item.batch.length > 1) {
-      final bc = await pilihBarcodeDialog(context, item, blurModal: _blurModal);
-      if (bc == null || !mounted) return;
-      // Lalu popup jumlah Pcs untuk barcode itu.
-      final sisa = item.batch.firstWhere((b) => b.$1 == bc).$2;
-      final n = await jumlahBarcodeDialog(context, item, bc, sisa);
-      if (n == null || !mounted) return;
-      item = item.denganBarcode([bc]);
-      jumlah = n;
-    }
-    final pesan = _notifier.tambahItem(item, jumlah: jumlah);
+  /// Hasil scan barcode batch langsung memakai barcode itu; barang dari Cari Item selalu ditanya jumlahnya.
+  Future<void> _tambahKeKeranjang(ItemJual item, {bool tanyaJumlah = false}) async {
+    final pilih = await pilihJumlahBarang(context, item, blurModal: _blurModal, tanyaJumlah: tanyaJumlah);
+    if (pilih == null || !mounted) return;
+    final pesan = _notifier.tambahItem(pilih.$1, jumlah: pilih.$2);
     if (pesan != null) tampilkanError(context, pesan);
   }
 
@@ -423,7 +412,7 @@ class _PenjualanScreenState extends ConsumerState<PenjualanScreen> {
     final items = await cariItemDialog(context, _api, query: query, blurModal: _blurModal);
     if (!mounted) return;
     for (final item in items) {
-      await _tambahKeKeranjang(item);
+      await _tambahKeKeranjang(item, tanyaJumlah: true);
       if (!mounted) return;
     }
     _fokusScan();
@@ -1582,10 +1571,10 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
         ],
       );
 
-  /// Popup modal: angka modal asli (tetap tertutup kalau modal disembunyikan).
+  /// Popup modal: kode modal, sama dengan di kotaknya (tetap tertutup kalau modal disembunyikan).
   Widget _popupModal(ItemJual it) => ModalTertutup(
         tutup: widget.blurModal,
-        // Beberapa barcode dipilih: per barcode "kode  modal · tanggal"; satu barcode: harga modal · tanggal.
+        // Beberapa barcode dipilih: per barcode "barcode  kode modal · tanggal"; satu barcode: kode modal · tanggal.
         child: it.modalPerBarcode.isNotEmpty
             // Tabel supaya kolom kode, modal, tanggal sejajar.
             ? Table(
@@ -1598,7 +1587,7 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
                         padding: const EdgeInsets.fromLTRB(0, 2, 12, 2),
                         child: Text(bc, style: TextStyle(fontFamily: _mono, fontSize: 13.5, color: _teksAbu)),
                       ),
-                      Text(modal == null ? '-' : rupiah(modal),
+                      Text(modal ?? '-',
                           textAlign: TextAlign.right,
                           style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _teksTua)),
                       Text('  ·  ${tanggal(tgl)}', style: TextStyle(fontSize: 14, color: _teksAbu)),
@@ -1610,7 +1599,7 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(it.modalAngka == null ? '-' : rupiah(it.modalAngka!),
+                    Text(it.modalKode ?? '-',
                         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _teksTua)),
                     Text('  ·  ${tanggal(it.modalTanggal)}', style: TextStyle(fontSize: 14, color: _teksAbu)),
                   ],
@@ -1657,19 +1646,19 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
         ],
       );
 
-  /// Popup harga pasaran: kiri harga pasaran per mobil, kanan harga pasaran lainnya.
+  /// Popup harga pasaran (berbentuk kode): kiri harga pasaran per mobil, kanan harga pasaran lainnya.
   Widget _popupPasaran(ItemJual it) {
     Widget kolom(List<(String, int)> isi) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
-          children: [for (final h in isi) _barisInfo(h.$1, rupiah(h.$2), tebal: true, rapat: true)],
+          children: [for (final h in isi) _barisInfo(h.$1, it.teksPasaran(h.$2), tebal: true, rapat: true)],
         );
     // Kolom yang kosong (tidak ada harga per mobil / harga lainnya) tidak ditampilkan sama sekali.
     final bagian = [
       if (it.hargaMobil.isNotEmpty) kolom(it.hargaMobil),
       if (it.hargaTambahan.isNotEmpty) kolom(it.hargaTambahan),
     ];
-    final umum = _barisInfo('Umum', rupiah(it.hargaPasaran), tebal: true, rapat: true);
+    final umum = _barisInfo('Umum', it.teksPasaran(it.hargaPasaran), tebal: true, rapat: true);
     if (bagian.isEmpty) return umum;
     // Ada harga per mobil: harga pasaran umum pindah ke popup (di bawah, rata tengah); angkanya tidak tampil di kotak.
     // IntrinsicWidth: garis pemisah selebar isi popup saja.
@@ -1884,7 +1873,7 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
                     maintainSize: true,
                     maintainAnimation: true,
                     maintainState: true,
-                    child: Text(angka(it.hargaPasaran),
+                    child: Text(it.teksPasaran(it.hargaPasaran),
                         style:
                             TextStyle(fontFamily: _mono, fontSize: 16, fontWeight: FontWeight.w700, color: _teksTua)),
                   ),
@@ -2634,7 +2623,13 @@ Future<bool> _bolehPindahToko(BuildContext context, WidgetRef ref) async {
   return ya ?? false;
 }
 
-/// Kotak (bukan isian) yang bisa dituju panah: bergaris saat terpilih dan memunculkan popup info di bawahnya.
+/// Untuk tes: kotak dengan popup.
+@visibleForTesting
+Widget kotakPopupUji({required FocusNode focusNode, required Widget popup, required Widget child}) =>
+    _KotakFokus(focusNode: focusNode, onKeyEvent: (_, __) => KeyEventResult.ignored, popup: popup, child: child);
+
+/// Kotak (bukan isian) yang bisa dituju panah: bergaris saat terpilih. Popup info muncul di atasnya saat terpilih
+/// atau saat kursor mouse diarahkan ke kotak.
 class _KotakFokus extends StatefulWidget {
   final FocusNode focusNode;
   final FocusOnKeyEventCallback onKeyEvent;
@@ -2660,6 +2655,12 @@ class _KotakFokus extends StatefulWidget {
 class _KotakFokusState extends State<_KotakFokus> {
   final _popup = OverlayPortalController();
   final _link = LayerLink();
+  bool _kursor = false;
+
+  void _arahkan(bool v) {
+    _kursor = v;
+    _fokusBerubah();
+  }
 
   @override
   void initState() {
@@ -2669,7 +2670,7 @@ class _KotakFokusState extends State<_KotakFokus> {
 
   void _fokusBerubah() {
     if (!mounted) return;
-    widget.focusNode.hasFocus && widget.popup != null ? _popup.show() : _popup.hide();
+    (widget.focusNode.hasFocus || _kursor) && widget.popup != null ? _popup.show() : _popup.hide();
     setState(() {});
   }
 
@@ -2696,42 +2697,51 @@ class _KotakFokusState extends State<_KotakFokus> {
     final fokus = widget.focusNode.hasFocus;
     final isi = CompositedTransformTarget(
       link: _link,
-      child: OverlayPortal(
-        controller: _popup,
-        overlayChildBuilder: (_) => CompositedTransformFollower(
-          link: _link,
-          // Popup di atas kotak, rata tengah terhadap kotaknya.
-          targetAnchor: Alignment.topCenter,
-          followerAnchor: Alignment.bottomCenter,
-          offset: const Offset(0, -6),
-          showWhenUnlinked: false,
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            child: Material(
-              elevation: 8,
-              color: _p.kartu,
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
+      child: MouseRegion(
+        opaque: false,
+        onEnter: (_) => _arahkan(true),
+        onExit: (_) => _arahkan(false),
+        child: OverlayPortal(
+          controller: _popup,
+          overlayChildBuilder: (_) => CompositedTransformFollower(
+            link: _link,
+            // Popup di atas kotak, rata tengah terhadap kotaknya.
+            targetAnchor: Alignment.topCenter,
+            followerAnchor: Alignment.bottomCenter,
+            offset: const Offset(0, -6),
+            showWhenUnlinked: false,
+            // Popup karena kursor (kotak tidak terpilih) tidak menghalangi klik ke baris di atasnya.
+            child: IgnorePointer(
+              ignoring: !widget.focusNode.hasFocus,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: Material(
+                  elevation: 8,
+                  color: _p.kartu,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: _tealTeks.withValues(alpha: 0.4)),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: _tealTeks.withValues(alpha: 0.4)),
+                    ),
+                    child: widget.popup ?? const SizedBox(),
+                  ),
                 ),
-                child: widget.popup ?? const SizedBox(),
               ),
             ),
           ),
+          child: widget.bungkusFocus
+              ? Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: fokus ? _tealTeks : Colors.transparent, width: 1.5),
+                  ),
+                  child: widget.child,
+                )
+              : widget.child,
         ),
-        child: widget.bungkusFocus
-            ? Container(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: fokus ? _tealTeks : Colors.transparent, width: 1.5),
-                ),
-                child: widget.child,
-              )
-            : widget.child,
       ),
     );
     if (!widget.bungkusFocus) return isi;

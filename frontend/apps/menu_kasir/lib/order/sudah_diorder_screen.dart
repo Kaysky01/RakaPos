@@ -11,6 +11,7 @@ import '../util/format.dart';
 import '../util/perangkat.dart';
 import '../widgets/app_table.dart';
 import '../widgets/dialogs.dart';
+import '../widgets/tombol_cetak_label.dart';
 import '../widgets/widgets.dart';
 
 enum _Tampil { sales, barang }
@@ -622,13 +623,7 @@ class _DialogLokasi extends StatelessWidget {
         ),
       ),
       actions: [
-        TextButton.icon(
-          onPressed: () => cetakLabel(label).catchError((Object e) {
-            if (context.mounted) tampilkanError(context, 'Gagal cetak: $e');
-          }),
-          icon: const Icon(Icons.print_outlined),
-          label: const Text('Cetak ulang barcode'),
-        ),
+        TombolCetakLabel(label: () => label),
         FilledButton(autofocus: true, onPressed: () => Navigator.pop(context), child: const Text('Selesai')),
       ],
     );

@@ -10,6 +10,7 @@ import '../util/cetak.dart';
 import '../util/format.dart';
 import '../widgets/app_table.dart';
 import '../widgets/dialogs.dart';
+import '../widgets/tombol_cetak_label.dart';
 import 'template_import.dart';
 import 'ui.dart';
 
@@ -234,6 +235,16 @@ List<String> namaTerbacaImport(List<int> bytes) => [for (final b in _baca(bytes)
 @visibleForTesting
 List<Map<String, dynamic>> barisTerbacaImport(List<int> bytes) => [for (final b in _baca(bytes)) b.json];
 
+/// Untuk tes: popup import berisi satu barang.
+@visibleForTesting
+Widget dialogImportUji(ApiService api) => _DialogImport(api: api, namaFile: 'uji.xlsx', baris: [
+      _Baris(
+        namaProduk: 'Handle', mobil: 'PS', tahunMobil: '', tipeMobil: '', kataKunci: '', merk: 'GAP', sales: '', //
+        rak: 'D3.2', kodeBarcode: '', sku: '', note: '', hargaModal: 35000, jumlah: 1, hargaPasaran: 0,
+        stokIdeal: null, stokIdealMinimal: null, hargaLain: const [], hargaMobil: const [], barisExcel: 5,
+      ),
+    ]);
+
 /// Pilih file Excel → "Input barang & Cetak Barcode" → konfirmasi → masuk katalog/stok & cetak → "Lokasi Barang" → Selesai.
 /// Mengembalikan true kalau ada data yang masuk.
 Future<bool> importKatalog(BuildContext context, ApiService api) async {
@@ -282,6 +293,9 @@ class _DialogImport extends StatefulWidget {
 
 class _DialogImportState extends State<_DialogImport> {
   bool _loading = false;
+
+  /// Sudah dikonfirmasi, data sedang diproses server.
+  bool _mengirim = false;
   String? _error;
 
   @override
@@ -292,24 +306,49 @@ class _DialogImportState extends State<_DialogImport> {
     super.dispose();
   }
 
+  /// Tombol mati sejak ditekan (termasuk selama popup konfirmasi) sampai import selesai, supaya tidak terkirim dua kali.
   Future<void> _input() async {
-    final baris = widget.baris;
-    final berStok = baris.where((b) => b.jumlah > 0).length;
-    if (!await konfirmasi(context,
-        judul: 'Apakah Sudah Benar?',
-        ya: 'Ya, input stok & Print Barcode',
-        pesan: '${baris.length} baris masuk ke katalog${berStok > 0 ? ', $berStok di antaranya dengan stok' : ''}. '
-            'Nama yang belum ada di Daftar Nama dibuat otomatis.')) {
-      return;
-    }
+    if (_loading) return;
     setState(() {
       _loading = true;
       _error = null;
     });
+    final baris = widget.baris;
+    final berStok = baris.where((b) => b.jumlah > 0).length;
+    if (!await konfirmasi(context,
+        judul: 'Apakah yakin ingin import?',
+        ya: 'Ya, input stok & Print Barcode',
+        pesan: '${baris.length} baris masuk ke katalog${berStok > 0 ? ', $berStok di antaranya dengan stok' : ''}. '
+            'Nama yang belum ada di Daftar Nama dibuat otomatis.')) {
+      if (mounted) setState(() => _loading = false);
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _mengirim = true);
     try {
-      final hasil = await widget.api.post('/katalog/import', {
-        'rows': [for (final b in baris) b.json],
-      }) as Map<String, dynamic>;
+      Future<Map<String, dynamic>> kirim(String sudahAda) async => await widget.api.post(
+          '/katalog/import',
+          {
+            'rows': [for (final b in baris) b.json],
+            'sudah_ada': sudahAda,
+          },
+          const Duration(minutes: 5)) as Map<String, dynamic>;
+      // "tanya": kalau ada barang yang stoknya sudah pernah masuk, server belum menyimpan apa pun dan mengirim daftarnya.
+      var hasil = await kirim('tanya');
+      final dobel = (hasil['sudah_ada'] as List?)?.cast<Map<String, dynamic>>() ?? const [];
+      if (dobel.isNotEmpty) {
+        if (!mounted) return;
+        final pilih = await showDialog<String>(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => DialogSudahMasuk(dobel: dobel, berStok: berStok));
+        if (pilih == null) {
+          if (mounted) setState(() => _loading = _mengirim = false);
+          return;
+        }
+        hasil = await kirim(pilih);
+      }
+      final dilewati = (hasil['dilewati'] as num?)?.toInt() ?? 0;
       final label = (hasil['label'] as List).cast<Map<String, dynamic>>();
       final masuk = [
         for (final l in label)
@@ -327,8 +366,12 @@ class _DialogImportState extends State<_DialogImport> {
       ];
       if (!mounted) return;
       if (masuk.isEmpty) {
-        // Hanya data katalog (tanpa stok): tidak ada label untuk dicetak.
-        tampilkanInfo(context, '${hasil['masuk']} baris masuk katalog (tanpa stok)');
+        // Hanya data katalog (tanpa stok baru): tidak ada label untuk dicetak.
+        tampilkanInfo(
+            context,
+            dilewati > 0
+                ? 'Selesai. Tidak ada stok yang ditambah, $dilewati barang sudah masuk sebelumnya'
+                : '${hasil['masuk']} baris masuk katalog (tanpa stok)');
         Navigator.pop(context, true);
         return;
       }
@@ -351,11 +394,11 @@ class _DialogImportState extends State<_DialogImport> {
         builder: (_) => _DialogLokasi(api: widget.api, masuk: masuk, gagalCetak: gagal),
       );
       if (mounted) Navigator.pop(context, true);
-    } on ApiException catch (e) {
+    } catch (e) {
       if (mounted) {
         setState(() {
-          _loading = false;
-          _error = e.message;
+          _loading = _mengirim = false;
+          _error = e is ApiException ? e.message : '$e';
         });
       }
     }
@@ -487,7 +530,7 @@ class _DialogImportState extends State<_DialogImport> {
                             height: 16,
                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                         : const Icon(Icons.print_outlined, size: 18),
-                    label: const Text('Input stok & Print Barcode'),
+                    label: Text(_mengirim ? 'Sedang import, mohon tunggu...' : 'Input stok & Print Barcode'),
                   ),
                   const SizedBox(width: 12),
                   OutlinedButton(
@@ -498,6 +541,67 @@ class _DialogImportState extends State<_DialogImport> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Barang di file yang stoknya sudah pernah masuk (mis. file yang sama diimport ulang).
+/// Hasil: 'lewati' (masukkan yang belum saja), 'tambah' (barang memang datang lagi), null = batal.
+class DialogSudahMasuk extends StatelessWidget {
+  final List<Map<String, dynamic>> dobel;
+  final int berStok;
+
+  const DialogSudahMasuk({super.key, required this.dobel, required this.berStok});
+
+  @override
+  Widget build(BuildContext context) {
+    final sisa = berStok - dobel.length;
+    return AlertDialog(
+      title: Text('${dobel.length} barang sudah pernah masuk'),
+      content: SizedBox(
+        width: 820,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Barang di bawah ini sudah masuk stok dengan jumlah yang sama dalam 30 hari terakhir. Kalau ini file '
+                'yang sama, pilih "Lewati" supaya stok tidak dobel. '
+                '${sisa > 0 ? '$sisa barang lainnya tetap dimasukkan.' : 'Tidak ada barang lain yang perlu ditambah.'}'),
+            const SizedBox(height: 12),
+            Flexible(
+              child: AppTable<Map<String, dynamic>>(
+                shrinkWrap: dobel.length <= _barisRingkas,
+                kolom: const [
+                  Kolom('Baris', flex: 1, align: TextAlign.center),
+                  Kolom('Nama', flex: 3),
+                  Kolom('Mobil', flex: 3),
+                  Kolom('Merk', flex: 2),
+                  Kolom('Jumlah', flex: 2, align: TextAlign.center),
+                  Kolom('Terakhir masuk', flex: 3),
+                ],
+                rows: dobel,
+                sel: (d, _) => [
+                  Sel('${d['baris']}'),
+                  Sel('${d['nama']}', tebal: true),
+                  Sel('${d['mobil']}'.isEmpty ? '-' : '${d['mobil']}'),
+                  Sel('${d['merk']}'),
+                  Sel('${d['jumlah']}'),
+                  Sel('${d['kapan']}'),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Batal')),
+        OutlinedButton(
+            onPressed: () => Navigator.pop(context, 'tambah'), child: const Text('Barang datang lagi, tambah semua')),
+        FilledButton(
+            autofocus: true,
+            onPressed: () => Navigator.pop(context, 'lewati'),
+            child: const Text('Lewati yang sudah masuk')),
+      ],
     );
   }
 }
@@ -526,6 +630,16 @@ class _DialogLokasiState extends State<_DialogLokasi> {
   bool _edit = false;
   bool _loading = false;
 
+  /// Rak yang sudah tersimpan di server per baris: hanya dikirim lagi kalau diubah lagi setelahnya.
+  final _tersimpan = <_Masuk, String>{};
+
+  bool _berubah(_Masuk m) => m.rak.text.trim().toUpperCase() != (_tersimpan[m] ?? m.label.rak);
+
+  /// Baris yang gagal disimpan + pesan kesalahan terakhir (ditampilkan di dalam dialog,
+  /// bukan snackbar yang tertutup dialog).
+  final _gagal = <_Masuk>{};
+  String? _pesanGagal;
+
   @override
   void dispose() {
     for (final m in widget.masuk) {
@@ -536,20 +650,27 @@ class _DialogLokasiState extends State<_DialogLokasi> {
 
   Future<void> _selesai() async {
     if (!await konfirmasi(context, judul: 'Apakah Sudah Selesai?', ya: 'Ya, Selesai')) return;
-    final ubah = widget.masuk.where((m) => m.rak.text.trim().toUpperCase() != m.label.rak).toList();
+    final ubah = widget.masuk.where(_berubah).toList();
     if (ubah.isNotEmpty) {
-      setState(() => _loading = true);
-      try {
-        for (final m in ubah) {
-          await widget.api.put('/stok/${m.stokId}', {'rak': m.rak.text.trim().toUpperCase()});
+      setState(() {
+        _loading = true;
+        _gagal.clear();
+        _pesanGagal = null;
+      });
+      // Simpan per baris: satu baris gagal tidak menghentikan baris lain.
+      for (final m in ubah) {
+        final rak = m.rak.text.trim().toUpperCase();
+        try {
+          await widget.api.put('/stok/${m.stokId}', {'rak': rak});
+          _tersimpan[m] = rak;
+        } catch (e) {
+          _gagal.add(m);
+          _pesanGagal = e is ApiException ? e.message : e.toString();
         }
-      } catch (e) {
-        if (mounted) {
-          setState(() => _loading = false);
-          tampilkanError(context, e);
-        }
-        return;
       }
+      if (!mounted) return;
+      setState(() => _loading = false);
+      if (_gagal.isNotEmpty) return;
     }
     if (mounted) Navigator.pop(context);
   }
@@ -582,6 +703,18 @@ class _DialogLokasiState extends State<_DialogLokasi> {
                 child: Text('Stok sudah masuk, tapi barcode gagal dicetak: ${widget.gagalCetak}',
                     style: const TextStyle(color: Color(0xFFB91C1C))),
               ),
+            if (_gagal.isNotEmpty)
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(10),
+                color: const Color(0xFFFEE2E2),
+                child: Text(
+                    'Stok sudah masuk, tapi No Rak ${_gagal.length} barang (ditandai merah) gagal disimpan: '
+                    '${_pesanGagal ?? ''}'
+                    '${ApiService.offline.value ? '\nAplikasi sedang MODE OFFLINE: No Rak hanya bisa diubah saat online.' : ''}'
+                    '\nTekan Selesai untuk mencoba lagi, atau Tutup lalu ubah No Rak lewat menu Stok.',
+                    style: const TextStyle(color: Color(0xFFB91C1C))),
+              ),
             Flexible(
               child: AppTable<_Masuk>(
                 shrinkWrap: widget.masuk.length <= _barisRingkas,
@@ -595,7 +728,7 @@ class _DialogLokasiState extends State<_DialogLokasi> {
                 ],
                 rows: widget.masuk,
                 sel: (m, _) => [
-                  Sel(m.label.nama, tebal: true),
+                  Sel(m.label.nama, tebal: true, warna: _gagal.contains(m) ? const Color(0xFFDC2626) : null),
                   Sel(m.label.mobil.isEmpty ? '-' : m.label.mobil),
                   Sel(m.label.merk),
                   Sel('${m.label.jumlah}'),
@@ -619,17 +752,21 @@ class _DialogLokasiState extends State<_DialogLokasi> {
         ),
       ),
       actions: [
-        TextButton.icon(
-          onPressed: () => cetakLabel([
+        TombolCetakLabel(
+          label: () => [
             for (final m in widget.masuk)
               if (m.label.jumlah > 0) m.label
-          ]).catchError((Object e) {
-            if (context.mounted) tampilkanError(context, 'Gagal cetak: $e');
-          }),
-          icon: const Icon(Icons.print_outlined),
-          label: const Text('Cetak ulang barcode'),
+          ],
         ),
-        FilledButton(onPressed: _loading ? null : _selesai, child: const Text('Selesai')),
+        if (_gagal.isNotEmpty)
+          OutlinedButton(onPressed: _loading ? null : () => Navigator.pop(context), child: const Text('Tutup')),
+        FilledButton(
+          onPressed: _loading ? null : _selesai,
+          child: _loading
+              ? const SizedBox(
+                  width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              : const Text('Selesai'),
+        ),
       ],
     );
   }

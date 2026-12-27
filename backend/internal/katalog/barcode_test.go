@@ -84,6 +84,14 @@ func TestBarcodeNota(t *testing.T) {
 	if got := BarcodeNota("MANUAL123", a); got != "MANUAL123" {
 		t.Errorf("barcode manual harus utuh, dapat %q", got)
 	}
+	// Kode mobil bertambah jadi 3: stok baru 12 karakter, stok lama 11 tetap tanpa kode sales & acak.
+	b := a
+	b.Mobil = 3
+	for barcode, mau := range map[string]string{"KRAAN2G5TBX7": "KRAAN2G5", "KRAANG5TBX7": "KRAANG5", "MANUAL123": "MANUAL123"} {
+		if got := BarcodeNota(barcode, b); got != mau {
+			t.Errorf("BarcodeNota(%s) = %q, mau %q", barcode, got, mau)
+		}
+	}
 	if got := a.Pratinjau("KR", "AN", "G5", "58"); got != "KR0ANG558**" {
 		t.Errorf("Pratinjau = %q", got)
 	}

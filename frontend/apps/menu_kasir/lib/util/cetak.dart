@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:pdf/pdf.dart';
@@ -104,7 +105,9 @@ class LabelBarcode {
 /// [kertasDriver]: ukuran kertas diambil dari setelan driver printer, bukan dari PDF. Wajib untuk printer label:
 /// plugin cetak Windows mengirim halaman yang lebih lebar dari tingginya sebagai landscape, sehingga driver
 /// label (Zebra, dll.) memutar isi stiker 90°.
-Future<void> _cetak(Uint8List bytes,
+/// Hasil: nama printer yang menerima pekerjaan, [lewatDialogCetak] kalau dicetak lewat dialog Windows, atau null
+/// kalau dialog cetak dibatalkan.
+Future<String?> _cetak(Uint8List bytes,
     {required String nama,
     required PdfPageFormat format,
     required Future<String?> printer,
@@ -116,15 +119,26 @@ Future<void> _cetak(Uint8List bytes,
     for (final p in daftar) {
       final cocok = namaPrinter != null ? p.name == namaPrinter : p.isDefault;
       if (cocok && p.isAvailable) {
-        final ok = await Printing.directPrintPdf(
-            printer: p, name: nama, format: format, usePrinterSettings: kertasDriver, onLayout: (_) async => bytes);
-        if (ok) return;
+        // Driver yang macet (printer mati / kabel lepas / antrean error) bisa membuat panggilan ini tidak pernah
+        // selesai: tanpa batas waktu tombol cetak tampak tidak bereaksi sama sekali.
+        final ok = await Future.value(Printing.directPrintPdf(
+                printer: p, name: nama, format: format, usePrinterSettings: kertasDriver, onLayout: (_) async => bytes))
+            .timeout(const Duration(seconds: 45),
+                onTimeout: () => throw Exception('Printer "${p.name}" tidak merespons. Cek printer menyala, kabel USB '
+                    'tersambung, lalu kosongkan antrean printer di Windows (Settings > Printers > Open queue > '
+                    'Cancel all).'));
+        if (ok) return p.name;
         throw Exception('Printer "${p.name}" menolak pekerjaan cetak');
       }
     }
   }
-  await Printing.layoutPdf(name: nama, format: format, usePrinterSettings: kertasDriver, onLayout: (_) async => bytes);
+  final ok = await Printing.layoutPdf(
+      name: nama, format: format, usePrinterSettings: kertasDriver, onLayout: (_) async => bytes);
+  return ok ? lewatDialogCetak : null;
 }
+
+/// Penanda hasil [_cetak]: dicetak lewat dialog cetak Windows (printer dipilih pengguna).
+const lewatDialogCetak = '';
 
 /// Setelan nota (struk) untuk printer nota komputer ini.
 class SetelanNota {
@@ -618,6 +632,12 @@ Future<Uint8List> pdfLabel(List<LabelBarcode> labels, KalibrasiLabel k, {bool te
   final lebarKotak = miring ? k.tinggi : k.lebar;
   final tinggiKotak = miring ? k.lebar : k.tinggi;
   final lebarIsi = (lebarKotak - 2 * k.tepi).clamp(5, 200) * mm;
+  // Ruang isi sebenarnya (pt) setelah tepi + geser, dipakai untuk mengukur apakah tulisan muat.
+  final lebarTeks = lebarKotak * mm - padding.left - padding.right;
+  final tinggiIsi = tinggiKotak * mm - padding.top - padding.bottom;
+  final ukurDok = PdfDocument();
+  final hurufBiasa = PdfFont.helvetica(ukurDok);
+  final hurufTebal = PdfFont.helveticaBold(ukurDok);
 
   // Nama produk & mobil boleh 2 baris (rata tengah) kalau kepanjangan; bagian lain tetap 1 baris.
   pw.Widget teks(String s, double ukuran, {bool tebal = false, double spasi = 0, int baris = 1}) => pw.Text(s,
@@ -626,8 +646,27 @@ Future<Uint8List> pdfLabel(List<LabelBarcode> labels, KalibrasiLabel k, {bool te
       overflow: pw.TextOverflow.clip,
       style: pw.TextStyle(fontSize: ukuran, fontWeight: tebal ? pw.FontWeight.bold : null, letterSpacing: spasi));
 
+  final ukuranCache = Map<LabelBarcode, Map<String, double>>.identity();
+  Map<String, double> ukuran(LabelBarcode l) => ukuranCache[l] ??= ukuranMuat(
+        [
+          for (final e in k.susunan)
+            switch (e) {
+              'nama' => BagianStiker.teks('nama', l.nama, hurufTebal, k.ukuranNama, baris: 2),
+              'kode' => BagianStiker.teks('kode', barcodeTerbaca(l.barcode), hurufTebal, k.ukuranKode, spasi: 0.5),
+              'mobil' when l.mobil.isNotEmpty =>
+                BagianStiker.teks('mobil', l.mobil, hurufBiasa, k.ukuranMobil, baris: 2),
+              'barcode' =>
+                BagianStiker.barcode(k.tinggiBarcode > 0 ? k.tinggiBarcode * mm : math.max(5 * mm, tinggiIsi * 0.3)),
+              _ => null,
+            },
+        ].whereType<BagianStiker>().toList(),
+        lebar: lebarTeks,
+        tinggi: tinggiIsi,
+      );
+
   pw.Widget isi(LabelBarcode l) {
     final otomatis = k.tinggiBarcode <= 0;
+    final pas = ukuran(l);
     final garis = pw.BarcodeWidget(
       barcode: pw.Barcode.code128(),
       data: l.barcode,
@@ -638,10 +677,10 @@ Future<Uint8List> pdfLabel(List<LabelBarcode> labels, KalibrasiLabel k, {bool te
     final bagian = <pw.Widget>[];
     for (final e in k.susunan) {
       final w = switch (e) {
-        'nama' => teks(l.nama, k.ukuranNama, tebal: true, baris: 2),
-        'kode' => teks(barcodeTerbaca(l.barcode), k.ukuranKode, tebal: true, spasi: 0.5),
+        'nama' => teks(l.nama, pas['nama']!, tebal: true, baris: 2),
+        'kode' => teks(barcodeTerbaca(l.barcode), pas['kode']!, tebal: true, spasi: 0.5 * pas['kode']! / k.ukuranKode),
         'barcode' => otomatis ? pw.Expanded(child: pw.Center(child: garis)) : garis,
-        'mobil' => l.mobil.isEmpty ? null : teks(l.mobil, k.ukuranMobil, baris: 2),
+        'mobil' => l.mobil.isEmpty ? null : teks(l.mobil, pas['mobil']!, baris: 2),
         _ => null,
       };
       if (w == null) continue;
@@ -703,6 +742,101 @@ Future<Uint8List> pdfLabel(List<LabelBarcode> labels, KalibrasiLabel k, {bool te
   return doc.save();
 }
 
+/// Satu bagian isi stiker untuk perhitungan muat: teks (bisa mengecil) atau barcode (tinggi tetap).
+class BagianStiker {
+  final String kunci;
+  final String isi;
+  final PdfFont? huruf;
+  final double ukuran;
+  final int baris;
+  final double spasi;
+
+  /// Tinggi barcode (pt); hanya untuk bagian barcode.
+  final double tinggi;
+
+  const BagianStiker.teks(this.kunci, this.isi, PdfFont this.huruf, this.ukuran, {this.baris = 1, this.spasi = 0})
+      : tinggi = 0;
+
+  const BagianStiker.barcode(this.tinggi)
+      : kunci = 'barcode',
+        isi = '',
+        huruf = null,
+        ukuran = 0,
+        baris = 1,
+        spasi = 0;
+}
+
+/// Ukuran huruf terkecil yang masih dipakai saat tulisan dikecilkan otomatis.
+const ukuranHurufMin = 3.0;
+
+/// Tinggi (pt) teks [s] bila dipecah per kata selebar [lebar] pt, atau null kalau tidak muat [baris] baris
+/// (butuh baris lebih banyak, atau ada satu kata yang lebih lebar dari stiker sehingga terpotong).
+/// Meniru cara paket pdf memecah baris: kata pindah ke baris baru kalau melewati lebar.
+double? tinggiTeks(String s, PdfFont huruf, double ukuran, double lebar, {int baris = 1, double spasi = 0}) {
+  final batas = lebar + 0.00001;
+  try {
+    final jarakKata = huruf.stringMetrics(' ').advanceWidth * ukuran;
+    var x = 0.0;
+    var jumlahBaris = 1;
+    for (final kata in s.split(RegExp(r'\s'))) {
+      if (kata.isEmpty) {
+        x += jarakKata + spasi;
+        continue;
+      }
+      final m = huruf.stringMetrics(kata, letterSpacing: spasi / ukuran) * ukuran;
+      if (m.width > batas) return null;
+      if (x > 0 && x + m.width > batas) {
+        if (++jumlahBaris > baris) return null;
+        x = 0;
+      }
+      x += m.advanceWidth + jarakKata + spasi;
+    }
+    return jumlahBaris * (huruf.ascent - huruf.descent) * ukuran;
+  } catch (_) {
+    // Huruf di luar Latin-1 tidak bisa diukur; anggap muat di ukuran yang diminta.
+    return baris * (huruf.ascent - huruf.descent) * ukuran;
+  }
+}
+
+/// Ukuran huruf tiap bagian teks supaya semua isi stiker muat (tulisan otomatis mengecil kalau tidak cukup).
+/// Langkah 1: tiap teks dikecilkan seperlunya sampai muat selebar stiker (nama & mobil maks. 2 baris).
+/// Langkah 2: kalau total tinggi masih melebihi stiker, semua teks dikecilkan bersama sampai muat, sehingga
+/// bagian bawah (mis. nama mobil) tidak hilang. Ukuran yang muat tidak diubah. Hasil: kunci → ukuran (pt).
+Map<String, double> ukuranMuat(List<BagianStiker> bagian, {required double lebar, required double tinggi}) {
+  const langkah = 0.04;
+  // Ukuran terbesar ≤ ukuran × [faktor] yang muat lebar; null kalau sampai ukuran minimum pun tidak muat.
+  (double, double) pas(BagianStiker b, double faktor) {
+    for (var f = faktor;; f -= langkah) {
+      final u = math.max(b.ukuran * f, math.min(b.ukuran, ukuranHurufMin));
+      final t = tinggiTeks(b.isi, b.huruf!, u, lebar, baris: b.baris, spasi: b.spasi * u / b.ukuran);
+      if (t != null) return (u, t);
+      if (u <= ukuranHurufMin || u <= b.ukuran * langkah) {
+        return (u, b.baris * (b.huruf!.ascent - b.huruf!.descent) * u);
+      }
+    }
+  }
+
+  final jarak = math.max(0, bagian.length - 1) * 1.0; // SizedBox(height: 1) di antara bagian.
+  var hasil = <String, double>{};
+  for (var faktor = 1.0; faktor > 0; faktor -= langkah) {
+    hasil = {};
+    var total = jarak;
+    for (final b in bagian) {
+      if (b.huruf == null) {
+        total += b.tinggi;
+        continue;
+      }
+      final (u, t) = pas(b, faktor);
+      hasil[b.kunci] = u;
+      total += t;
+    }
+    if (total <= tinggi + 0.00001) break;
+    // Semua teks sudah di ukuran minimum: tidak bisa lebih kecil lagi.
+    if (bagian.every((b) => b.huruf == null || (hasil[b.kunci] ?? 0) <= math.min(b.ukuran, ukuranHurufMin))) break;
+  }
+  return hasil;
+}
+
 /// Contoh stiker untuk cetak tes dan pratinjau kalibrasi.
 const labelContoh = LabelBarcode(
   nama: 'Kampas Rem Depan',
@@ -712,11 +846,12 @@ const labelContoh = LabelBarcode(
   jumlah: 1,
 );
 
-/// Cetak stiker barcode memakai setingan aktif komputer ini.
-Future<void> cetakLabel(List<LabelBarcode> labels) async {
-  if (labels.every((l) => l.jumlah <= 0)) return;
+/// Cetak stiker barcode memakai setingan aktif komputer ini. Hasil seperti [_cetak]; null juga kalau tidak ada
+/// stiker yang perlu dicetak.
+Future<String?> cetakLabel(List<LabelBarcode> labels) async {
+  if (labels.every((l) => l.jumlah <= 0)) return null;
   final k = await Perangkat.kalibrasiLabel();
-  await _cetak(await pdfLabel(labels, k),
+  return _cetak(await pdfLabel(labels, k),
       nama: 'Label barcode', format: k.format, printer: Perangkat.printerLabel(), kertasDriver: true);
 }
 

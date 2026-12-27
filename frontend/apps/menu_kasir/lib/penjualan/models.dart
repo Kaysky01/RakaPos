@@ -1,3 +1,5 @@
+import '../util/format.dart';
+
 class ItemJual {
   final String produkMerkId;
   final String nama;
@@ -15,8 +17,6 @@ class ItemJual {
   final String? hargaPasaranTanggal;
   final String? modalKode;
 
-  /// Angka modal di balik kode (untuk popup modal saat kotak modal dipilih).
-  final int? modalAngka;
   final String? modalTanggal;
   final int hargaBengkel;
   final String? rak;
@@ -34,8 +34,11 @@ class ItemJual {
   /// Barcode batch yang dipilih (popup / hasil scan), bisa beberapa barcode identik dalam satu baris; kosong = FIFO.
   final List<String> barcodeDipilih;
 
-  /// Modal (sudah dibulatkan) & tanggal masuk per barcode, untuk popup modal kalau beberapa barcode dipilih.
-  final Map<String, (int?, String?)> modalBarcode;
+  /// Kode modal & tanggal masuk per barcode, untuk popup modal kalau beberapa barcode dipilih.
+  final Map<String, (String?, String?)> modalBarcode;
+
+  /// Harga pasaran (umum, per mobil, lainnya) → kodenya dari Setting Kode.
+  final Map<int, String> kodePasaran;
 
   List<String> get barcodeBatch => [for (final b in batch) b.$1];
 
@@ -51,7 +54,6 @@ class ItemJual {
     required this.hargaPasaran,
     this.hargaPasaranTanggal,
     this.modalKode,
-    this.modalAngka,
     this.modalTanggal,
     this.hargaBengkel = 0,
     this.rak,
@@ -61,6 +63,7 @@ class ItemJual {
     this.batch = const [],
     this.barcodeDipilih = const [],
     this.modalBarcode = const {},
+    this.kodePasaran = const {},
   });
 
   /// Barang yang sama dengan barcode batch tertentu (kosong = FIFO semua batch):
@@ -81,7 +84,6 @@ class ItemJual {
       hargaPasaran: hargaPasaran,
       hargaPasaranTanggal: hargaPasaranTanggal,
       modalKode: modalKode,
-      modalAngka: modalAngka,
       modalTanggal: modalTanggal,
       hargaBengkel: hargaBengkel,
       rak: rak,
@@ -91,6 +93,7 @@ class ItemJual {
       batch: batch,
       barcodeDipilih: pilih,
       modalBarcode: modalBarcode,
+      kodePasaran: kodePasaran,
     );
   }
 
@@ -113,7 +116,6 @@ class ItemJual {
         hargaPasaran: (j['harga_pasaran'] as num?)?.toInt() ?? 0,
         hargaPasaranTanggal: j['harga_pasaran_tanggal'] as String?,
         modalKode: j['modal_kode'] as String?,
-        modalAngka: (j['modal_angka'] as num?)?.toInt(),
         modalTanggal: j['modal_tanggal'] as String?,
         hargaBengkel: (j['harga_bengkel'] as num?)?.toInt() ?? 0,
         rak: j['rak'] as String?,
@@ -134,7 +136,14 @@ class ItemJual {
         modalBarcode: {
           for (final b in (j['batch'] as List? ?? const []).cast<Map<String, dynamic>>())
             if ((b['barcode'] as String? ?? '').isNotEmpty)
-              b['barcode'] as String: ((b['modal_angka'] as num?)?.toInt(), b['tanggal'] as String?),
+              b['barcode'] as String: (b['modal_kode'] as String?, b['tanggal'] as String?),
+        },
+        kodePasaran: {
+          for (final (harga, kode) in [
+            (j['harga_pasaran'], j['harga_pasaran_kode']),
+            for (final h in [...?(j['harga_mobil'] as List?), ...?(j['harga_lain'] as List?)]) (h['harga'], h['kode']),
+          ])
+            if (harga is num && kode is String && kode.isNotEmpty) harga.toInt(): kode,
         },
       );
 
@@ -161,9 +170,12 @@ class ItemJual {
     return hasil;
   }
 
-  /// Popup modal kalau beberapa barcode dipilih dalam satu baris: (teks barcode, modal, tanggal) per barcode.
+  /// Harga pasaran untuk ditampilkan: selalu berbentuk kode. Angka hanya kalau kode pasaran belum diatur di Setting Kode.
+  String teksPasaran(int harga) => harga <= 0 ? '-' : kodePasaran[harga] ?? rupiah(harga);
+
+  /// Popup modal kalau beberapa barcode dipilih dalam satu baris: (teks barcode, kode modal, tanggal) per barcode.
   /// Kosong kalau server belum mengirim modal per barcode (server lama) → popup pakai modal biasa.
-  List<(String, int?, String?)> get modalPerBarcode => [
+  List<(String, String?, String?)> get modalPerBarcode => [
         if (barcodeDipilih.length > 1 && barcodeDipilih.every((b) => modalBarcode[b]?.$1 != null))
           for (final (i, b) in _barcodeTampil.indexed)
             // Popup modal: cukup 4 kode belakang untuk semua barcode.

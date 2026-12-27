@@ -240,6 +240,16 @@ const itemJualSQL = `
 	LEFT JOIN stok_masuk mb ON mb.id = y.modal_batch_id
 	ORDER BY y.nama, y.merk`
 
+type hargaMobilKode struct {
+	katalog.HargaMobil
+	Kode string `json:"kode"`
+}
+
+type hargaLainKode struct {
+	katalog.HargaLain
+	Kode string `json:"kode"`
+}
+
 func (h *Handler) itemJual(ctx context.Context, storeID, tokoID, where string, limit int, args ...any) ([]gin.H, error) {
 	setModal, err := katalog.LoadSettingModal(ctx, h.db, storeID)
 	if err != nil {
@@ -255,6 +265,17 @@ func (h *Handler) itemJual(ctx context.Context, storeID, tokoID, where string, l
 	kode, err := katalog.LoadKodeModal(ctx, h.db, storeID)
 	if err != nil {
 		return nil, err
+	}
+	petaPasaran, err := katalog.LoadKodePasaran(ctx, h.db, storeID)
+	if err != nil {
+		return nil, err
+	}
+	// Harga pasaran tampil sebagai kode di penjualan. "" = harga 0 atau kode pasaran belum diatur.
+	kodePasaran := func(harga int64) string {
+		if harga <= 0 {
+			return ""
+		}
+		return katalog.EncodeKode(harga, petaPasaran)
 	}
 	aturan, err := katalog.LoadAturan(ctx, h.db, storeID)
 	if err != nil {
@@ -286,7 +307,7 @@ func (h *Handler) itemJual(ctx context.Context, storeID, tokoID, where string, l
 		}
 		out = append(out, gin.H{
 			"produk_merk_id": id, "nama": nama, "barcode": bc, "barcode_nota": katalog.BarcodeNota(bc, aturan), "merk": merk,
-			"stok": stok, "harga_pasaran": harga, "harga_pasaran_tanggal": tanggalOrNil(hargaTgl),
+			"stok": stok, "harga_pasaran": harga, "harga_pasaran_kode": kodePasaran(harga), "harga_pasaran_tanggal": tanggalOrNil(hargaTgl),
 			"modal_kode": modalKode, "modal_angka": modalAngka, "modal_tanggal": tanggalOrNil(modalTgl),
 			"harga_bengkel": bengkel, "rak": nullStr(rak), "note": nullStr(note),
 		})
@@ -332,8 +353,9 @@ func (h *Handler) itemJual(ctx context.Context, storeID, tokoID, where string, l
 				return nil, err
 			}
 			// Modal & tanggal per barcode untuk popup modal penjualan (barang dengan beberapa barcode dipilih).
+			// Seed kode = id barang, sama dengan modal_kode: modal yang sama tampil dengan kode yang sama.
 			batch[pm] = append(batch[pm], gin.H{"barcode": bc, "sisa": sisa, "modal_angka": kode.Bulatkan(modal),
-				"tanggal": tanggalOrNil(tgl)})
+				"modal_kode": kode.Encode(modal, pm), "tanggal": tanggalOrNil(tgl)})
 		}
 		brows.Close()
 		if err := brows.Err(); err != nil {
@@ -353,9 +375,9 @@ func (h *Handler) itemJual(ctx context.Context, storeID, tokoID, where string, l
 		return nil, err
 	}
 	for i, id := range ids {
-		hm := hargaMobil[id]
-		if hm == nil {
-			hm = []katalog.HargaMobil{}
+		hm := []hargaMobilKode{}
+		for _, x := range hargaMobil[id] {
+			hm = append(hm, hargaMobilKode{x, kodePasaran(x.Harga)})
 		}
 		out[i]["harga_mobil"] = hm
 	}
@@ -365,9 +387,9 @@ func (h *Handler) itemJual(ctx context.Context, storeID, tokoID, where string, l
 		return nil, err
 	}
 	for i, id := range ids {
-		hl := hargaLain[id]
-		if hl == nil {
-			hl = []katalog.HargaLain{}
+		hl := []hargaLainKode{}
+		for _, x := range hargaLain[id] {
+			hl = append(hl, hargaLainKode{x, kodePasaran(x.Harga)})
 		}
 		out[i]["harga_lain"] = hl
 	}

@@ -268,10 +268,10 @@ func parseMobil(teks string) []mobilImport {
 
 // cariAtauBuatMaster: id nama di Setting Nama (tanpa beda huruf besar/kecil), dibuat kalau belum ada.
 // Memakai isiMaster supaya kode barcode & nama turunan sama persis dengan tambah manual.
-func (h *Handler) cariAtauBuatMaster(ctx context.Context, jenis, nama, storeID string, dibuat map[string]int) (string, error) {
+func (h *Handler) cariAtauBuatMaster(ctx context.Context, tx *sql.Tx, jenis, nama, storeID string, dibuat map[string]int) (string, error) {
 	def := masters[jenis]
 	var id string
-	err := h.db.QueryRowContext(ctx, fmt.Sprintf(`SELECT id FROM %s WHERE store_id = ? AND LOWER(%s) = LOWER(?) LIMIT 1`,
+	err := tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT id FROM %s WHERE store_id = ? AND LOWER(%s) = LOWER(?) LIMIT 1`,
 		def.table, def.cols[0]), storeID, nama).Scan(&id)
 	if err == nil {
 		return id, nil
@@ -279,13 +279,13 @@ func (h *Handler) cariAtauBuatMaster(ctx context.Context, jenis, nama, storeID s
 	if err != sql.ErrNoRows {
 		return "", err
 	}
-	vals, err := h.isiMaster(ctx, def, map[string]*string{def.cols[0]: &nama}, storeID, "")
+	vals, err := h.isiMaster(ctx, tx, def, map[string]*string{def.cols[0]: &nama}, storeID, "")
 	if err != nil {
 		return "", err
 	}
 	id = uuid.NewString()
 	cols := append([]string{"id", "store_id"}, def.cols...)
-	if _, err := h.db.ExecContext(ctx, fmt.Sprintf(`INSERT INTO %s (%s) VALUES (%s)`, def.table, strings.Join(cols, ", "),
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf(`INSERT INTO %s (%s) VALUES (%s)`, def.table, strings.Join(cols, ", "),
 		strings.TrimSuffix(strings.Repeat("?, ", len(cols)), ", ")), append([]any{id, storeID}, vals...)...); err != nil {
 		return "", err
 	}
@@ -362,8 +362,8 @@ func kunciMobil(list []mobilProduk) string {
 
 // cariAtauBuatProduk: produk dengan nama sama yang mobilnya (termasuk tahun & tipe) sama atau sudah mencakup mobil
 // di file (lihat pilihProduk); dibuat kalau belum ada.
-func (h *Handler) cariAtauBuatProduk(ctx context.Context, storeID, namaProdukID string, mobil []mobilProduk) (string, bool, error) {
-	rows, err := h.db.QueryContext(ctx, `
+func cariAtauBuatProduk(ctx context.Context, tx *sql.Tx, storeID, namaProdukID string, mobil []mobilProduk) (string, bool, error) {
+	rows, err := tx.QueryContext(ctx, `
 		SELECT p.id, pm.mobil_id, pm.tahun_dari, pm.tahun_sampai, COALESCE(pm.tipe, '')
 		FROM produk p LEFT JOIN produk_mobil pm ON pm.produk_id = p.id
 		WHERE p.store_id = ? AND p.nama_produk_id = ?`, storeID, namaProdukID)
@@ -401,25 +401,22 @@ func (h *Handler) cariAtauBuatProduk(ctx context.Context, storeID, namaProdukID 
 	}
 
 	id := uuid.NewString()
-	err = h.tx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO produk (id, store_id, nama_produk_id) VALUES (?, ?, ?)`, id, storeID, namaProdukID); err != nil {
-			return err
+	if _, err := tx.ExecContext(ctx, `INSERT INTO produk (id, store_id, nama_produk_id) VALUES (?, ?, ?)`, id, storeID, namaProdukID); err != nil {
+		return "", false, err
+	}
+	for i, m := range mobil {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO produk_mobil (id, produk_id, mobil_id, tahun_dari, tahun_sampai, tipe, urutan) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			uuid.NewString(), id, m.mobilID, m.dari, m.sampai, nilaiAtauNil(m.tipe), i); err != nil {
+			return "", false, err
 		}
-		for i, m := range mobil {
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO produk_mobil (id, produk_id, mobil_id, tahun_dari, tahun_sampai, tipe, urutan) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-				uuid.NewString(), id, m.mobilID, m.dari, m.sampai, nilaiAtauNil(m.tipe), i); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	return id, true, err
+	}
+	return id, true, nil
 }
 
 // simpanTambahanImport menyimpan stok ideal minimal, harga pasaran lainnya, dan harga per mobil dari satu baris.
 // Harga yang tidak disebut di file dibiarkan seperti semula. idMobil: nama mobil (huruf kecil) → id.
-func (h *Handler) simpanTambahanImport(ctx context.Context, katalogID, pmID string, r barisImport,
+func (h *Handler) simpanTambahanImport(ctx context.Context, tx *sql.Tx, katalogID, pmID string, r barisImport,
 	mobil []mobilImport, idMobil map[string]string, dibuat map[string]int) error {
 	if r.StokIdealMinimal == nil && len(r.HargaLain) == 0 && len(r.HargaMobil) == 0 {
 		return nil
@@ -427,66 +424,64 @@ func (h *Handler) simpanTambahanImport(ctx context.Context, katalogID, pmID stri
 	var lain []HargaLain
 	for _, x := range r.HargaLain {
 		nama := strings.Join(strings.Fields(x.Nama), " ")
-		id, err := h.cariAtauBuatMaster(ctx, "pasaran", nama, katalogID, dibuat)
+		id, err := h.cariAtauBuatMaster(ctx, tx, "pasaran", nama, katalogID, dibuat)
 		if err != nil {
 			return err
 		}
 		// Pakai ejaan di Setting Nama ("bengkel" → "Bengkel").
-		if err := h.db.QueryRowContext(ctx, `SELECT nama FROM nama_pasaran WHERE id = ?`, id).Scan(&nama); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT nama FROM nama_pasaran WHERE id = ?`, id).Scan(&nama); err != nil {
 			return err
 		}
 		lain = append(lain, HargaLain{Nama: nama, Harga: x.Harga})
 	}
-	return h.tx(ctx, func(tx *sql.Tx) error {
-		if r.StokIdealMinimal != nil {
-			if _, err := tx.ExecContext(ctx, `UPDATE produk_merk SET stok_ideal_minimal = ? WHERE id = ?`,
-				*r.StokIdealMinimal, pmID); err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx, `
-				UPDATE produk_merk SET stok_ideal_tanggal = CURDATE(), stok_ideal = stok_ideal_minimal
-				WHERE id = ? AND kelompok_id IS NULL AND stok_ideal < stok_ideal_minimal`, pmID); err != nil {
-				return err
-			}
+	if r.StokIdealMinimal != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE produk_merk SET stok_ideal_minimal = ? WHERE id = ?`,
+			*r.StokIdealMinimal, pmID); err != nil {
+			return err
 		}
-		if len(lain) > 0 {
-			ada, err := LoadHargaLain(ctx, tx, "pm.id = ?", pmID)
-			if err != nil {
-				return err
-			}
-			semua := ada[pmID]
-			for _, x := range lain {
-				ketemu := false
-				for i := range semua {
-					if strings.EqualFold(semua[i].Nama, x.Nama) {
-						semua[i].Harga, ketemu = x.Harga, true
-					}
-				}
-				if !ketemu {
-					semua = append(semua, x)
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE produk_merk SET stok_ideal_tanggal = CURDATE(), stok_ideal = stok_ideal_minimal
+			WHERE id = ? AND kelompok_id IS NULL AND stok_ideal < stok_ideal_minimal`, pmID); err != nil {
+			return err
+		}
+	}
+	if len(lain) > 0 {
+		ada, err := LoadHargaLain(ctx, tx, "pm.id = ?", pmID)
+		if err != nil {
+			return err
+		}
+		semua := ada[pmID]
+		for _, x := range lain {
+			ketemu := false
+			for i := range semua {
+				if strings.EqualFold(semua[i].Nama, x.Nama) {
+					semua[i].Harga, ketemu = x.Harga, true
 				}
 			}
-			if err := simpanHargaLain(ctx, tx, pmID, semua); err != nil {
-				return err
+			if !ketemu {
+				semua = append(semua, x)
 			}
 		}
-		for _, x := range r.HargaMobil {
-			if x.Harga == 0 {
-				continue
-			}
-			nama, err := cariMobilBaris(mobil, x.Nama)
-			if err != nil {
-				return err
-			}
-			if _, err := tx.ExecContext(ctx, `
-				INSERT INTO produk_merk_harga_mobil (produk_merk_id, mobil_id, harga, diubah) VALUES (?, ?, ?, NOW())
-				ON DUPLICATE KEY UPDATE diubah = IF(harga <> VALUES(harga), NOW(), diubah), harga = VALUES(harga)`,
-				pmID, idMobil[strings.ToLower(nama)], x.Harga); err != nil {
-				return err
-			}
+		if err := simpanHargaLain(ctx, tx, pmID, semua); err != nil {
+			return err
 		}
-		return nil
-	})
+	}
+	for _, x := range r.HargaMobil {
+		if x.Harga == 0 {
+			continue
+		}
+		nama, err := cariMobilBaris(mobil, x.Nama)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO produk_merk_harga_mobil (produk_merk_id, mobil_id, harga, diubah) VALUES (?, ?, ?, NOW())
+			ON DUPLICATE KEY UPDATE diubah = IF(harga <> VALUES(harga), NOW(), diubah), harga = VALUES(harga)`,
+			pmID, idMobil[strings.ToLower(nama)], x.Harga); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // importKatalog memproses baris berurutan. Kalau satu baris gagal, baris sebelumnya tetap tersimpan dan
@@ -494,6 +489,8 @@ func (h *Handler) simpanTambahanImport(ctx context.Context, katalogID, pmID stri
 func (h *Handler) importKatalog(c *gin.Context) {
 	var b struct {
 		Rows []barisImport `json:"rows"`
+		// SudahAda: tindakan untuk baris stok yang sama dengan stok yang baru masuk (lihat stokDulu).
+		SudahAda string `json:"sudah_ada"`
 	}
 	if !api.Bind(c, &b) {
 		return
@@ -531,84 +528,171 @@ func (h *Handler) importKatalog(c *gin.Context) {
 		}
 	}
 
-	katalogID, tokoID := api.KatalogID(c), api.StoreID(c)
-	label, err := MobilLabelMap(c, h.db, katalogID)
+	hasil, err := h.jalankanImport(c, api.KatalogID(c), api.StoreID(c), b.Rows, b.SudahAda)
+	if errors.Is(err, errAdaDobel) {
+		if b.SudahAda == dobelTanya {
+			api.OK(c, hasil) // {"sudah_ada": [...]}: belum ada yang disimpan, aplikasi menanyakan ke pengguna
+			return
+		}
+		// Aplikasi versi lama belum bisa memilih: tolak supaya stok tidak dobel.
+		api.Error(c, api.Conflict(fmt.Sprintf("%d barang di file ini sudah masuk stok sebelumnya, jadi import dibatalkan supaya "+
+			"stok tidak dobel. Pakai aplikasi Admin terbaru untuk memasukkan yang belum saja", len(hasil["sudah_ada"].([]gin.H)))))
+		return
+	}
 	if err != nil {
 		api.Error(c, err)
 		return
 	}
+	api.OK(c, hasil)
+}
+
+// Pilihan untuk baris stok yang sudah pernah masuk.
+const (
+	dobelTanya  = "tanya"  // jangan simpan apa pun, kembalikan daftarnya
+	dobelLewati = "lewati" // stoknya tidak ditambah lagi; data katalognya tetap diperbarui
+	dobelTambah = "tambah" // memang barang datang lagi: tetap ditambah
+)
+
+var errAdaDobel = errors.New("ada baris yang sudah masuk")
+
+// jalankanImport menyimpan semua baris dalam satu transaksi: ada satu baris gagal = tidak ada yang masuk, jadi file
+// yang sama aman diimport ulang. Import di katalog yang sama bergantian, supaya tombol yang ditekan dua kali atau
+// kiriman ulang karena koneksi putus tidak saling mendahului pengecekan stok dobel.
+func (h *Handler) jalankanImport(ctx context.Context, katalogID, tokoID string, rows []barisImport, mode string) (gin.H, error) {
+	conn, err := h.db.Conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	kunci := "import:" + katalogID
+	var dapat sql.NullInt64
+	if err := conn.QueryRowContext(ctx, `SELECT GET_LOCK(?, 5)`, kunci).Scan(&dapat); err != nil {
+		return nil, err
+	}
+	if dapat.Int64 != 1 {
+		return nil, api.Conflict("Import lain masih berjalan. Tunggu sebentar lalu coba lagi")
+	}
+	defer func() {
+		_, _ = conn.ExecContext(context.WithoutCancel(ctx), `DO RELEASE_LOCK(?)`, kunci)
+	}()
+	var hasil gin.H
+	err = h.denganKodeCukup(ctx, katalogID, func() error {
+		tx, err := conn.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback() // tidak berpengaruh setelah Commit
+		if hasil, err = h.simpanImport(ctx, tx, katalogID, tokoID, rows, mode); err != nil {
+			return err
+		}
+		return tx.Commit()
+	})
+	return hasil, err
+}
+
+// hariCekDobel: stok yang masuk dalam sekian hari terakhir dibandingkan dengan isi file.
+const hariCekDobel = 30
+
+// stokDulu menghitung stok yang sudah ada sebelum import ini: produk + merk + sales + jumlah masuk sama. Harga modal
+// tidak ikut dibandingkan supaya file yang harganya dibetulkan lalu diimport ulang tetap ketahuan.
+type stokDulu map[string]*struct {
+	sisa  int
+	kapan string
+}
+
+// cek: true kalau baris ini cocok dengan stok yang sudah ada. Satu stok lama hanya dihitung untuk satu baris. Jumlahnya
+// dibaca saat kombinasi itu pertama muncul, jadi baris lain di file yang sama tidak dianggap dobel.
+func (s stokDulu) cek(ctx context.Context, tx *sql.Tx, tokoID, pmID string, salesID *string, jumlah int) (string, bool, error) {
+	kunci := fmt.Sprintf("%s|%v|%d", pmID, salesID != nil, jumlah)
+	if salesID != nil {
+		kunci += "|" + *salesID
+	}
+	d, ok := s[kunci]
+	if !ok {
+		d = &struct {
+			sisa  int
+			kapan string
+		}{}
+		if err := tx.QueryRowContext(ctx, `
+			SELECT COUNT(*), COALESCE(DATE_FORMAT(MAX(created_at), '%d/%m/%Y %H.%i'), '') FROM stok_masuk
+			WHERE store_id = ? AND produk_merk_id = ? AND sales_id <=> ? AND jumlah = ? AND created_at >= NOW() - INTERVAL ? DAY`,
+			tokoID, pmID, salesID, jumlah, hariCekDobel).Scan(&d.sisa, &d.kapan); err != nil {
+			return "", false, err
+		}
+		s[kunci] = d
+	}
+	if d.sisa == 0 {
+		return "", false, nil
+	}
+	d.sisa--
+	return d.kapan, true, nil
+}
+
+func (h *Handler) simpanImport(ctx context.Context, tx *sql.Tx, katalogID, tokoID string, rows []barisImport, mode string) (gin.H, error) {
 	dibuat := map[string]int{}
-	hasil := []gin.H{}
+	hasil, sudahAda := []gin.H{}, []gin.H{}
+	dulu := stokDulu{}
 	masuk := 0
-	gagal := func(i int, err error) {
+	gagal := func(i int, err error) error {
 		var e *api.Err
 		if !errors.As(err, &e) {
-			api.Error(c, err) // error server: dicatat di log, pesan umum ke user
-			return
+			return fmt.Errorf("import baris %d: %w", rows[i].nomor(i), err) // dicatat di log, pesan umum ke user
 		}
-		api.Error(c, api.BadRequest(fmt.Sprintf("Baris %d: %s (baris sebelumnya sudah masuk: %d)", b.Rows[i].nomor(i), e.Pesan, masuk)))
+		return api.BadRequest(fmt.Sprintf("Baris %d: %s (belum ada barang yang masuk, betulkan lalu import lagi)", rows[i].nomor(i), e.Pesan))
 	}
-	for i, r := range b.Rows {
-		namaID, err := h.cariAtauBuatMaster(c, "produk", strings.TrimSpace(r.NamaProduk), katalogID, dibuat)
+	for i, r := range rows {
+		namaID, err := h.cariAtauBuatMaster(ctx, tx, "produk", strings.TrimSpace(r.NamaProduk), katalogID, dibuat)
 		if err != nil {
-			gagal(i, err)
-			return
+			return nil, gagal(i, err)
 		}
 		if strings.TrimSpace(r.KataKunci) != "" {
 			var lama sql.NullString
-			err := h.db.QueryRowContext(c, `SELECT kata_kunci FROM nama_produk WHERE id = ?`, namaID).Scan(&lama)
+			err := tx.QueryRowContext(ctx, `SELECT kata_kunci FROM nama_produk WHERE id = ?`, namaID).Scan(&lama)
 			if baru := gabungKataKunci(lama.String, r.KataKunci); err == nil && baru != lama.String {
-				_, err = h.db.ExecContext(c, `UPDATE nama_produk SET kata_kunci = ? WHERE id = ?`, baru, namaID)
+				_, err = tx.ExecContext(ctx, `UPDATE nama_produk SET kata_kunci = ? WHERE id = ?`, baru, namaID)
 			}
 			if err != nil {
-				gagal(i, err)
-				return
+				return nil, gagal(i, err)
 			}
 		}
 		var mobil []mobilProduk
 		idMobil := map[string]string{}
 		mobilFile, err := r.daftarMobil()
 		if err != nil {
-			gagal(i, err)
-			return
+			return nil, gagal(i, err)
 		}
 		for _, m := range mobilFile {
-			mid, err := h.cariAtauBuatMaster(c, "mobil", m.nama, katalogID, dibuat)
+			mid, err := h.cariAtauBuatMaster(ctx, tx, "mobil", m.nama, katalogID, dibuat)
 			if err != nil {
-				gagal(i, err)
-				return
+				return nil, gagal(i, err)
 			}
 			idMobil[strings.ToLower(m.nama)] = mid
 			mobil = append(mobil, mobilProduk{mobilID: mid, dari: m.dari, sampai: m.sampai, tipe: m.tipe})
 		}
-		produkID, baru, err := h.cariAtauBuatProduk(c, katalogID, namaID, mobil)
+		produkID, baru, err := cariAtauBuatProduk(ctx, tx, katalogID, namaID, mobil)
 		if err != nil {
-			gagal(i, err)
-			return
+			return nil, gagal(i, err)
 		}
 		if baru {
 			dibuat["barang"]++
 		}
 		if note := strings.TrimSpace(r.Note); note != "" {
-			if _, err := h.db.ExecContext(c, `UPDATE produk SET note = ? WHERE id = ?`, note, produkID); err != nil {
-				gagal(i, err)
-				return
+			if _, err := tx.ExecContext(ctx, `UPDATE produk SET note = ? WHERE id = ?`, note, produkID); err != nil {
+				return nil, gagal(i, err)
 			}
 		}
 		var salesID *string
 		if s := strings.TrimSpace(r.Sales); s != "" {
-			sid, err := h.cariAtauBuatMaster(c, "sales", s, katalogID, dibuat)
+			sid, err := h.cariAtauBuatMaster(ctx, tx, "sales", s, katalogID, dibuat)
 			if err != nil {
-				gagal(i, err)
-				return
+				return nil, gagal(i, err)
 			}
 			salesID = &sid
 		}
 		rak := strings.ToUpper(strings.TrimSpace(r.Rak))
 		if rak != "" {
-			if _, err := h.cariAtauBuatMaster(c, "rak", rak, katalogID, dibuat); err != nil {
-				gagal(i, err)
-				return
+			if _, err := h.cariAtauBuatMaster(ctx, tx, "rak", rak, katalogID, dibuat); err != nil {
+				return nil, gagal(i, err)
 			}
 		}
 		merk := strings.TrimSpace(r.Merk)
@@ -616,16 +700,15 @@ func (h *Handler) importKatalog(c *gin.Context) {
 			masuk++
 			continue
 		}
-		merkID, err := h.cariAtauBuatMaster(c, "merk", merk, katalogID, dibuat)
+		merkID, err := h.cariAtauBuatMaster(ctx, tx, "merk", merk, katalogID, dibuat)
 		if err != nil {
-			gagal(i, err)
-			return
+			return nil, gagal(i, err)
 		}
 
 		// Merk di produk: dibuat kalau belum ada; kolom yang diisi di Excel menimpa data lama.
 		sku := strings.TrimSpace(r.SKU)
 		var pmID string
-		err = h.db.QueryRowContext(c, `SELECT id FROM produk_merk WHERE produk_id = ? AND merk_id = ?`, produkID, merkID).Scan(&pmID)
+		err = tx.QueryRowContext(ctx, `SELECT id FROM produk_merk WHERE produk_id = ? AND merk_id = ?`, produkID, merkID).Scan(&pmID)
 		if err == sql.ErrNoRows {
 			pmID = uuid.NewString()
 			var tgl any
@@ -636,7 +719,7 @@ func (h *Handler) importKatalog(c *gin.Context) {
 			if r.StokIdeal != nil {
 				ideal, otomatis = *r.StokIdeal, false
 			}
-			_, err = h.db.ExecContext(c, `
+			_, err = tx.ExecContext(ctx, `
 				INSERT INTO produk_merk (id, produk_id, merk_id, harga_pasaran, harga_pasaran_tanggal, harga_pasaran_diubah,
 				                         stok_ideal, stok_ideal_otomatis, stok_ideal_tanggal, sku, rak)
 				VALUES (?, ?, ?, ?, ?, IF(? IS NULL, NULL, NOW()), ?, ?, ?, ?, ?)`, pmID, produkID, merkID, r.HargaPasaran, tgl, tgl,
@@ -644,60 +727,69 @@ func (h *Handler) importKatalog(c *gin.Context) {
 				tanggalKalau(!otomatis), nilaiAtauNil(sku), nilaiAtauNil(rak))
 		} else if err == nil {
 			if r.HargaPasaran > 0 {
-				_, err = h.db.ExecContext(c, `
+				_, err = tx.ExecContext(ctx, `
 					UPDATE produk_merk SET harga_pasaran_tanggal = IF(harga_pasaran <> ?, CURDATE(), harga_pasaran_tanggal),
 					       harga_pasaran_diubah = IF(harga_pasaran <> ?, NOW(), harga_pasaran_diubah),
 					       harga_pasaran = ? WHERE id = ?`, r.HargaPasaran, r.HargaPasaran, r.HargaPasaran, pmID)
 			}
 			if err == nil && r.StokIdeal != nil {
-				_, err = h.db.ExecContext(c, `
+				_, err = tx.ExecContext(ctx, `
 					UPDATE produk_merk SET stok_ideal_tanggal = IF(stok_ideal <> ?, CURDATE(), stok_ideal_tanggal),
 					       stok_ideal = GREATEST(?, COALESCE(?, stok_ideal_minimal)), stok_ideal_otomatis = 0 WHERE id = ? AND kelompok_id IS NULL`,
 					*r.StokIdeal, *r.StokIdeal, r.StokIdealMinimal, pmID)
 			}
 			if err == nil && sku != "" {
-				_, err = h.db.ExecContext(c, `UPDATE produk_merk SET sku = ? WHERE id = ?`, sku, pmID)
+				_, err = tx.ExecContext(ctx, `UPDATE produk_merk SET sku = ? WHERE id = ?`, sku, pmID)
 			}
 		}
 		if err != nil {
-			gagal(i, err)
-			return
+			return nil, gagal(i, err)
 		}
-		if err := h.simpanTambahanImport(c, katalogID, pmID, r, mobilFile, idMobil, dibuat); err != nil {
-			gagal(i, err)
-			return
+		if err := h.simpanTambahanImport(ctx, tx, katalogID, pmID, r, mobilFile, idMobil, dibuat); err != nil {
+			return nil, gagal(i, err)
 		}
 		masuk++
 		if r.Jumlah <= 0 { // masuk katalog tanpa stok
 			continue
 		}
+		kapan, dobel, err := dulu.cek(ctx, tx, tokoID, pmID, salesID, r.Jumlah)
+		if err != nil {
+			return nil, gagal(i, err)
+		}
+		if dobel && mode != dobelTambah {
+			sudahAda = append(sudahAda, gin.H{"baris": r.nomor(i), "nama": strings.TrimSpace(r.NamaProduk),
+				"mobil": strings.TrimSpace(r.Mobil), "merk": merk, "jumlah": r.Jumlah, "kapan": kapan})
+			continue
+		}
 
 		barcode := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(r.KodeBarcode), " ", ""))
 		if barcode == "" {
-			if barcode, err = SusunBarcode(c, h.db, katalogID, pmID, salesID); err != nil {
-				gagal(i, err)
-				return
+			if barcode, err = SusunBarcode(ctx, tx, katalogID, pmID, salesID); err != nil {
+				return nil, gagal(i, err)
 			}
 		}
 		stokID := uuid.NewString()
-		if _, err := h.db.ExecContext(c, `
+		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO stok_masuk (id, store_id, produk_merk_id, sales_id, harga_modal, jumlah, sisa, tanggal_masuk, barcode, rak)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			stokID, tokoID, pmID, salesID, r.HargaModal, r.Jumlah, r.Jumlah, hariIni(), barcode, nilaiAtauNil(rak)); err != nil {
-			gagal(i, err)
-			return
-		}
-		if baru {
-			// Daftar mobil produk baru belum ada di peta label yang dimuat di awal.
-			if label, err = MobilLabelMap(c, h.db, katalogID); err != nil {
-				gagal(i, err)
-				return
-			}
+			return nil, gagal(i, err)
 		}
 		hasil = append(hasil, gin.H{
-			"baris": i, "stok_id": stokID, "nama": strings.TrimSpace(r.NamaProduk), "mobil": label[produkID],
+			"baris": i, "stok_id": stokID, "nama": strings.TrimSpace(r.NamaProduk), "produk_id": produkID,
 			"merk": merk, "barcode": barcode, "jumlah": r.Jumlah, "rak": rak,
 		})
 	}
-	api.OK(c, gin.H{"label": hasil, "dibuat": dibuat, "masuk": masuk})
+	if len(sudahAda) > 0 && mode != dobelLewati {
+		return gin.H{"sudah_ada": sudahAda}, errAdaDobel
+	}
+	// Teks mobil untuk stiker dimuat sekali di akhir, setelah semua produk baru dibuat.
+	label, err := MobilLabelMap(ctx, tx, katalogID)
+	if err != nil {
+		return nil, err
+	}
+	for _, x := range hasil {
+		x["mobil"] = label[x["produk_id"].(string)]
+	}
+	return gin.H{"label": hasil, "dibuat": dibuat, "masuk": masuk, "dilewati": len(sudahAda)}, nil
 }

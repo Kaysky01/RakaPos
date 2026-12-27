@@ -66,6 +66,10 @@ class JudulHalaman extends StatelessWidget {
   }
 }
 
+/// Popup Retur Barang & Bayar Bon di penjualan: daftar baru muncul setelah dicari minimal sekian huruf, supaya karyawan
+/// tidak bisa langsung melihat dan memilih semua transaksi.
+const minHurufCari = 2;
+
 class KotakCari extends StatefulWidget {
   final ValueChanged<String> onCari;
   final String hint;
@@ -73,8 +77,15 @@ class KotakCari extends StatefulWidget {
 
   /// Isi awal kotak cari (mis. dibuka dari tombol Perlu Order).
   final String awal;
+  final bool autofocus;
 
-  const KotakCari({super.key, required this.onCari, this.hint = 'Cari...', this.lebar = 300, this.awal = ''});
+  const KotakCari(
+      {super.key,
+      required this.onCari,
+      this.hint = 'Cari...',
+      this.lebar = 300,
+      this.awal = '',
+      this.autofocus = false});
 
   @override
   State<KotakCari> createState() => _KotakCariState();
@@ -103,6 +114,7 @@ class _KotakCariState extends State<KotakCari> {
       width: widget.lebar,
       child: TextField(
         controller: _ctrl,
+        autofocus: widget.autofocus,
         onChanged: _ubah,
         style: const TextStyle(fontSize: 13.5),
         decoration: InputDecoration(

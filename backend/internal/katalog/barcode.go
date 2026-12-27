@@ -311,10 +311,12 @@ func kodeAcak(n int) string {
 }
 
 // BarcodeNota memotong barcode stok menjadi bagian yang boleh dilihat customer.
-// Barcode manual (panjangnya tidak sesuai aturan) dibiarkan apa adanya.
+// Panjang kode bisa bertambah (otomatis saat kodenya habis), jadi stok lama yang barcode-nya lebih pendek, mulai dari
+// panjang bawaan, juga dipotong bagian sales + acak-nya. Barcode manual dengan panjang lain dibiarkan apa adanya.
 func BarcodeNota(barcode string, a AturanBarcode) string {
-	if len(barcode) == a.Total() && a.Nota() < a.Total() {
-		return barcode[:a.Nota()]
+	n := len(barcode)
+	if n <= a.Total() && n >= min(a.Total(), AturanDefault.Total()) {
+		return barcode[:n-a.Sales-a.Acak]
 	}
 	return barcode
 }
