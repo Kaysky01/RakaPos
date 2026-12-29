@@ -119,6 +119,13 @@ var (
 			          FROM produk p WHERE p.id = ?`,
 		judulSQL: `SELECT np.nama FROM produk p JOIN nama_produk np ON np.id = p.nama_produk_id WHERE p.id = ?`,
 	}
+	// Gabung barang dobel: yang dicatat barang tujuannya, dengan stok per merk sebelum & sesudah digabung.
+	tGabung = target{
+		jenis: "Gabung barang", tabel: "produk", kv: tProduk.kv, judulSQL: tProduk.judulSQL,
+		tambahan: `SELECT CONCAT('Stok ', m.nama), CAST(COALESCE(SUM(s.sisa), 0) AS CHAR) FROM produk_merk pm
+			JOIN merk m ON m.id = pm.merk_id LEFT JOIN stok_masuk s ON s.produk_merk_id = pm.id
+			WHERE pm.produk_id = ? GROUP BY pm.id, m.nama`,
+	}
 	tMerk = target{
 		jenis: "Merk produk", tabel: "produk_merk",
 		tambahan: `SELECT CONCAT('Harga ', m.nama), CAST(h.harga AS CHAR) FROM produk_merk_harga_mobil h
@@ -152,6 +159,7 @@ var sasaran = map[string]target{
 	"DELETE /api/v1/master/:jenis/:id": tMaster,
 	"PUT /api/v1/produk/:id":           tProduk,
 	"DELETE /api/v1/produk/:id":        tProduk,
+	"POST /api/v1/produk/:id/gabung":   tGabung,
 	"PUT /api/v1/produk-merk/:id":      tMerk,
 	"DELETE /api/v1/produk-merk/:id":   tMerk,
 	"PUT /api/v1/kelompok/:id":         tKelompok,

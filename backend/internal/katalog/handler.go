@@ -29,6 +29,7 @@ func (h *Handler) Register(r gin.IRouter) {
 	r.GET("/produk/:id", h.getProduk)
 	r.PUT("/produk/:id", h.simpanProduk)
 	r.DELETE("/produk/:id", h.hapusProduk)
+	r.POST("/produk/:id/gabung", h.gabungProduk)
 
 	r.POST("/produk/:id/merk", h.tambahMerk)
 	r.PUT("/produk-merk/:id", h.ubahMerk)

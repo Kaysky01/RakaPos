@@ -18,8 +18,9 @@
 #include "common.iss"
 
 [Types]
+; Pilihan pertama = bawaan. Server toko ada di VPS, jadi bawaannya aplikasi saja.
+Name: "klien"; Description: "Admin saja (server online)"
 Name: "utama"; Description: "Komputer utama: Admin + Server (MySQL sudah terpasang)"
-Name: "klien"; Description: "Admin saja (komputer lain di jaringan toko)"
 
 [Components]
 Name: "app"; Description: "Aplikasi Admin"; Types: utama klien; Flags: fixed

@@ -12,6 +12,7 @@ import '../widgets/app_table.dart';
 import '../widgets/dialogs.dart';
 import '../widgets/widgets.dart';
 import 'dialog_katalog.dart';
+import 'gabung_katalog.dart';
 import 'import_katalog.dart';
 import 'models.dart';
 import 'ui.dart';
@@ -39,12 +40,15 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
   int _perHalaman = 25;
   int _halaman = 0;
 
-  /// Baris yang dicentang untuk dihapus sekaligus (kunci = [_kunci]). Selalu bagian dari hasil yang sedang tampil:
+  /// Baris yang dicentang untuk dihapus / digabung sekaligus (kunci = [_kunci]). Selalu bagian dari hasil yang sedang tampil:
   /// barang yang tersaring pencarian ikut lepas, supaya tidak ada yang terhapus tanpa terlihat.
   final Map<String, KatalogRow> _dipilih = {};
 
   /// Sedang menghapus: (selesai, jumlah).
   (int, int)? _menghapus;
+  bool _menggabung = false;
+
+  bool get _sibuk => _menghapus != null || _menggabung;
 
   @override
   void initState() {
@@ -211,13 +215,13 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
 
   void _centang(KatalogRow r) {
     final k = _kunci(r);
-    if (k == null || _menghapus != null) return;
+    if (k == null || _sibuk) return;
     setState(() => _dipilih.remove(k) == null ? _dipilih[k] = r : null);
   }
 
   /// Centang di judul kolom: semua baris di halaman ini saja.
   void _centangHalaman() {
-    if (_menghapus != null) return;
+    if (_sibuk) return;
     final halaman = _perKunci(_barisHalaman);
     setState(() =>
         halaman.keys.every(_dipilih.containsKey) ? halaman.keys.forEach(_dipilih.remove) : _dipilih.addAll(halaman));
@@ -230,12 +234,12 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
         lebar: 48,
         judul: CentangSel(
           nilai: n == 0 ? false : (n == kunci.length ? true : null),
-          onTap: kunci.isEmpty || _menghapus != null ? null : _centangHalaman,
+          onTap: kunci.isEmpty || _sibuk ? null : _centangHalaman,
         ));
   }
 
   Future<void> _hapusDipilih() async {
-    if (_menghapus != null || _dipilih.isEmpty) return;
+    if (_sibuk || _dipilih.isEmpty) return;
     final perjelas = _tampilan == _Tampilan.perjelas;
     final hapus = Map.of(_dipilih);
     String teks(KatalogRow r) =>
@@ -273,6 +277,31 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
       tampilkanError(context, '$selesai barang dihapus, $sisa belum terhapus. ${gagal.first}');
     }
     await _muat();
+  }
+
+  /// Barang yang tercatat dobel dijadikan satu (tampilan Ringkas saja: yang digabung barangnya, bukan merk-nya).
+  Future<void> _gabungDipilih() async {
+    if (_sibuk || _dipilih.length < 2) return;
+    final barang = _dipilih.values.toList();
+    final tujuan = await dialogGabung(context, barang);
+    if (tujuan == null || !mounted || _sibuk) return;
+    setState(() => _menggabung = true);
+    try {
+      await ref.read(apiServiceProvider).post('/produk/$tujuan/gabung', {
+        'produk': [
+          for (final r in barang)
+            if (r.produkId != tujuan) r.produkId,
+        ],
+      });
+      if (!mounted) return;
+      setState(_dipilih.clear);
+      tampilkanInfo(context, '${barang.length} barang sudah jadi satu');
+    } catch (e) {
+      if (mounted) tampilkanError(context, e);
+    } finally {
+      if (mounted) setState(() => _menggabung = false);
+    }
+    if (mounted) await _muat();
   }
 
   String? get _tokoIni => ref.read(authProvider).user?.storeId;
@@ -340,7 +369,7 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
             ? const SizedBox()
             : CentangSel(
                 nilai: _dipilih.containsKey(_kunci(r)),
-                onTap: _menghapus != null ? null : () => _centang(r),
+                onTap: _sibuk ? null : () => _centang(r),
               ),
         Sel(r.nama, tebal: true),
         Sel(r.mobil.isEmpty ? '-' : r.mobil),
@@ -424,7 +453,7 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
                           ],
                           selected: {_tampilan},
                           onSelectionChanged: (s) {
-                            if (_menghapus != null) return;
+                            if (_sibuk) return;
                             setState(() {
                               _tampilan = s.first;
                               _dipilih.clear();
@@ -440,7 +469,7 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
                           label: const Text('Stok per toko'),
                           selected: _perToko,
                           onSelected: (v) {
-                            if (_menghapus != null) return;
+                            if (_sibuk) return;
                             setState(() {
                               _perToko = v;
                               _dipilih.clear();
@@ -492,6 +521,8 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
                       menghapus: _menghapus,
                       onLepas: () => setState(_dipilih.clear),
                       onHapus: _hapusDipilih,
+                      menggabung: _menggabung,
+                      onGabung: _tampilan == _Tampilan.ringkas && _dipilih.length > 1 ? _gabungDipilih : null,
                     ),
                   _Footer(
                     ringkasan: _ringkasan,
@@ -517,17 +548,29 @@ class _KatalogScreenState extends ConsumerState<KatalogScreen> {
   }
 }
 
-/// Bar di bawah tabel saat ada barang dicentang: jumlah, batal pilih, hapus sekaligus.
+/// Bar di bawah tabel saat ada barang dicentang: jumlah, batal pilih, gabungkan, hapus sekaligus.
 class _BarPilihan extends StatelessWidget {
   final int jumlah;
   final (int, int)? menghapus;
+  final bool menggabung;
   final VoidCallback onLepas, onHapus;
 
-  const _BarPilihan({required this.jumlah, required this.menghapus, required this.onLepas, required this.onHapus});
+  /// null = tidak bisa digabung (kurang dari 2 barang / tampilan Perjelas), tombolnya disembunyikan.
+  final VoidCallback? onGabung;
+
+  const _BarPilihan({
+    required this.jumlah,
+    required this.menghapus,
+    required this.menggabung,
+    required this.onLepas,
+    required this.onHapus,
+    required this.onGabung,
+  });
 
   @override
   Widget build(BuildContext context) {
     final m = menghapus;
+    final sibuk = m != null || menggabung;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: const BoxDecoration(
@@ -536,13 +579,26 @@ class _BarPilihan extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Text(m == null ? '$jumlah barang dicentang' : 'Menghapus ${m.$1} dari ${m.$2}...',
+          Text(
+              menggabung
+                  ? 'Menggabungkan $jumlah barang...'
+                  : m == null
+                      ? '$jumlah barang dicentang'
+                      : 'Menghapus ${m.$1} dari ${m.$2}...',
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
           const SizedBox(width: 8),
-          if (m == null) TextButton(onPressed: onLepas, child: const Text('Batal pilih')),
+          if (!sibuk) TextButton(onPressed: onLepas, child: const Text('Batal pilih')),
           const Spacer(),
+          if (onGabung != null) ...[
+            OutlinedButton.icon(
+              onPressed: sibuk ? null : onGabung,
+              icon: const Icon(Icons.merge, size: 18),
+              label: Text('Gabungkan ($jumlah)'),
+            ),
+            const SizedBox(width: 8),
+          ],
           FilledButton.icon(
-            onPressed: m != null ? null : onHapus,
+            onPressed: sibuk ? null : onHapus,
             icon: const Icon(Icons.delete_outline, size: 18),
             label: Text('Hapus ($jumlah)'),
             style: FilledButton.styleFrom(backgroundColor: const Color(0xFFDC2626)),

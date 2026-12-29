@@ -214,6 +214,31 @@ func TestImportKatalogKolomBaru(t *testing.T) {
 	}
 	cek("barang datang lagi", stok, awal+5)
 
+	// Nama yang hanya beda spasi dobel & huruf besar/kecil = nama yang sama, termasuk data lama yang belum rapi.
+	exec(`INSERT INTO nama_produk (id, store_id, nama, kode_barcode) VALUES (UUID(), ?, 'Hanger  Ekstra', 'H9')`, toko)
+	for i, x := range [][2]string{{"HANGER EKSTRA", "NKR 71"}, {" Hanger   Ekstra ", "NKR  71"}, {"Hanger\u00a0Ekstra", "nkr 71"}, {"Rem  Tangan", "NKR 71"}, {"Rem Tangan", "NKR 71"}} {
+		if code, d := kirim("tanya", []m{{"nama_produk": x[0], "mobil": x[1], "merk": " DNY ", "jumlah": 20 + i}}); code != 200 || len(d["label"].([]any)) != 1 {
+			t.Fatalf("import %q: %d %v", x[0], code, d)
+		}
+	}
+	cek("nama hanger", `SELECT COUNT(*) FROM nama_produk WHERE store_id = ? AND nama LIKE 'hanger%'`, 1)
+	cek("produk hanger", `SELECT COUNT(*) FROM produk p JOIN nama_produk n ON n.id = p.nama_produk_id WHERE p.store_id = ? AND n.nama LIKE 'hanger%'`, 1)
+	cek("stok hanger", `SELECT SUM(s.sisa) FROM stok_masuk s JOIN produk_merk pm ON pm.id = s.produk_merk_id JOIN produk p ON p.id = pm.produk_id
+		JOIN nama_produk n ON n.id = p.nama_produk_id WHERE p.store_id = ? AND n.nama LIKE 'hanger%'`, 63)
+	cek("nama baru dirapikan", `SELECT COUNT(*) FROM nama_produk WHERE store_id = ? AND CHAR_LENGTH(nama) = 10 AND nama = 'Rem Tangan'`, 1)
+	if code, out := call("POST", "/api/v1/master/produk", token, m{"nama": "hanger ekstra"}); code != 409 {
+		t.Errorf("tambah nama kembar: %d %v", code, out)
+	}
+	exec(`INSERT INTO nama_produk (id, store_id, nama, kode_barcode) VALUES (UUID(), ?, 'HANGER EKSTRA', 'H8')`, toko)
+	var idHanger string
+	if err := db.QueryRow(`SELECT id FROM nama_produk WHERE store_id = ? AND kode_barcode = 'H9'`, toko).Scan(&idHanger); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := call("PUT", "/api/v1/master/produk/"+idHanger, token, m{"nama": "Hanger  Ekstra", "kode_barcode": "H9", "kata_kunci": "gantungan"}); code != 200 {
+		t.Errorf("ubah kata kunci nama lama: %d %v", code, out)
+	}
+	awal = angka(stok) - 5
+
 	// Satu baris gagal di tengah: tidak ada yang tersimpan, termasuk nama baru.
 	panjang := strings.Repeat("x", 400)
 	if code, d := kirim("tanya", []m{{"nama_produk": "Batal Uji", "merk": "DNY", "jumlah": 1}, {"nama_produk": panjang, "merk": "DNY", "jumlah": 1}}); code == 200 {

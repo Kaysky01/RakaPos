@@ -266,18 +266,22 @@ func parseMobil(teks string) []mobilImport {
 	return out
 }
 
-// cariAtauBuatMaster: id nama di Setting Nama (tanpa beda huruf besar/kecil), dibuat kalau belum ada.
+// cariAtauBuatMaster: id nama di Setting Nama (tanpa beda huruf besar/kecil dan jumlah spasi), dibuat kalau belum ada.
 // Memakai isiMaster supaya kode barcode & nama turunan sama persis dengan tambah manual.
 func (h *Handler) cariAtauBuatMaster(ctx context.Context, tx *sql.Tx, jenis, nama, storeID string, dibuat map[string]int) (string, error) {
 	def := masters[jenis]
+	nama = rapikanSpasi(nama)
 	var id string
 	err := tx.QueryRowContext(ctx, fmt.Sprintf(`SELECT id FROM %s WHERE store_id = ? AND LOWER(%s) = LOWER(?) LIMIT 1`,
 		def.table, def.cols[0]), storeID, nama).Scan(&id)
-	if err == nil {
-		return id, nil
+	if err == sql.ErrNoRows {
+		id, err = cariNamaMirip(ctx, tx, def, storeID, "", nama)
 	}
-	if err != sql.ErrNoRows {
+	if err != nil {
 		return "", err
+	}
+	if id != "" {
+		return id, nil
 	}
 	vals, err := h.isiMaster(ctx, tx, def, map[string]*string{def.cols[0]: &nama}, storeID, "")
 	if err != nil {
@@ -641,7 +645,8 @@ func (h *Handler) simpanImport(ctx context.Context, tx *sql.Tx, katalogID, tokoI
 		return api.BadRequest(fmt.Sprintf("Baris %d: %s (belum ada barang yang masuk, betulkan lalu import lagi)", rows[i].nomor(i), e.Pesan))
 	}
 	for i, r := range rows {
-		namaID, err := h.cariAtauBuatMaster(ctx, tx, "produk", strings.TrimSpace(r.NamaProduk), katalogID, dibuat)
+		r.NamaProduk, r.Merk, r.Sales = rapikanSpasi(r.NamaProduk), rapikanSpasi(r.Merk), rapikanSpasi(r.Sales)
+		namaID, err := h.cariAtauBuatMaster(ctx, tx, "produk", r.NamaProduk, katalogID, dibuat)
 		if err != nil {
 			return nil, gagal(i, err)
 		}

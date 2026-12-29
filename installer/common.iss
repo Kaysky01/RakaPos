@@ -20,6 +20,9 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
+; Flutter butuh Windows 10 ke atas: di Windows lama installer menolak dengan pesan jelas.
+MinVersion=10.0
+SetupIconFile=..\frontend\apps\{#AppDir}\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 CloseApplications=yes
 

@@ -191,9 +191,9 @@ func (h *Handler) isiMaster(ctx context.Context, q Querier, def masterDef, body 
 		}
 		return ""
 	}
-	utama := get(def.cols[0])
-	if utama == "" {
-		return nil, api.BadRequest(strings.ToUpper(def.cols[0][:1]) + def.cols[0][1:] + " wajib diisi")
+	utama, err := namaUtama(ctx, q, def, storeID, id, get(def.cols[0]))
+	if err != nil {
+		return nil, err
 	}
 
 	panjang, huruf := 0, hurufAsliDefault
@@ -208,6 +208,9 @@ func (h *Handler) isiMaster(ctx context.Context, q Querier, def masterDef, body 
 	vals := make([]any, len(def.cols))
 	for i, col := range def.cols {
 		v := get(col)
+		if i == 0 {
+			v = utama
+		}
 		switch {
 		case v != "" && col == def.kode:
 			kode, err := h.cekKodeManual(ctx, q, def, storeID, id, v, panjang, utama, huruf)
@@ -237,6 +240,51 @@ func (h *Handler) isiMaster(ctx context.Context, q Querier, def masterDef, body 
 		}
 	}
 	return vals, nil
+}
+
+// rapikanSpasi: "Hanger  Ekstra " → "Hanger Ekstra". Spasi dobel tidak kelihatan di layar, tetapi membuat nama yang
+// sama tersimpan sebagai dua nama berbeda.
+func rapikanSpasi(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// cariNamaMirip: id nama yang sama kalau spasi dobel dan huruf besar/kecil diabaikan (data lama belum dirapikan).
+// "" = tidak ada.
+func cariNamaMirip(ctx context.Context, q Querier, def masterDef, storeID, kecualiID, nama string) (string, error) {
+	var id string
+	err := q.QueryRowContext(ctx, fmt.Sprintf(`SELECT id FROM %s WHERE store_id = ? AND id <> ?
+		AND LOWER(TRIM(REGEXP_REPLACE(%s, '[[:space:]]+', ' '))) = LOWER(?) LIMIT 1`, def.table, def.cols[0]),
+		storeID, kecualiID, nama).Scan(&id)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return id, err
+}
+
+// namaUtama merapikan nama yang disimpan dan menolak nama yang sudah ada. Nama lama yang tidak diubah dibiarkan
+// apa adanya supaya isian lainnya tetap bisa disimpan walau kembarannya masih ada.
+func namaUtama(ctx context.Context, q Querier, def masterDef, storeID, id, ketikan string) (string, error) {
+	nama := rapikanSpasi(ketikan)
+	if nama == "" {
+		return "", api.BadRequest(strings.ToUpper(def.cols[0][:1]) + def.cols[0][1:] + " wajib diisi")
+	}
+	if id != "" {
+		var lama string
+		err := q.QueryRowContext(ctx, fmt.Sprintf(`SELECT %s FROM %s WHERE id = ? AND store_id = ?`, def.cols[0], def.table),
+			id, storeID).Scan(&lama)
+		if err != nil && err != sql.ErrNoRows {
+			return "", err
+		}
+		if err == nil && strings.TrimSpace(lama) == ketikan {
+			return lama, nil
+		}
+	}
+	kembar, err := cariNamaMirip(ctx, q, def, storeID, id, nama)
+	if err != nil {
+		return "", err
+	}
+	if kembar != "" {
+		return "", api.Conflict("Nama \"" + nama + "\" sudah ada")
+	}
+	return nama, nil
 }
 
 // cekKodeManual: kode yang diketik user harus sepanjang aturan dan belum dipakai.

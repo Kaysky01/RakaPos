@@ -114,6 +114,7 @@ var izinRoute = map[string][]string{
 	"GET /api/v1/produk/:id":                    {pKt, pOd},
 	"PUT /api/v1/produk/:id":                    {pKt},
 	"DELETE /api/v1/produk/:id":                 {pKt},
+	"POST /api/v1/produk/:id/gabung":            {pKt},
 	"POST /api/v1/produk/:id/kelompok":          {pKt},
 	"POST /api/v1/produk/:id/merk":              {pKt},
 	"PUT /api/v1/produk-merk/:id":               {pKt, pOd},

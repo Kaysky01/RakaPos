@@ -1,0 +1,18 @@
+== PC (12/23/2026 10:47:53)
+Microsoft Windows 11 Home 10.0.26300 64-bit
+RAM kosong MB: 3010
+Disk C kosong GB: 12
+TEMP: C:\Users\ADVAN\AppData\Local\Temp ada=True
+Kartu grafis: AMD Radeon(TM) Graphics
+Antivirus: Windows Defender
+
+== File di folder ini
+
+== Mode kompatibilitas tersimpan
+
+== Mencoba membuka Setup
+Setup tidak ada di folder ini
+
+== Mencoba membuka aplikasi
+E:\laragon\www\rakapostV3\installer\output\RakaPOS-Admin\menu_kasir.exe | folder data=True
+^C
