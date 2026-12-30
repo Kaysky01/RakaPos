@@ -34,7 +34,7 @@ class ItemJual {
   /// Barcode batch yang dipilih (popup / hasil scan), bisa beberapa barcode identik dalam satu baris; kosong = FIFO.
   final List<String> barcodeDipilih;
 
-  /// Kode modal & tanggal masuk per barcode, untuk popup modal kalau beberapa barcode dipilih.
+  /// Kode modal & tanggal masuk asli per barcode, untuk popup modal.
   final Map<String, (String?, String?)> modalBarcode;
 
   /// Harga pasaran (umum, per mobil, lainnya) → kodenya dari Setting Kode.
@@ -153,13 +153,12 @@ class ItemJual {
 
   /// (barcode lengkap, teks tampil): barcode utama lengkap, barcode identik lain cukup 4 kode belakang.
   List<(String, String)> get _barcodeTampil {
-    final daftar = barcodeDipilih.isNotEmpty ? barcodeDipilih : barcodeBatch;
     // Barcode utama: 4 kode belakang dipisah 1 spasi (GM7A7A3 M5J4) supaya terlihat bagian yang berbeda.
     final utama = barcode.length > 4
         ? '${barcode.substring(0, barcode.length - 4)} ${barcode.substring(barcode.length - 4)}'
         : barcode;
     final hasil = <(String, String)>[(barcode, utama)];
-    for (final b in daftar) {
+    for (final b in _barcodeDijual) {
       if (b == barcode) continue;
       final kembar = b.length == barcode.length &&
           b.length > 4 &&
@@ -173,10 +172,20 @@ class ItemJual {
   /// Harga pasaran untuk ditampilkan: selalu berbentuk kode. Angka hanya kalau kode pasaran belum diatur di Setting Kode.
   String teksPasaran(int harga) => harga <= 0 ? '-' : kodePasaran[harga] ?? rupiah(harga);
 
-  /// Popup modal kalau beberapa barcode dipilih dalam satu baris: (teks barcode, kode modal, tanggal) per barcode.
-  /// Kosong kalau server belum mengirim modal per barcode (server lama) → popup pakai modal biasa.
+  /// Barcode yang dijual di baris ini: yang dipilih / di-scan, atau semua batch kalau FIFO.
+  List<String> get _barcodeDijual => barcodeDipilih.isNotEmpty ? barcodeDipilih : barcodeBatch;
+
+  /// Popup modal: (kode modal, tanggal masuk) asli dari barcode yang dijual, bukan modal acuan merk ([modalKode]).
+  /// Stok habis atau server lama (tanpa modal per barcode) → modal acuan.
+  (String?, String?) get modalAsli {
+    final m = _barcodeDijual.isEmpty ? null : modalBarcode[_barcodeDijual.first];
+    return m?.$1 == null ? (modalKode, modalTanggal) : m!;
+  }
+
+  /// Popup modal kalau beberapa barcode dijual dalam satu baris: (teks barcode, kode modal, tanggal) per barcode.
+  /// Kosong kalau cuma satu barcode, atau server belum mengirim modal per barcode (server lama) → pakai [modalAsli].
   List<(String, String?, String?)> get modalPerBarcode => [
-        if (barcodeDipilih.length > 1 && barcodeDipilih.every((b) => modalBarcode[b]?.$1 != null))
+        if (_barcodeDijual.length > 1 && _barcodeDijual.every((b) => modalBarcode[b]?.$1 != null))
           for (final (i, b) in _barcodeTampil.indexed)
             // Popup modal: cukup 4 kode belakang untuk semua barcode.
             (

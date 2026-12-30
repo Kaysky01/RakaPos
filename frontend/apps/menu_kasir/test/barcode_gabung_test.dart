@@ -45,6 +45,35 @@ void main() {
     expect(dua.modalPerBarcode, [('M5Q2', 'ELJ', '2026-12-10'), ('M5J4', 'AM', '2026-12-11')]);
   });
 
+  test('popup modal = modal asli barcode yang dijual, bukan modal acuan (tertinggi) merk', () {
+    final json = {
+      'produk_merk_id': 'pm1',
+      'barcode': 'FBM000900C6',
+      'modal_kode': 'ACUAN33500',
+      'modal_tanggal': '2026-12-30',
+      'batch': [
+        {'barcode': 'FBM000900C6', 'sisa': 1, 'modal_kode': 'ASLI27500', 'tanggal': '2026-12-28'},
+        {'barcode': 'FBM000900N3', 'sisa': 3, 'modal_kode': 'ASLI33500', 'tanggal': '2026-12-30'},
+      ],
+    };
+    final scan = ItemJual.fromJson({...json, 'batch_dipilih': 'FBM000900C6'});
+    expect(scan.modalAsli, ('ASLI27500', '2026-12-28'));
+    expect(scan.modalKode, 'ACUAN33500', reason: 'kotak di keranjang tetap modal acuan');
+    final dasar = ItemJual.fromJson(json);
+    expect(dasar.denganBarcode(['FBM000900N3']).modalAsli, ('ASLI33500', '2026-12-30'));
+    // FIFO dengan beberapa batch: semua barcode ditampilkan.
+    expect(dasar.modalPerBarcode, [('00C6', 'ASLI27500', '2026-12-28'), ('00N3', 'ASLI33500', '2026-12-30')]);
+    // Satu macam barcode tanpa dipilih: modal batch itu (modal acuan bisa beda karena manual / kenaikan massal).
+    final satu = ItemJual.fromJson({
+      ...json,
+      'batch': [(json['batch'] as List).first]
+    });
+    expect(satu.modalPerBarcode, isEmpty);
+    expect(satu.modalAsli, ('ASLI27500', '2026-12-28'));
+    // Stok habis / server lama: modal acuan.
+    expect(ItemJual.fromJson({...json, 'batch': const []}).modalAsli, ('ACUAN33500', '2026-12-30'));
+  });
+
   test('popup jumlah per barcode: Pcs tiap barcode dicatat di satu baris keranjang', () {
     final dasar = ItemJual.fromJson({
       'produk_merk_id': 'pm1',

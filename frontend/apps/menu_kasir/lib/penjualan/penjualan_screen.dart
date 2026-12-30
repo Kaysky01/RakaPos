@@ -1571,7 +1571,8 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
         ],
       );
 
-  /// Popup modal: kode modal, sama dengan di kotaknya (tetap tertutup kalau modal disembunyikan).
+  /// Popup modal: kode modal asli barcode yang dijual (kotaknya = modal acuan merk); tetap tertutup kalau modal
+  /// disembunyikan.
   Widget _popupModal(ItemJual it) => ModalTertutup(
         tutup: widget.blurModal,
         // Beberapa barcode dipilih: per barcode "barcode  kode modal · tanggal"; satu barcode: kode modal · tanggal.
@@ -1599,9 +1600,9 @@ class _BarisKeranjangWidgetState extends State<_BarisKeranjangWidget> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(it.modalKode ?? '-',
+                    Text(it.modalAsli.$1 ?? '-',
                         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: _teksTua)),
-                    Text('  ·  ${tanggal(it.modalTanggal)}', style: TextStyle(fontSize: 14, color: _teksAbu)),
+                    Text('  ·  ${tanggal(it.modalAsli.$2)}', style: TextStyle(fontSize: 14, color: _teksAbu)),
                   ],
                 ),
               ),
